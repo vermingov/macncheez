@@ -40,3 +40,64 @@ static __weak DarlingAccessibilitySurface *focusedSurface;
 - (signed char)accessibilityPerformIncrement { return [self adjust:1]; }
 - (signed char)accessibilityPerformDecrement { return [self adjust:0]; }
 @end
+
+@interface NSArray (GuestLabels)
++ (instancetype)array;
+@end
+@interface NSMutableArray : NSArray
++ (instancetype)array;
+- (void)addObject:(id)object;
+- (NSString *)componentsJoinedByString:(NSString *)separator;
+@end
+@interface NSView (AccessibilityProperties)
+- (NSString *)accessibilityLabel;
+- (id)accessibilityValue;
+- (signed char)respondsToSelector:(SEL)selector;
+- (signed char)accessibilityPerformIncrement;
+- (signed char)accessibilityPerformDecrement;
+@end
+
+@implementation DarlingAccessibilityGroup
+- (void)setFrameSize:(CGSize)size {
+    [super setFrameSize:size];
+    _displayHost.frame = self.bounds;
+    _semanticHost.frame = self.bounds;
+}
+- (void)layout {
+    [super layout];
+    [_displayHost layout];
+    [_semanticHost layout];
+}
+- (signed char)isAccessibilityElement { return !_semanticHost; }
+- (NSString *)accessibilityRole { return @"AXGroup"; }
+- (NSArray *)accessibilityChildren {
+    if (_semanticHost) return [_semanticHost accessibilityChildren];
+    return _behavior == 1 ? [_displayHost accessibilityChildren] : [NSArray array];
+}
+- (NSString *)joined:(signed char)values {
+    if (_behavior != 2 || _semanticHost) return 0;
+    NSMutableArray *parts = [NSMutableArray array];
+    NSArray *items = [_displayHost accessibilityChildren];
+    for (long i = 0; i < items.count; ++i) {
+        NSView *item = [items objectAtIndex:i];
+        id part = values ? [item accessibilityValue] : [item accessibilityLabel];
+        if (part && [part isKindOfClass:[NSString class]]) [parts addObject:part];
+    }
+    return [parts count] ? [parts componentsJoinedByString:@", "] : 0;
+}
+- (NSString *)accessibilityLabel { return [self joined:0]; }
+- (NSString *)accessibilityValue { return [self joined:1]; }
+- (signed char)adjust:(_Bool)increment {
+    if (_behavior != 2 || _semanticHost || ![self window]) return 0;
+    NSArray *items = [_displayHost accessibilityChildren];
+    SEL action = increment ? @selector(accessibilityPerformIncrement) : @selector(accessibilityPerformDecrement);
+    for (long i = 0; i < items.count; ++i) {
+        NSView *item = [items objectAtIndex:i];
+        if ([item respondsToSelector:action] &&
+            (increment ? [item accessibilityPerformIncrement] : [item accessibilityPerformDecrement])) return 1;
+    }
+    return 0;
+}
+- (signed char)accessibilityPerformIncrement { return [self adjust:1]; }
+- (signed char)accessibilityPerformDecrement { return [self adjust:0]; }
+@end

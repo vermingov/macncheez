@@ -23,3 +23,21 @@ typedef void (^AdjustmentHandler)(_Bool increment);
 @end
 
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@interface NSView (GuestAccessibilityHierarchy)
+- (NSArray *)accessibilityChildren;
+- (signed char)isHidden;
+- (void)setHidden:(signed char)value;
+@end
+@interface DarlingAccessibilityGroup : NSView
+@property long behavior;
+@property(strong, nullable) NSView *displayHost;
+@property(strong, nullable) NSView *semanticHost;
+- (signed char)isAccessibilityElement;
+- (NSString *_Nullable)accessibilityLabel;
+- (NSString *_Nullable)accessibilityValue;
+- (signed char)accessibilityPerformIncrement;
+- (signed char)accessibilityPerformDecrement;
+@end
+#pragma clang assume_nonnull end

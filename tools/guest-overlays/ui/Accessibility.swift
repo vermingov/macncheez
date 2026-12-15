@@ -27,7 +27,7 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
     fileprivate var adjustment: ((AccessibilityAdjustmentDirection) -> Void)?
 
     public func body(content: _ViewModifier_Content<Self>) -> some View {
-        content.overlay(AccessibilitySurface(attributes: self), alignment: .center)
+        content.environment(\.exposeText, false).overlay(AccessibilitySurface(attributes: self), alignment: .center)
     }
 }
 
@@ -203,5 +203,76 @@ extension View {
             ? AccessibilitySurface(attributes: .init(focus: state, focused: state.wrappedValue))
             : nil
         return (attached ?? self).overlay(target, alignment: .center)
+    }
+}
+
+public struct AccessibilityChildBehavior: Equatable, Sendable {
+    fileprivate let code: Int
+    public static var ignore: Self { Self(code: 0) }
+    public static var contain: Self { Self(code: 1) }
+    public static var combine: Self { Self(code: 2) }
+}
+private enum ExposeTextKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+extension EnvironmentValues {
+    var exposeText: Bool {
+        get { self[ExposeTextKey.self] }
+        set { self[ExposeTextKey.self] = newValue }
+    }
+}
+
+// Plain Text normally has no AppKit view of its own. Only synthesize a
+// native label inside a group, and suppress recursion under that label.
+struct AccessibleText: View {
+    let text: Text
+    var body: some View {
+        text.environment(\.exposeText, false).accessibilityLabel(text.storedAccessibilityLabel ?? text)
+    }
+}
+
+private struct AccessibilityGroup<Content: View, Representation: View>: NSViewRepresentable {
+    let content: Content
+    let alternate: Representation?
+    let behavior: AccessibilityChildBehavior
+
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingAccessibilityGroup {
+        DarlingAccessibilityGroup(frame: CGRect())
+    }
+    func updateNSView(_ group: DarlingAccessibilityGroup, context: NSViewRepresentableContext<Self>) {
+        let environment = context.environment
+        group.behavior = behavior.code
+        func mount<V: View>(_ value: V, _ existing: NSView?, semantic: Bool) -> NSView {
+            let root = value.transformEnvironment(\.self) { values in
+                values = environment
+                values.exposeText = semantic || (alternate == nil && behavior != .ignore)
+            }
+            func install<T: View>(_ view: T) -> NSView {
+                if let host = existing as? NSHostingView<T> {
+                    host.rootView = view
+                    return host
+                }
+                let host = NSHostingView(rootView: view)
+                host.frame = group.bounds
+                if semantic { host.setHidden(1) }
+                group.addSubview(host)
+                return host
+            }
+            return install(root)
+        }
+        group.displayHost = mount(content, group.displayHost, semantic: false)
+        if let alternate { group.semanticHost = mount(alternate, group.semanticHost, semantic: true) }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingAccessibilityGroup,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        nsView.displayHost?.intrinsicContentSize()
+    }
+}
+extension View {
+    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View {
+        AccessibilityGroup(content: self, alternate: Optional<EmptyView>.none, behavior: children)
+    }
+    public func accessibilityRepresentation<V: View>(representation: () -> V) -> some View {
+        AccessibilityGroup(content: self, alternate: representation(), behavior: .contain)
     }
 }

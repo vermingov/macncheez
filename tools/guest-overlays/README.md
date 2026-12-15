@@ -319,3 +319,9 @@ Run build/test-material under Xvfb. It checks full-sheet sizing from a nested pr
 ## Optional picker tags
 
 The [tag modifier](https://developer.apple.com/documentation/swiftui/view/tag(_:includeoptional:)) writes OpenSwiftUICore's concrete and optional TagValueTraitKey values. The inherited single-argument entry point remains available in the base. Run build/test-picker under Xvfb. It checks direct and optional bindings, explicit opt-out on a single child and clicks on native radio buttons and segments.
+
+## Accessibility groups
+
+The [child behaviors](https://developer.apple.com/documentation/swiftui/accessibilitychildbehavior) use an AppKit group with a nested host. Ignore exposes no children, contain keeps the native children, and combine joins label and text value attributes and forwards adjustment to the first child that can handle it. Plain SwiftUI text inside a group supplies its spoken label, unless a caller has attached an explicit one. An [alternate representation](https://developer.apple.com/documentation/swiftui/view/accessibilityrepresentation(representation:)) is hosted hidden and used as the source for native accessibility children. This does not yet merge all traits or actions or transport the tree through Linux AT-SPI.
+
+Run build/test-groups under Xvfb. It checks all three behaviors, label order, adjustment forwarding and a hidden representation. Run test-focus and test-accessibility to check existing element behavior.

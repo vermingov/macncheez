@@ -128,6 +128,9 @@ private struct SelectableText: NSViewRepresentable {
 extension Text: @retroactive UnaryView {
     public var body: Never { preconditionFailure("Text is a primitive view") }
     public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
+        if inputs.environment.value.exposeText {
+            return AccessibleText._makeView(view: view.unsafeBitCast(to: AccessibleText.self), inputs: inputs)
+        }
         guard inputs.environment.value.renderer != nil else {
             if inputs.environment.value.selectable {
                 return SelectableText._makeView(view: view.unsafeBitCast(to: SelectableText.self), inputs: inputs)
