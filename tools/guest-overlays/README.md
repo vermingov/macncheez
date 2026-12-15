@@ -541,3 +541,21 @@ library. The two-language test bundle verifies both orders, a named UTF-8
 table and missing and empty-preference fallbacks. An empty preference list
 uses the nonempty value or the key. Regional fallback inherits the Darling
 CoreFoundation matcher.
+
+The [ScreenCaptureKit picker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker)
+builds a filter from an enumerated guest display after an explicit selection.
+The optional panel is supplied by the AppKit overlay. It identifies the
+requesting process, display ID and dimensions. Cancel is the first action.
+An observer receives an error for unsupported styles, exclusions, stream
+limits, unavailable UI or stale requests. Configuration changes invalidate
+a pending selection. Only entire displays are supported. Window and
+application requests never expand to an entire display. Objective-C
+selectors and mode values follow the [public bindings](https://docs.rs/objc2-screen-capture-kit/latest/src/objc2_screen_capture_kit/generated/SCContentSharingPicker.rs.html).
+
+Run test-sharing only on a private Xvfb display. It exercises inactive,
+duplicate and removed observers, copied configuration, unsupported scopes,
+invalidation and cancellation of a real modal panel. It never accepts a
+sharing request or starts a capture stream. The positive selection path
+has not been verified. This is a guest UI, separate from Linux permissions
+and the host screen capture backend. It does not grant Wayland access,
+monitor active streams, or implement a system menu.

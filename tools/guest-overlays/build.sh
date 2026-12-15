@@ -200,14 +200,26 @@ writer() {
         -ac 1 -b:a 128k -c:a aac -f adts -y build/mux-tone.aac
 }
 
+sharing() {
+    local fw=$frameworks/ScreenCaptureKit.framework/Versions/A
+    base_library "$fw/ScreenCaptureKit" "$fw/ScreenCaptureKitBase" ScreenCaptureKit
+    "${objc[@]}" "$src/SharingPicker.m" -o build/SharingPicker.o
+    "${ldobjc[@]}" -dylib -install_name "$fw/ScreenCaptureKit" -current_version 1 -compatibility_version 1 \
+        -reexport_library "$root$fw/ScreenCaptureKitBase" build/SharingPicker.o -o build/ScreenCaptureKit
+    install -m644 build/ScreenCaptureKit "$root$fw/ScreenCaptureKit"
+    "${objc[@]}" "$src/test-sharing.m" -o build/test-sharing.o
+    "${ldobjc[@]}" -framework AppKit -framework ScreenCaptureKit build/test-sharing.o -o build/test-sharing
+}
+
 indicator() {
     local fw=$frameworks/AppKit.framework/Versions/C
     base_library "$fw/AppKit" "$fw/AppKitBase" AppKit
     "${objc[@]}" "$src/InsertionIndicator.m" -o build/InsertionIndicator.o
+    "${objc[@]}" "$src/SharingPanel.m" -o build/SharingPanel.o
     "${objc[@]}" "$src/RunningApplications.m" -o build/RunningApplications.o
     "${ldobjc[@]}" -dylib -install_name "$fw/AppKit" -current_version 1499.11 \
         -compatibility_version 45 -reexport_library "$root$fw/AppKitBase" \
-        build/InsertionIndicator.o build/RunningApplications.o -framework CoreServices -framework Accessibility -o build/AppKit
+        build/InsertionIndicator.o build/SharingPanel.o build/RunningApplications.o -framework CoreServices -framework Accessibility -o build/AppKit
     install -m644 build/AppKit "$root$fw/AppKit"
     "${objc[@]}" "$src/test-indicator.m" -o build/test-indicator.o
     "${ldobjc[@]}" -framework AppKit build/test-indicator.o -o build/test-indicator
@@ -576,6 +588,7 @@ sample
 video_properties
 writer
 indicator
+sharing
 geometry
 frame_rate
 logstore
