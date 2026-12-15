@@ -60,6 +60,7 @@ private func checkLabels() {
     static func main() {
         initializeApp()
         checkLabels()
+        checkFlexibleCell()
         checkMountedGrid()
         let content = HSplitView { TupleView((Color.red, Color.blue)) }
         let host = NSHostingView(rootView: content)
@@ -85,4 +86,33 @@ private func checkLabels() {
         precondition(paneCount(split) == 1 && first.frame.size.width == 400)
         print("SwiftUI split hosting, native divider resize, state retention and removal passed")
     }
+}
+
+private struct FlexibleCell: NSViewRepresentable {
+    let source: NSView
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSView { source }
+    func updateNSView(_ view: NSView, context: NSViewRepresentableContext<Self>) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        CGSize(width: proposal.width?.native ?? 500, height: 12)
+    }
+}
+private func checkFlexibleCell() {
+    let left = Cell(40, 20), right = Cell(50, 20)
+    let narrow = Cell(10, 14), fill = NSView(frame: CGRect())
+    let grid = Grid(horizontalSpacing: CGFloat(10), verticalSpacing: CGFloat(4)) {
+        TupleView((GridRow { TupleView((left.gridColumnAlignment(.trailing), right)) },
+                   GridRow { TupleView((narrow, Cell(35, 14))) },
+                   GridRow { FlexibleCell(source: fill).gridCellColumns(2).gridCellUnsizedAxes(.horizontal) }))
+    }
+    let host = NSHostingView(rootView: grid)
+    host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: 90))
+    let window = attachPanel(host)
+    defer { withExtendedLifetime(window) {} }
+    host.layout()
+    let a = host.convert(left.view.bounds, from: left.view)
+    let b = host.convert(narrow.view.bounds, from: narrow.view)
+    precondition(a.origin.x + a.size.width == b.origin.x + b.size.width)
+    precondition(fill.frame.size.width == 100)
+    print("Grid alignment, two-column span and unsized flexible cell passed")
 }

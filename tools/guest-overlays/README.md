@@ -273,3 +273,7 @@ Run build/test-tasks under Xvfb. It uses atomic flags to observe task starts and
 ## Pickers
 
 [Picker](https://developer.apple.com/documentation/swiftui/picker) resolves typed tags from OpenSwiftUI's variadic children and falls back to typed element IDs. The radio group uses AppKit radio buttons and clickable labels. Segmented controls lay out adjacent tagged views with a selection fill. Both styles update the same SwiftUI binding. Run build/test-picker under Xvfb. It checks tagged values distinct from row IDs, native radio activation, segment geometry, selection changes and external binding updates across two mounted controls. Menu presentation and keyboard traversal are incomplete.
+
+## Grid sizing modifiers
+
+The column span and alignment API now uses concrete ViewModifier values. [gridCellUnsizedAxes](https://developer.apple.com/documentation/swiftui/view/gridcellunsizedaxes(_:)) requests minimum dimensions when measuring excluded axes. Flexible cells can use the space established by other columns without inflating the initial width. Run build/test-split under Xvfb. It checks an aligned label pair and a flexible two-column span with a 500 point ideal width that fits into 100 points.

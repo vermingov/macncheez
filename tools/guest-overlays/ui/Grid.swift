@@ -28,13 +28,34 @@ public struct GridRow<Content: View>: View {
     public var body: some View { content.layoutValue(key: RowKey.self, value: row) }
 }
 
+private enum UnsizedKey: LayoutValueKey {
+    static var defaultValue: Axis.Set { [] }
+}
+public struct _GridCellSizeModifier: ViewModifier {
+    fileprivate var columns: Int?
+    fileprivate var unsized: Axis.Set?
+    public func body(content: _ViewModifier_Content<Self>) -> some View {
+        if let columns {
+            return AnyView(content.layoutValue(key: ColumnsKey.self, value: max(1, columns)))
+        }
+        return AnyView(content.layoutValue(key: UnsizedKey.self, value: unsized ?? []))
+    }
+}
+public struct _GridAlignmentModifier: ViewModifier {
+    fileprivate let guide: HorizontalAlignment
+    public func body(content: _ViewModifier_Content<Self>) -> some View {
+        content.layoutValue(key: AlignmentKey.self, value: guide)
+    }
+}
 extension View {
     public func gridCellColumns(_ count: Int) -> some View {
-        layoutValue(key: ColumnsKey.self, value: max(1, count))
+        modifier(_GridCellSizeModifier(columns: count))
     }
-
+    public func gridCellUnsizedAxes(_ axes: Axis.Set) -> some View {
+        modifier(_GridCellSizeModifier(unsized: axes))
+    }
     public func gridColumnAlignment(_ guide: HorizontalAlignment) -> some View {
-        layoutValue(key: AlignmentKey.self, value: guide)
+        modifier(_GridAlignmentModifier(guide: guide))
     }
 }
 
@@ -98,8 +119,13 @@ public struct GridLayout: Layout {
             let row = item[RowKey.self]
             if row == nil || row !== previous { index += 1 }
             previous = row
+            let unsized = item[UnsizedKey.self]
+            // Ask for the minimum along excluded axes to keep a flexible
+            // child from inflating its column or row.
+            let dimension = ProposedViewSize(width: unsized.contains(.horizontal) ? CGFloat(0) : nil,
+                                             height: unsized.contains(.vertical) ? CGFloat(0) : nil)
             cells.append(GridCell(row: index, span: row == nil ? 0 : item[ColumnsKey.self],
-                                  size: item.sizeThatFits(ProposedViewSize(width: nil, height: nil)),
+                                  size: item.sizeThatFits(dimension),
                                   horizontal: item[AlignmentKey.self], vertical: row?.alignment))
         }
         return cells
@@ -120,7 +146,9 @@ public struct GridLayout: Layout {
             }
         }
         return plan(items, proposedWidth: width, preferredX: x, preferredY: y) { index, available in
-            views[views.startIndex + index].sizeThatFits(ProposedViewSize(width: CGFloat(available), height: nil))
+            let view = views[views.startIndex + index]
+            let height = view[UnsizedKey.self].contains(.vertical) ? CGFloat(0) : nil
+            return view.sizeThatFits(ProposedViewSize(width: CGFloat(available), height: height))
         }
     }
 
