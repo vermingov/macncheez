@@ -446,3 +446,15 @@ LAContext lacks a biometric provider, so the view remains hidden. There is no
 authentication or policy evaluation in the view. Run build/test-content on a
 private Xvfb display to exercise both factories, mutation isolation, copying,
 archive round trips and context and control size retention.
+
+## Core Video format descriptions
+
+[Pixel format descriptions](https://developer.apple.com/documentation/corevideo/pixel-format-description-keys)
+use the same table as CVPixelBufferCreate. The dictionary contains the
+format number, color model flags, component depth, YUV range, and either
+a numeric plane count or packed block geometry. Unregistered formats
+return null. Custom format registration, black blocks, GL mappings and
+individual plane dictionaries remain outside this subset. The pixel test
+allocates six formats and checks block geometry, planes, alpha, color
+range and [attachment presence](https://developer.apple.com/documentation/corevideo/cvbufferhasattachment(_:_:))
+for both propagation modes, including a false Boolean attachment.

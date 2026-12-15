@@ -432,6 +432,18 @@ swiftui() {
     install -m 644 build/SwiftUI "$root$fw/SwiftUI"
 }
 
+pixel() {
+    local fw=$frameworks/CoreVideo.framework/Versions/A
+    "${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src" \
+        "$src/../../src/frameworks/CoreVideo/src/CVFormatDescription.c" -o build/Pixel.o
+    "${cc[@]}" "$src/test-pixel.c" -o build/test-pixel.o
+    base_library "$fw/CoreVideo" "$fw/CoreVideoBase" CoreVideo
+    "${ld[@]}" -dylib -install_name "$fw/CoreVideo" -compatibility_version 1.2 -current_version 1.5 \
+        build/Pixel.o -framework CoreFoundation -reexport_library "$root$fw/CoreVideoBase" -o build/CoreVideo
+    install -m644 build/CoreVideo "$root$fw/CoreVideo"
+    "${ld[@]}" build/test-pixel.o -framework CoreVideo -framework CoreFoundation -o build/test-pixel
+}
+
 video_properties() {
     local fw=$frameworks/VideoToolbox.framework/Versions/A
     local v=$src/../../src/frameworks/VideoToolbox/src
@@ -485,6 +497,7 @@ content
 sink
 directory
 hardware
+pixel
 sample
 video_properties
 writer
