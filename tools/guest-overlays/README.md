@@ -285,3 +285,9 @@ The column span and alignment API now uses concrete ViewModifier values. [gridCe
 The Linux build needs the Adwaita icon theme, librsvg's rsvg-convert and ImageMagick 7. The local symbols.py tool rasterizes 63 installed symbolic icons for 104 API names into a build-only mask table. Image(systemName:) constructs template images with a 16 point intrinsic size. Several names share a host icon. Unmapped symbols still use the base provider, which can return a missing image. Dynamic variable values and exact symbol variants aren't supplied by this table. The images belong to the installed theme and aren't in the patch.
 
 Run build/test-unavailable under Xvfb. It checks the inline, icon-only and stacked layouts, optional localized detail sizing, gesture delivery to the action, two distinct rendered masks and an unknown lookup.
+
+## Anchor preferences
+
+[Anchor preferences](https://developer.apple.com/documentation/swiftui/view/anchorpreference(key:value:transform:)) use the pinned OpenAttributeGraph Map rule and OpenSwiftUICore's AnchorGeometry, makePreferenceWriter and makeSecondaryLayerView. Overlays and backgrounds retain the primary preference attribute and leave the primary layout in charge of sizing. The base AnchorValueBox.convert applies a second local-to-global transform. The guest GeometryProxy subscript reads the global value with an identity transform, then converts it to the reader's coordinate space. This matters when the reader itself is inset.
+
+Run build/test-anchors under Xvfb. It checks an eight-point inset inside a three-point offset parent, resizing, simultaneous background and overlay readers, an absent key and the order and spacing of two sibling anchor writers. Rotation, perspective and scrolling across separate hosting windows remain untested.

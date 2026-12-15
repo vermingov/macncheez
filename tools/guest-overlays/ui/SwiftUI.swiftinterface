@@ -993,3 +993,77 @@ public struct IconOnlyLabelStyle: SwiftUI.LabelStyle {
 extension SwiftUI.LabelStyle where Self == SwiftUI.IconOnlyLabelStyle {
     public static var iconOnly: SwiftUI.IconOnlyLabelStyle { get }
 }
+
+// OpenSwiftUICore/Data/Preference, Layout/Geometry and OverlayModifier.swift.
+public protocol PreferenceKey {
+    associatedtype Value
+    static var defaultValue: Self.Value { get }
+    static func reduce(value: inout Self.Value, nextValue: () -> Self.Value)
+    static var _includesRemovedValues: Swift.Bool { get }
+    static var _isReadableByHost: Swift.Bool { get }
+}
+extension SwiftUI.PreferenceKey {
+    public static var _includesRemovedValues: Swift.Bool { get }
+    public static var _isReadableByHost: Swift.Bool { get }
+}
+extension SwiftUI.PreferencesInputs {
+    public mutating func add<K: SwiftUI.PreferenceKey>(_ key: K.Type)
+    public mutating func remove<K: SwiftUI.PreferenceKey>(_ key: K.Type)
+}
+extension SwiftUI.PreferencesOutputs {
+    public subscript<K: SwiftUI.PreferenceKey>(_ key: K.Type) -> OpenAttributeGraph.Attribute<K.Value>? { get set }
+    public mutating func makePreferenceWriter<K: SwiftUI.PreferenceKey>(inputs: SwiftUI.PreferencesInputs, key: K.Type, value: @autoclosure () -> OpenAttributeGraph.Attribute<K.Value>)
+}
+extension SwiftUI._Graph { public init() }
+public struct ViewSize { public var value: CGSize { get } }
+public struct ViewTransform { public init() }
+extension SwiftUI._ViewInputs {
+    public var preferences: SwiftUI.PreferencesInputs { get set }
+    public var position: OpenAttributeGraph.Attribute<CGPoint> { get }
+    public var size: OpenAttributeGraph.Attribute<SwiftUI.ViewSize> { get }
+    public var transform: OpenAttributeGraph.Attribute<SwiftUI.ViewTransform> { get }
+}
+extension SwiftUI._ViewOutputs {
+    public var preferences: SwiftUI.PreferencesOutputs { get set }
+}
+public func makeSecondaryLayerView<S: SwiftUI.View>(secondaryLayer: OpenAttributeGraph.Attribute<S>, alignment: OpenAttributeGraph.Attribute<SwiftUI.Alignment>?, inputs: SwiftUI._ViewInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs, flipOrder: Swift.Bool) -> SwiftUI._ViewOutputs
+public struct AnchorGeometry {
+    public init(position: OpenAttributeGraph.Attribute<CGPoint>, size: OpenAttributeGraph.Attribute<CGSize>, transform: OpenAttributeGraph.Attribute<SwiftUI.ViewTransform>)
+    public var size: CGSize { get }
+    public var transform: SwiftUI.ViewTransform { get }
+}
+public protocol ViewTransformable {
+    mutating func convert(to space: SwiftUI.CoordinateSpace, transform: SwiftUI.ViewTransform)
+    mutating func convert(from space: SwiftUI.CoordinateSpace, transform: SwiftUI.ViewTransform)
+}
+extension CGRect: SwiftUI.ViewTransformable {
+    public mutating func convert(to space: SwiftUI.CoordinateSpace, transform: SwiftUI.ViewTransform)
+    public mutating func convert(from space: SwiftUI.CoordinateSpace, transform: SwiftUI.ViewTransform)
+}
+public protocol AnchorProtocol {
+    associatedtype AnchorValue: SwiftUI.ViewTransformable
+    static var defaultAnchor: Self.AnchorValue { get }
+    func prepare(geometry: SwiftUI.AnchorGeometry) -> Self.AnchorValue
+    static func valueIsEqual(lhs: Self.AnchorValue, rhs: Self.AnchorValue) -> Swift.Bool
+    static func hashValue(_ value: Self.AnchorValue, into hasher: inout Swift.Hasher)
+}
+@frozen public struct Anchor<Value> {
+    @usableFromInline internal let box: Swift.AnyObject
+    @frozen public struct Source {
+        @usableFromInline internal var box: Swift.AnyObject
+        public init<A: SwiftUI.AnchorProtocol>(anchor: A) where Value == A.AnchorValue
+        public func prepare(geometry: SwiftUI.AnchorGeometry) -> SwiftUI.Anchor<Value>
+    }
+}
+@frozen public struct GeometryReader<Content: SwiftUI.View>: SwiftUI.View {
+    public var content: (SwiftUI.GeometryProxy) -> Content
+    public init(content: @escaping (SwiftUI.GeometryProxy) -> Content)
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+extension SwiftUI.GeometryProxy {
+    public var transform: SwiftUI.ViewTransform { get }
+}
+extension SwiftUI.Anchor {
+    public func convert(to transform: SwiftUI.ViewTransform) -> Value
+}

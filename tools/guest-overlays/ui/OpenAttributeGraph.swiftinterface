@@ -16,3 +16,20 @@ extension Swift.UnsafeRawPointer {
     @usableFromInline internal var identifier: Swift.UInt32
     public init()
 }
+// The pinned engine's Map rule reads its argument on each graph update.
+public protocol _AttributeBody {}
+public protocol Rule: OpenAttributeGraph._AttributeBody {
+    associatedtype Value
+    static var initialValue: Self.Value? { get }
+    var value: Self.Value { get }
+}
+@frozen public struct Map<Source, Value>: OpenAttributeGraph.Rule {
+    public var arg: OpenAttributeGraph.Attribute<Source>
+    public let body: (Source) -> Value
+    public init(_ arg: OpenAttributeGraph.Attribute<Source>, _ body: @escaping (Source) -> Value)
+    public static var initialValue: Value? { get }
+    public var value: Value { get }
+}
+extension OpenAttributeGraph.Attribute {
+    public init<R: OpenAttributeGraph.Rule>(_ rule: R) where R.Value == Value
+}
