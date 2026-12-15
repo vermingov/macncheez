@@ -305,3 +305,20 @@ typedef void (^ToggleChange)(void);
           arrowEdge:(long)edge detachable:(_Bool)detachable;
 @end
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@interface NSView (GuestResponder)
+- (void)setMenu:(NSMenu *_Nullable)menu;
+- (NSMenu *_Nullable)menuForEvent:(id _Nullable)event;
+- (signed char)acceptsFirstMouse:(id _Nullable)event;
+- (signed char)acceptsFirstResponder;
+- (signed char)becomeFirstResponder;
+- (signed char)resignFirstResponder;
+- (void)keyDown:(id)event;
+- (id _Nullable)nextResponder;
+@end
+@interface NSWindow (GuestResponder)
+- (signed char)makeFirstResponder:(NSView *_Nullable)view;
+- (id _Nullable)firstResponder;
+@end
+#pragma clang assume_nonnull end

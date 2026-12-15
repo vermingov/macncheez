@@ -66,3 +66,12 @@ static inline _Bool checkStringFallback(void) {
 @end
 static inline _Bool hasStatusItems(void) { return [NSStatusBar _hasStatusItems]; }
 static inline void refreshApplication(void) { [[NSApplication sharedApplication] updateWindows]; }
+static inline NSMenu *_Nullable localMenu(NSView *_Nonnull root) {
+    NSMenu *menu = [root menuForEvent:0];
+    if (menu) return menu;
+    for (long i = 0; i < childCount(root); ++i) {
+        menu = localMenu(childAt(root, i));
+        if (menu) return menu;
+    }
+    return 0;
+}

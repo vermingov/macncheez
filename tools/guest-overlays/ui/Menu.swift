@@ -184,3 +184,36 @@ extension MenuBarExtra where Label == Text {
         self.content = content()
     }
 }
+
+extension EmptyView: MenuEntry {
+    fileprivate func append(to menu: NSMenu) {}
+}
+extension Optional: MenuEntry where Wrapped: View {
+    fileprivate func append(to menu: NSMenu) {
+        if let value = self { appendView(value, to: menu) }
+    }
+}
+
+private struct ContextMenu<Label: View, Items: View>: NSViewRepresentable {
+    let label: Label
+    let items: Items
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSHostingView<Label> {
+        NSHostingView(rootView: label)
+    }
+    func updateNSView(_ host: NSHostingView<Label>, context: NSViewRepresentableContext<Self>) {
+        host.rootView = label
+        let menu = buildMenu("", items)
+        host.setMenu(menu.numberOfItems() > 0 && context.environment.isEnabled ? menu : nil)
+    }
+    static func dismantleNSView(_ host: NSHostingView<Label>, coordinator: ()) {
+        host.setMenu(nil)
+    }
+}
+extension View {
+    public func contextMenu<Items: View>(menuItems: () -> Items) -> some View {
+        let items = menuItems()
+        return EnvironmentReader { env in
+            ContextMenu(label: self.transformEnvironment(\.self) { $0 = env }, items: items)
+        }
+    }
+}

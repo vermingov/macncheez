@@ -329,3 +329,7 @@ Run build/test-groups under Xvfb. It checks all three behaviors, label order, ad
 ## Resolved fonts
 
 [Font.resolve(in:)](https://developer.apple.com/documentation/swiftui/font/resolve(in:)) uses the pinned OpenSwiftUICore font cache with the supplied context. The resolved value retains the platform font and obtains its point size from Core Text. Run build/test-renderer under Xvfb. It checks the body font and 11 and 28 point system fonts in addition to the custom rendering tests.
+
+## Context menus
+
+[Context menus](https://developer.apple.com/documentation/swiftui/view/contextmenu(menuitems:)) attach the existing menu builder to a dedicated hosting view. AppKit's responder chain uses that menu for a secondary click. Empty and disabled targets have no menu. Run build/test-menu under Xvfb. It calls menuForEvent on the mounted tree and dispatches native commands before and after the content changes. It also checks separators, a submenu and empty content. Real pointer-driven menu tracking and menu items requiring specialized picker styles remain unverified.

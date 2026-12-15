@@ -103,6 +103,7 @@ private func checkButton() {
         checkStatusMenu()
         checkRenderHandler()
         checkButton()
+        checkContextMenu()
         let main = applicationMenu()
         var calls = 0
         withCommandGraph {
@@ -160,4 +161,37 @@ private func checkButton() {
         precondition(hits == 12)
         print("SwiftUI command graph, nesting, actions, removal and mounted menu passed")
     }
+}
+
+private func checkContextMenu() {
+    var count = 0
+    func target(_ name: String, delta: Int) -> some View {
+        Text(verbatim: "Select").contextMenu {
+            TupleView((Button(name) { count += delta }, Divider(),
+                       Menu("More") { Button("Again") { count += 10 } }))
+        }
+    }
+    let host = NSHostingView(rootView: target("Start", delta: 1))
+    host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 180, height: 80))
+    let window = attachPanel(host)
+    defer { withExtendedLifetime(window) {} }
+    host.layout()
+    let menu = localMenu(host)!
+    precondition(commandCount(menu) == 3 && commandIndex(menu, preferenceString("Start")) == 0)
+    chooseCommand(menu, 0)
+    chooseCommand(childMenu(menu, 2), 0)
+    precondition(count == 11)
+    host.rootView = target("Change", delta: 3)
+    host.layout()
+    let updated = localMenu(host)!
+    precondition(commandIndex(updated, preferenceString("Change")) == 0)
+    chooseCommand(updated, 0)
+    precondition(count == 14)
+    let empty = NSHostingView(rootView: Color.red.contextMenu { EmptyView() })
+    empty.frame = host.frame
+    let other = attachPanel(empty)
+    defer { withExtendedLifetime(other) {} }
+    empty.layout()
+    precondition(localMenu(empty) == nil)
+    print("SwiftUI context menus handled nested actions, updated targets and empty content")
 }
