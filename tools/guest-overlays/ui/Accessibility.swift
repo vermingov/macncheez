@@ -20,6 +20,8 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
     fileprivate var hint: Text?
     fileprivate var value: Text?
     fileprivate var identifier: String?
+    fileprivate var focus: AccessibilityFocusState<Bool>.Binding?
+    fileprivate var focused = false
     fileprivate var hidden = false
     fileprivate var traits: AccessibilityTraits = []
     fileprivate var adjustment: ((AccessibilityAdjustmentDirection) -> Void)?
@@ -45,6 +47,11 @@ private struct AccessibilitySurface: NSViewRepresentable {
         view.accessibilitySelected = attributes.traits.contains(.isSelected) ? 1 : 0
         view.accessibilityEnabled = env.isEnabled ? 1 : 0
         view.accessibilityElement = attributes.hidden ? 0 : 1
+        view.focusChanged = nil
+        view.accessibilityFocused = attributes.focused && !attributes.hidden && env.isEnabled ? 1 : 0
+        if let state = attributes.focus {
+            view.focusChanged = { state.wrappedValue = $0 }
+        }
         if let action = attributes.adjustment {
             view.adjustment = { action($0 ? .increment : .decrement) }
         } else {
@@ -53,6 +60,8 @@ private struct AccessibilitySurface: NSViewRepresentable {
     }
     static func dismantleNSView(_ view: DarlingAccessibilitySurface, coordinator: ()) {
         view.adjustment = nil
+        view.accessibilityFocused = 0
+        view.focusChanged = nil
         view.accessibilityElement = 0
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingAccessibilitySurface,
@@ -150,5 +159,49 @@ extension Text {
         let attributes = AccessibilityTextAttributes(contentType: nil, headingLevel: nil,
                                                      durationTimeMMSS: nil, label: localized(label))
         return modified(with: .anyTextModifier(AccessibilityTextModifier(attributes)))
+    }
+}
+
+@propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
+    @State private var value: Value
+
+    public init() where Value == Bool {
+        _value = State(wrappedValue: false)
+    }
+    public var wrappedValue: Value {
+        get { value }
+        nonmutating set { value = newValue }
+    }
+    @propertyWrapper public struct Binding {
+        fileprivate let source: SwiftUI.Binding<Value>
+        public var wrappedValue: Value {
+            get { source.wrappedValue }
+            nonmutating set { source.wrappedValue = newValue }
+        }
+        public var projectedValue: Self { self }
+    }
+    public var projectedValue: Binding { Binding(source: $value) }
+}
+
+private protocol FocusAttachment {
+    func focused(_ state: AccessibilityFocusState<Bool>.Binding) -> Self
+}
+extension ModifiedContent: FocusAttachment where Content: View, Modifier == AccessibilityAttachmentModifier {
+    fileprivate func focused(_ state: AccessibilityFocusState<Bool>.Binding) -> Self {
+        updating {
+            $0.focus = state
+            $0.focused = state.wrappedValue
+        }
+    }
+}
+extension View {
+    public func accessibilityFocused(_ state: AccessibilityFocusState<Bool>.Binding) -> some View {
+        // Keep the concrete child and its accessibility node alive during a
+        // change of focus. Only add a target if the view has no attachment.
+        let attached = (self as? any FocusAttachment)?.focused(state) as? Self
+        let target = attached == nil
+            ? AccessibilitySurface(attributes: .init(focus: state, focused: state.wrappedValue))
+            : nil
+        return (attached ?? self).overlay(target, alignment: .center)
     }
 }

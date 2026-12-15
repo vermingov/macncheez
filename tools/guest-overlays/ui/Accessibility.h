@@ -11,6 +11,8 @@ typedef void (^AdjustmentHandler)(_Bool increment);
 @property(strong, nullable) NSString *accessibilityValue;
 @property(strong, nullable) NSString *accessibilityIdentifier;
 @property(copy, nullable) AdjustmentHandler adjustment;
+@property(copy, nullable) void (^focusChanged)(_Bool focused);
+@property(nonatomic, getter=isAccessibilityFocused) signed char accessibilityFocused;
 @property signed char heading;
 @property(getter=isAccessibilitySelected) signed char accessibilitySelected;
 @property(getter=isAccessibilityEnabled) signed char accessibilityEnabled;

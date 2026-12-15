@@ -1067,3 +1067,12 @@ extension SwiftUI.GeometryProxy {
 extension SwiftUI.Anchor {
     public func convert(to transform: SwiftUI.ViewTransform) -> Value
 }
+
+// OpenSwiftUICore/Data/State/State.swift
+@frozen @propertyWrapper public struct State<Value>: SwiftUI.DynamicProperty {
+    @usableFromInline internal var _value: Value
+    @usableFromInline internal var _location: Swift.AnyObject?
+    public init(wrappedValue: Value)
+    public var wrappedValue: Value { get nonmutating set }
+    public var projectedValue: SwiftUI.Binding<Value> { get }
+}

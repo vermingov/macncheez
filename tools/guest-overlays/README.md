@@ -291,3 +291,9 @@ Run build/test-unavailable under Xvfb. It checks the inline, icon-only and stack
 [Anchor preferences](https://developer.apple.com/documentation/swiftui/view/anchorpreference(key:value:transform:)) use the pinned OpenAttributeGraph Map rule and OpenSwiftUICore's AnchorGeometry, makePreferenceWriter and makeSecondaryLayerView. Overlays and backgrounds retain the primary preference attribute and leave the primary layout in charge of sizing. The base AnchorValueBox.convert applies a second local-to-global transform. The guest GeometryProxy subscript reads the global value with an identity transform, then converts it to the reader's coordinate space. This matters when the reader itself is inset.
 
 Run build/test-anchors under Xvfb. It checks an eight-point inset inside a three-point offset parent, resizing, simultaneous background and overlay readers, an absent key and the order and spacing of two sibling anchor writers. Rotation, perspective and scrolling across separate hosting windows remain untested.
+
+## Accessibility focus
+
+The Boolean [AccessibilityFocusState](https://developer.apple.com/documentation/swiftui/view/accessibilityfocused(_:)) uses OpenSwiftUI State and projects a two-way binding. The guest updates an attached AppKit element in place or adds a pass-through element to plain views. Focus transfers between guest accessibility surfaces, and detachment clears native focus. An initial request can precede window attachment. Only one guest accessibility surface can own this focus at a time. This does not yet bridge a Linux screen reader, scope a request by assistive technology or implement optional enum focus.
+
+Run build/test-focus under Xvfb. It checks state-driven focus on a labeled view, native transfer to a plain target, programmatic dismissal, detachment and attempts to focus a detached view.
