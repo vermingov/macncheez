@@ -483,3 +483,13 @@ image bytes and recipients. Models retain the input metadata and copy
 strings, collections and image data. Image conversion, contact lookup,
 delivery and Siri integration are unavailable. Donation returns the same
 unsupported-service error as before.
+
+## Network service class identity
+
+Darling already provides NSNetService and NSNetServiceBrowser through
+Foundation's NSNetServices.m. The CFNetwork wrapper uses the guest
+/usr/bin/ld with the existing upward Foundation dependency and reexports
+the class and metaclass symbols. This preserves a single class identity.
+The host LLD reports both options as unimplemented. The services test
+looks up both classes through the CFNetwork handle and compares them to
+Foundation. It never searches for services or publishes a name.

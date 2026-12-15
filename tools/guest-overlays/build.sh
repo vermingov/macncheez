@@ -75,6 +75,23 @@ sample() {
     install -m 644 build/libswiftCoreMedia.dylib "$root$lib"
 }
 
+services() {
+    local fw=$frameworks/CFNetwork.framework/Versions/A
+    base_library "$fw/CFNetwork" "$fw/CFNetworkBase" CFNetwork
+    # Preserve the existing upward Foundation dependency and reexport only
+    # these classes. The host LLD ignores both of those ld64 options.
+    timeout -s KILL 20 ./darling shell /usr/bin/ld -syslibroot "$root" -arch x86_64 \
+        -dylib -macosx_version_min 10.15 -install_name "$fw/CFNetwork" \
+        -compatibility_version 1.0 -current_version 807.0.4 -reexport_library "$root$fw/CFNetworkBase" \
+        -upward_library "$root$frameworks/Foundation.framework/Versions/C/Foundation" \
+        -reexported_symbols_list "$src/foundation/net-services.exports" \
+        "$root/usr/lib/libSystem.B.dylib" -o "$PWD/build/CFNetwork" </dev/null
+    ./stop
+    install -m644 build/CFNetwork "$root$fw/CFNetwork"
+    "${objc[@]}" "$src/foundation/test-services.m" -o build/test-services.o
+    "${ldobjc[@]}" build/test-services.o -o build/test-services
+}
+
 keys() {
     local name fw version
     local deps=()
@@ -510,6 +527,7 @@ hardware() {
     "${ldobjc[@]}" build/TestHardware.o "${deps[@]}" build/libswiftCoreAudio.dylib -o build/test-hardware
 }
 
+services
 keys
 intents
 content
