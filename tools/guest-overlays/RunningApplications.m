@@ -55,17 +55,59 @@ static NSArray *snapshot(void) {
     return [apps copy];
 }
 
+// Capture policy while a process is alive. Cocotron resolves its application
+// bundle via proc_pidpath, which can no longer identify a terminated app.
+static NSArray *regularApps(NSArray *apps) {
+    NSMutableArray *result = [NSMutableArray new];
+    for (unsigned long i = 0; i < apps.count; ++i) {
+        NSRunningApplication *app = apps[i];
+        if (app.activationPolicy == 0) [result addObject:app];
+    }
+    return [result copy];
+}
+
+static void postChanges(NSWorkspace *workspace, NSArray *previous, NSArray *current) {
+    unsigned long i = 0, j = 0;
+    while (i < previous.count || j < current.count) {
+        NSRunningApplication *before = i < previous.count ? previous[i] : 0;
+        NSRunningApplication *after = j < current.count ? current[j] : 0;
+        if (before && after && before.processIdentifier == after.processIdentifier) {
+            ++i;
+            ++j;
+            continue;
+        }
+        signed char launch = !before || (after && after.processIdentifier < before.processIdentifier);
+        NSString *name = launch ? NSWorkspaceDidLaunchApplicationNotification
+                                : NSWorkspaceDidTerminateApplicationNotification;
+        NSRunningApplication *app = launch ? after : before;
+        NSDictionary *info = [NSDictionary dictionaryWithObject:app forKey:NSWorkspaceApplicationKey];
+        [workspace.notificationCenter postNotificationName:name object:workspace userInfo:info];
+        if (launch) ++j;
+        else ++i;
+    }
+}
+
 @implementation MacWorkspace (RunningApplications)
-static NSArray *applications;
+static NSArray *applications, *regular;
+
+- (NSNotificationCenter *)notificationCenter {
+    // Registration alone must start monitoring, even without a KVO observer.
+    (void)self.runningApplications;
+    return [super notificationCenter];
+}
 
 - (void)darlingRefreshApplications:(NSTimer *)timer {
     NSArray *updated = snapshot();
     if (!updated || [updated isEqualToArray:self.runningApplications]) return;
+    NSArray *previous = regular;
+    NSArray *next = regularApps(updated);
     [self willChangeValueForKey:@"runningApplications"];
     @synchronized(self) {
         applications = updated;
+        regular = next;
     }
     [self didChangeValueForKey:@"runningApplications"];
+    postChanges(self, previous, next);
 }
 
 - (NSArray *)runningApplications {
@@ -74,6 +116,7 @@ static NSArray *applications;
     @synchronized(self) {
         if (!applications) {
             applications = snapshot() ?: @[];
+            regular = regularApps(applications);
             NSTimer *timer = [NSTimer timerWithTimeInterval:0.4 target:self
                 selector:@selector(darlingRefreshApplications:) userInfo:0 repeats:1];
             [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];

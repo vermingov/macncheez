@@ -25,3 +25,20 @@
 - (NSURL *)URLForApplicationWithBundleIdentifier:(NSString *)identifier;
 - (NSURL *)URLForApplicationToOpenContentType:(UTType *)type;
 @end
+
+extern NSString *const NSWorkspaceApplicationKey;
+extern NSString *const NSWorkspaceDidLaunchApplicationNotification;
+extern NSString *const NSWorkspaceDidTerminateApplicationNotification;
+@interface NSDictionary : NSObject
++ (instancetype)dictionaryWithObject:(id)value forKey:(id)key;
+- (id)objectForKey:(id)key;
+@end
+@interface NSNotificationCenter : NSObject
+- (void)postNotificationName:(NSString *)name object:(id)sender userInfo:(NSDictionary *)info;
+@end
+@interface NSWorkspace (Events)
+- (NSNotificationCenter *)notificationCenter;
+@end
+@interface NSRunningApplication (Policy)
+- (long)activationPolicy;
+@end

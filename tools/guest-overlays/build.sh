@@ -227,6 +227,27 @@ indicator() {
     "${ldobjc[@]}" -framework AppKit -framework UniformTypeIdentifiers build/test-workspace.o -o build/test-workspace
 }
 
+workspace_events() {
+    "${objc[@]}" "$src/test-workspace-events.m" -o build/test-workspace-events.o
+    "${ldobjc[@]}" -framework AppKit build/test-workspace-events.o -o build/test-workspace-events
+    local mode bundle key
+    for mode in Regular LSUIElement LSBackgroundOnly; do
+        bundle="build/$mode.app/Contents"
+        mkdir -p "$bundle/MacOS"
+        cp build/test-workspace-events "$bundle/MacOS/Events"
+        key=""
+        if [[ $mode != Regular ]]; then key="<key>$mode</key><true/>"; fi
+        cat >"$bundle/Info.plist" <<EOF
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Events</string>
+<key>CFBundleIdentifier</key><string>org.example.$mode</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+$key
+</dict></plist>
+EOF
+    done
+}
+
 geometry() {
     # Preserve the native image's export table. The pinned CoreGraphics
     # already reexports libswiftCoreGraphics, which carries the additions.
@@ -605,6 +626,7 @@ sample
 video_properties
 writer
 indicator
+workspace_events
 sharing
 geometry
 accessibility_client
