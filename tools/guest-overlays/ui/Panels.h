@@ -330,3 +330,20 @@ typedef void (^ToggleChange)(void);
 - (void)setDrawsBackground:(signed char)value;
 - (signed char)drawsBackground;
 @end
+#pragma clang assume_nonnull begin
+@interface NSTextField : NSView
+- (void)setStringValue:(NSString *)value;
+- (NSString *)stringValue;
+- (void)setPlaceholderString:(NSString *_Nullable)placeholder;
+- (NSString *_Nullable)placeholderString;
+- (void)setDelegate:(id _Nullable)delegate;
+- (void)setEnabled:(signed char)value;
+- (signed char)isEnabled;
+@end
+@interface DarlingLineField : NSTextField
+@property(copy, nullable) NSString *accessibilityLabel;
+@property(copy, nullable) TextChange publish;
+- (void)controlTextDidChange:(id _Nullable)note;
+@end
+extern void setLineField(DarlingLineField *, const unsigned short *_Nullable, long, TextChange);
+#pragma clang assume_nonnull end

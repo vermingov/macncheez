@@ -371,3 +371,7 @@ Shader.compile validates the cached pipeline and argument shape. Drawing takes a
 ## Observable bindings and group boxes
 
 The [Bindable](https://developer.apple.com/documentation/swiftui/bindable) initializer accepts Swift Observation's Observable marker and delegates storage and binding projection to the pinned OpenSwiftUICore Bindable implementation. The import uses the marker protocol from Darling's Swift interfaces and links libswiftObservation. [GroupBox](https://developer.apple.com/documentation/swiftui/groupbox) uses a labeled, padded grid with a color-scheme-dependent fill. Test-forms covers the localized heading, child layout and two-way changes through a projected reference property. The test uses a conforming model without macro-generated observation notifications.
+
+## Prompted fields
+
+[TextField](https://developer.apple.com/documentation/swiftui/textfield) with a StringProtocol title and optional prompt uses an editable AppKit field. The title sets its accessibility label and supplies the placeholder when the caller provides no prompt. The delegate delivers UTF-16 changes through a string binding. Test-editor covers the prompt, label, Unicode edits and programmatic refresh without feedback. Full field-editor focus and submit behavior still need application-level testing.
