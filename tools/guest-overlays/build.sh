@@ -75,6 +75,24 @@ sample() {
     install -m 644 build/libswiftCoreMedia.dylib "$root$lib"
 }
 
+keys() {
+    local name fw version
+    local deps=()
+    for name in UserNotifications MediaPlayer AuthenticationServices; do
+        fw=$frameworks/$name.framework/Versions/A
+        version=1.0
+        if [[ $name == AuthenticationServices ]]; then version=614.3.7; fi
+        "${objc[@]}" "$src/keys/$name.m" -o "build/$name.o"
+        base_library "$fw/$name" "$fw/${name}Base" "$name"
+        "${ldobjc[@]}" -dylib -install_name "$fw/$name" -compatibility_version 1.0 \
+            -current_version "$version" "build/$name.o" -reexport_library "$root$fw/${name}Base" -o "build/$name"
+        install -m644 "build/$name" "$root$fw/$name"
+        deps+=(-framework "$name")
+    done
+    "${objc[@]}" "$src/keys/test-keys.m" -o build/test-keys.o
+    "${ldobjc[@]}" build/test-keys.o "${deps[@]}" -o build/test-keys
+}
+
 content() {
     local d=$src/content name obj fw
     for name in Accessibility LocalAuthenticationEmbeddedUI; do
@@ -492,6 +510,7 @@ hardware() {
     "${ldobjc[@]}" build/TestHardware.o "${deps[@]}" build/libswiftCoreAudio.dylib -o build/test-hardware
 }
 
+keys
 intents
 content
 sink

@@ -465,3 +465,14 @@ The frame-rate test selects an enumerated software encoder and reads the ID
 back. Additional output-depth, HEVC profile, HDR and transfer key names are
 available as CFStrings. The keys do not add support for new codec profiles,
 HDR insertion or higher bit depth to the guest encoder.
+
+## Framework string keys
+
+The guest keys test constructs NSError objects in the
+[notification](https://developer.apple.com/documentation/usernotifications/unerrordomain)
+and [authorization](https://developer.apple.com/documentation/authenticationservices/asauthorizationerrordomain)
+domains, checks [WebAuthn option names](https://www.w3.org/TR/webauthn-3/)
+and retrieves a date using the [playback date key](https://developer.apple.com/documentation/mediaplayer/mpnowplayinginfopropertycurrentplaybackdate).
+These are data constants only. The playback key uses its symbolic spelling
+for guest dictionary round trips. Cross-system serialization is unverified.
+The test performs no sign-in, notification delivery or playback.
