@@ -407,3 +407,17 @@ fixture checks signed stereo data in both layouts, partial reads, and errors.
 Planes are tightly packed. The optional 16-byte alignment flag does not yet
 change storage. The declarations use public Apple Core Media documentation
 and Darling's open Swift overlay in swift/overlays/CoreAudio/AudioChannelLayout.swift.
+
+## AppKit application list
+
+The standalone AppKit overlay implements [runningApplications](https://developer.apple.com/documentation/appkit/nsworkspace/runningapplications)
+on the guest MacWorkspace class. It uses the guest process list and the
+window-server checks in [Cocotron NSRunningApplication](https://github.com/darlinghq/darling-cocotron/blob/5495983770a1afb53344d535ac9a8d4d8cfd0549/AppKit/NSRunningApplication.m).
+It publishes immutable arrays in PID order, emits KVO updates on the main run
+loop in common modes and retains the last snapshot on enumeration failure.
+A 400 ms timer can miss shorter processes. PID reuse between samples is
+indistinguishable from an unchanged app. The list excludes native Linux apps.
+
+Run build/test-workspace in the same private Xvfb setup as build/test-indicator.
+The test starts a second guest application using NSTask and checks that the
+previous snapshots stay stable across observation of its launch and exit.
