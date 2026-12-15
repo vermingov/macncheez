@@ -94,6 +94,11 @@ VT_EXPORT CFStringRef const kVTEncodeFrameOptionKey_ForceKeyFrame;
 VT_EXPORT CFStringRef const kVTEncodeFrameOptionKey_BaseFrameQP;
 
 VT_EXPORT CFStringRef const kVTCompressionPropertyKey_EncoderID;
+VT_EXPORT CFStringRef const kVTVideoEncoderSpecification_EncoderID;
+VT_EXPORT CFStringRef const kVTCompressionPropertyKey_OutputBitDepth;
+VT_EXPORT CFStringRef const kVTCompressionPropertyKey_PixelTransferProperties;
+VT_EXPORT CFStringRef const kVTHDRMetadataInsertionMode_Auto;
+VT_EXPORT CFStringRef const kVTProfileLevel_HEVC_Main42210_AutoLevel;
 VT_EXPORT CFStringRef const kVTProfileLevel_HEVC_Main_AutoLevel;
 VT_EXPORT CFStringRef const kVTProfileLevel_HEVC_Main10_AutoLevel;
 

@@ -26,6 +26,7 @@
 // Keys of the dictionaries returned by VTCopyVideoEncoderList.
 VT_EXPORT CFStringRef const kVTVideoEncoderList_CodecType;
 VT_EXPORT CFStringRef const kVTVideoEncoderList_EncoderName;
+VT_EXPORT CFStringRef const kVTVideoEncoderList_EncoderID;
 
 VT_EXPORT OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideoEncodersOut);
 

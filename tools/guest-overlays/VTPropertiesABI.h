@@ -65,3 +65,9 @@ PROPERTY_API(VTDecompressionSession,);
 PROPERTY_API(VTCompressionSession,Internal);
 PROPERTY_API(VTSession,);
 #undef PROPERTY_API
+extern const CFStringRef kVTVideoEncoderList_EncoderID, kVTVideoEncoderSpecification_EncoderID;
+extern const CFStringRef kVTCompressionPropertyKey_OutputBitDepth, kVTCompressionPropertyKey_PixelTransferProperties;
+extern const CFStringRef kVTHDRMetadataInsertionMode_Auto, kVTProfileLevel_HEVC_Main42210_AutoLevel;
+extern OSStatus VTCopyVideoEncoderList(CFDictionaryRef, CFTypeRef *);
+extern CFIndex CFArrayGetCount(CFTypeRef);
+extern CFTypeRef CFArrayGetValueAtIndex(CFTypeRef, CFIndex);

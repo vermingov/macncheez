@@ -15,7 +15,36 @@ static double readRate(VTSessionRef session, CFStringRef key) {
     return rate;
 }
 
+static int checkEncoder(void) {
+    CFTypeRef list = NULL;
+    if (VTCopyVideoEncoderList(NULL, &list) || !list || CFArrayGetCount(list) < 1) return 9;
+    CFTypeRef first = CFArrayGetValueAtIndex(list, 0);
+    CFTypeRef identifier = CFDictionaryGetValue(first, kVTVideoEncoderList_EncoderID);
+    if (!identifier) return 10;
+    CFTypeRef key = kVTVideoEncoderSpecification_EncoderID;
+    CFDictionaryRef options = CFDictionaryCreate(NULL, &key, &identifier, 1, &kCFTypeDictionaryKeyCallBacks,
+                                                &kCFTypeDictionaryValueCallBacks);
+    VTCompressionSessionRef session = NULL;
+    if (VTCompressionSessionCreate(NULL, 64, 64, 'avc1', options, NULL, NULL, NULL, NULL, &session)) return 11;
+    CFTypeRef selected = NULL;
+    if (VTSessionCopyProperty(session, kVTCompressionPropertyKey_EncoderID, NULL, &selected) ||
+        !selected || !CFEqual(identifier, selected)) return 12;
+    CFRelease(selected);
+    VTCompressionSessionInvalidate(session);
+    CFRelease(session);
+    CFRelease(options);
+    CFRelease(list);
+    CFStringRef names[] = {kVTCompressionPropertyKey_OutputBitDepth, kVTCompressionPropertyKey_PixelTransferProperties,
+                            kVTHDRMetadataInsertionMode_Auto, kVTProfileLevel_HEVC_Main42210_AutoLevel};
+    for (unsigned i = 0; i < 4; i++)
+        if (!names[i] || CFGetTypeID(names[i]) != CFStringGetTypeID()) return 13;
+    puts("VideoToolbox selected a listed encoder and read back its identifier");
+    return 0;
+}
+
 int main(void) {
+    int status = checkEncoder();
+    if (status) return status;
     VTCompressionSessionRef session;
     if (VTCompressionSessionCreate(0, 64, 64, 'avc1', 0, 0, 0, 0, 0, &session)) return 1;
     CFStringRef peak = kVTCompressionPropertyKey_MaximumRealTimeFrameRate;

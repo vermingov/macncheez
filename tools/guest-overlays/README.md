@@ -458,3 +458,10 @@ individual plane dictionaries remain outside this subset. The pixel test
 allocates six formats and checks block geometry, planes, alpha, color
 range and [attachment presence](https://developer.apple.com/documentation/corevideo/cvbufferhasattachment(_:_:))
 for both propagation modes, including a false Boolean attachment.
+
+[Encoder selection](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_encoderid)
+uses the same identifier keys as the pinned guest codec list and session.
+The frame-rate test selects an enumerated software encoder and reads the ID
+back. Additional output-depth, HEVC profile, HDR and transfer key names are
+available as CFStrings. The keys do not add support for new codec profiles,
+HDR insertion or higher bit depth to the guest encoder.

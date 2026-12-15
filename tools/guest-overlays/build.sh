@@ -448,12 +448,12 @@ video_properties() {
     local fw=$frameworks/VideoToolbox.framework/Versions/A
     local v=$src/../../src/frameworks/VideoToolbox/src
     local name
-    for name in VTCompressionSession VTSessions; do
+    for name in VTCompressionSession VTSessions VTEncoderKeys; do
         "${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src" "$v/$name.c" -o "build/$name.o"
     done
     base_library "$fw/VideoToolbox" "$fw/VideoToolboxBase" VideoToolbox
     "${ld[@]}" -dylib -install_name "$fw/VideoToolbox" -compatibility_version 1.0 \
-        -current_version 1.0 build/VTCompressionSession.o build/VTSessions.o -framework CoreFoundation \
+        -current_version 1.0 build/VTCompressionSession.o build/VTSessions.o build/VTEncoderKeys.o -framework CoreFoundation \
         -reexport_library "$root$fw/VideoToolboxBase" -o build/VideoToolbox
     install -m 644 build/VideoToolbox "$root$fw/VideoToolbox"
     "${cc[@]}" "$src/test-vtrate.c" -o build/test-vtrate.o

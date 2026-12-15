@@ -34,6 +34,7 @@ add_framework(VideoToolbox
         src/VTFrameProcessor.m
         src/VTSessions.c
         src/VTCompressionSession.c
+        src/VTEncoderKeys.c
 
     DEPENDENCIES
         system
