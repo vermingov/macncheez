@@ -46,3 +46,47 @@
     return self;
 }
 @end
+
+#import "Caret.h"
+extern NSString *const NSUserDefaultsDidChangeNotification;
+extern const char *getenv(const char *);
+NSString *const AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification =
+    @"AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification";
+
+static signed char preference(void) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString *key = @"DarlingPrefersNonBlinkingTextInsertionIndicator";
+    if ([defaults objectForKey:key]) return [defaults boolForKey:key];
+    const char *blink = getenv("DARLING_CURSOR_BLINK");
+    return blink && blink[0] == '0' && blink[1] == 0;
+}
+
+@interface GuestCaretPreference : NSObject
++ (void)startObserving;
+@end
+@implementation GuestCaretPreference
+static signed char lastValue;
++ (void)startObserving {
+    static signed char observing;
+    @synchronized(self) {
+        if (observing) return;
+        observing = 1;
+        lastValue = preference();
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(changed:)
+            name:NSUserDefaultsDidChangeNotification object:0];
+    }
+}
++ (void)changed:(id)notification {
+    @synchronized(self) {
+        signed char value = preference();
+        if (value == lastValue) return;
+        lastValue = value;
+    }
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification object:0];
+}
+@end
+signed char AXPrefersNonBlinkingTextInsertionIndicator(void) {
+    [GuestCaretPreference startObserving];
+    return preference();
+}

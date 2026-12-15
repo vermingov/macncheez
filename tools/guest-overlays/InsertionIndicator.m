@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "InsertionIndicator.h"
+#import "content/Caret.h"
+@interface NSObject (MainThread)
+- (void)performSelectorOnMainThread:(SEL)action withObject:(id)object waitUntilDone:(BOOL)wait;
+@end
 
 extern void NSRectFill(NSRect rect);
 @interface NSTimer : NSObject
@@ -37,15 +41,29 @@ extern void NSRectFill(NSRect rect);
     [_timer invalidate];
     _timer = 0;
     _off = 0;
-    if (_displayMode == NSTextInsertionIndicatorDisplayModeAutomatic && self.window) {
+    if (_displayMode == NSTextInsertionIndicatorDisplayModeAutomatic && self.window &&
+        !AXPrefersNonBlinkingTextInsertionIndicator()) {
         _timer = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self
                                                selector:@selector(blink:) userInfo:0 repeats:1];
     }
     [self setNeedsDisplay:1];
 }
 
+- (void)caretPreferenceChanged:(id)notification {
+    [self performSelectorOnMainThread:@selector(restartBlinking) withObject:0 waitUntilDone:0];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center removeObserver:self];
+    if (self.window)
+        [center addObserver:self selector:@selector(caretPreferenceChanged:)
+            name:AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification object:0];
     [self restartBlinking];
 }
 

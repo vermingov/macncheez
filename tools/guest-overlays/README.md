@@ -506,3 +506,11 @@ and the exact capacity boundary. Routing is synchronous, within one
 process, and requires matching protocols. There is no physical MIDI
 transport, time scheduling, endpoint enumeration, change notification
 delivery or MIDI protocol conversion.
+
+[Non-blinking insertion indicators](https://developer.apple.com/documentation/accessibility/axprefersnonblinkingtextinsertionindicator())
+use the guest DarlingPrefersNonBlinkingTextInsertionIndicator default. An
+absent value falls back to the launcher setting DARLING_CURSOR_BLINK=0
+for a steady caret. The change notification is delivered when the effective
+guest preference changes. AppKit restarts its timer on the main thread.
+The content test toggles and restores the guest preference, waiting for both
+asynchronous notifications. The indicator test uses blinking defaults.

@@ -1,6 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "Content.h"
 #import "AuthenticationView.h"
+#import "Caret.h"
+@interface ChangeCount : NSObject
+@property int count;
+@end
+@implementation ChangeCount
+- (void)changed:(id)notification { ++self.count; }
+@end
+@interface NSDate : NSObject
++ (instancetype)dateWithTimeIntervalSinceNow:(double)seconds;
+@end
+@interface NSRunLoop : NSObject
++ (instancetype)currentRunLoop;
+- (void)runUntilDate:(NSDate *)date;
+@end
+static void waitForChange(ChangeCount *counter, int n) {
+    for (int i = 0; i < 50 && counter.count < n; ++i)
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+}
+static int checkCaret(void) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString *key = @"DarlingPrefersNonBlinkingTextInsertionIndicator";
+    BOOL initial = AXPrefersNonBlinkingTextInsertionIndicator();
+    BOOL existed = [defaults objectForKey:key] != 0;
+    ChangeCount *counter = [ChangeCount new];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:counter selector:@selector(changed:)
+        name:AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification object:0];
+    [defaults setBool:!initial forKey:key];
+    waitForChange(counter, 1);
+    int changed = AXPrefersNonBlinkingTextInsertionIndicator() != initial;
+    if (existed) [defaults setBool:initial forKey:key]; else [defaults removeObjectForKey:key];
+    waitForChange(counter, 2);
+    [center removeObserver:counter];
+    return changed && counter.count == 2 && AXPrefersNonBlinkingTextInsertionIndicator() == initial;
+}
 extern int puts(const char *);
 @interface NSApplication : NSObject
 + (instancetype)sharedApplication;
@@ -43,6 +78,7 @@ int main(void) {
         LAAuthenticationView *small = [[LAAuthenticationView alloc] initWithContext:context controlSize:1];
         if (!context || normal.context != context || small.context != context ||
             normal.controlSize || small.controlSize != 1 || !normal.isHidden || !small.isHidden) return 5;
-        puts("AX content, immutable attributed copies, archive and unavailable biometric view passed");
+        if (!checkCaret()) return 6;
+        puts("AX caret preference and change notifications, immutable attributed copies, archive and unavailable biometric view passed");
     }
 }
