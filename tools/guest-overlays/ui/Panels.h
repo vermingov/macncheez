@@ -100,3 +100,20 @@ static inline NSView *_Nullable findChild(NSView *_Nonnull parent, Class _Nonnul
     return 0;
 }
 static inline long childCount(NSView *_Nonnull parent) { return [[parent subviews] count]; }
+
+#pragma clang assume_nonnull begin
+@interface NSTextView : NSView
+- (void)setRichText:(signed char)value;
+- (void)setVerticallyResizable:(signed char)value;
+- (void)setHorizontallyResizable:(signed char)value;
+- (void)setEditable:(signed char)value;
+- (void)setString:(NSString *)value;
+- (NSString *)string;
+- (void)setDelegate:(id _Nullable)delegate;
+- (void)didChangeText;
+@end
+@interface DarlingEditor : NSScrollView
+@end
+typedef void (^TextChange)(const unsigned short *_Nonnull, long);
+extern void setEditor(DarlingEditor *, const unsigned short *_Nullable, long, TextChange);
+#pragma clang assume_nonnull end
