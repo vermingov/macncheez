@@ -311,7 +311,7 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
     local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -framework AppKit)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
@@ -322,14 +322,12 @@ swiftui() {
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
         build/Storage.o build/Rows.o build/Editor.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
-    "${frontend[@]}" -emit-object -parse-as-library -module-name CheckGrid "$u/test-grid.swift" -o build/TestGrid.o
-    "${ldobjc[@]}" build/TestGrid.o build/SwiftUI "${deps[@]}" -o build/test-grid
-    "${frontend[@]}" -emit-object -parse-as-library -module-name CheckSplit "$u/test-split.swift" -o build/TestSplit.o
-    "${ldobjc[@]}" build/TestSplit.o build/SwiftUI "${deps[@]}" -o build/test-split
-    "${frontend[@]}" -emit-object -parse-as-library -module-name CheckScroll "$u/test-scroll.swift" -o build/TestScroll.o
-    "${ldobjc[@]}" build/TestScroll.o build/SwiftUI "${deps[@]}" -o build/test-scroll
-    "${frontend[@]}" -emit-object -parse-as-library -module-name CheckEditor "$u/test-editor.swift" -o build/TestEditor.o
-    "${ldobjc[@]}" build/TestEditor.o build/SwiftUI "${deps[@]}" -o build/test-editor
+    local test
+    for test in grid gradient split scroll editor; do
+        "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
+            "$u/test-$test.swift" -o "build/Test${test^}.o"
+        "${ldobjc[@]}" "build/Test${test^}.o" build/SwiftUI "${deps[@]}" -o "build/test-$test"
+    done
     install -m 644 build/SwiftUI "$root$fw/SwiftUI"
 }
 

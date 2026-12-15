@@ -117,3 +117,7 @@ Use the same isolated X11 setup as the split test with build/test-scroll. Two 10
 ## Multiline text
 
 [TextEditor](https://developer.apple.com/documentation/swiftui/texteditor) connects a Binding of String to a plain NSTextView inside NSScrollView. The AppKit delegate publishes UTF-16 changes and suppresses writes during model updates. Unchanged text is left in place. The Xvfb build/test-editor check mounts the editor in a window, changes synthetic Unicode text through the text view, refreshes the model and checks deletion. It uses no clipboard, user document or injected keyboard events. Styling from the SwiftUI environment, selection bindings and input methods are unverified.
+
+## Color gradients
+
+[AnyGradient](https://developer.apple.com/documentation/swiftui/anygradient) resolves explicit stops through the existing OpenSwiftUI LinearGradient style. [Color.gradient](https://developer.apple.com/documentation/swiftui/color/gradient) creates a vertical ramp with the base color between a lighter and darker mix. These two mix ratios are implementation choices. Apple does not publish an exact recipe. Run build/test-gradient to check stop positions, color preservation, direction and the fallback color returned by the existing ShapeStyle resolver. Pixel equivalence and HDR output have not been tested.

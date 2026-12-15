@@ -277,3 +277,59 @@ extension SwiftUI.ForEach: SwiftUI.View where Content: SwiftUI.View {
 extension SwiftUI.ForEach where Data == Swift.Range<Swift.Int>, ID == Swift.Int, Content: SwiftUI.View {
     public init(_ data: Swift.Range<Swift.Int>, content: @escaping (Swift.Int) -> Content)
 }
+
+public struct EnvironmentValues {
+    public init()
+}
+public protocol Shape: SwiftUI.View, SwiftUI.Animatable {}
+public struct _ShapeView<S: SwiftUI.Shape, Style: SwiftUI.ShapeStyle> {}
+public struct _ShapeStyle_Shape {}
+public struct _ShapeStyle_ShapeType {}
+public protocol ShapeStyle: Swift.Sendable {
+    static func _makeView<S: SwiftUI.Shape>(view: SwiftUI._GraphValue<SwiftUI._ShapeView<S, Self>>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+    func _apply(to shape: inout SwiftUI._ShapeStyle_Shape)
+    static func _apply(to type: inout SwiftUI._ShapeStyle_ShapeType)
+    associatedtype Resolved: SwiftUI.ShapeStyle
+    func resolve(in environment: SwiftUI.EnvironmentValues) -> Self.Resolved
+}
+extension SwiftUI.ShapeStyle {
+    public static func _makeView<S: SwiftUI.Shape>(view: SwiftUI._GraphValue<SwiftUI._ShapeView<S, Self>>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+    public func _apply(to shape: inout SwiftUI._ShapeStyle_Shape)
+    public static func _apply(to type: inout SwiftUI._ShapeStyle_ShapeType)
+    public func fallbackColor(in environment: SwiftUI.EnvironmentValues, level: Swift.Int) -> SwiftUI.Color?
+}
+extension Swift.Never: SwiftUI.ShapeStyle {
+    public typealias Resolved = Swift.Never
+    public func resolve(in environment: SwiftUI.EnvironmentValues) -> Swift.Never
+}
+@frozen public struct Gradient: Swift.Sendable {
+    @frozen public struct Stop: Swift.Sendable {
+        public var color: SwiftUI.Color
+        public var location: CoreGraphics.CGFloat
+        public init(color: SwiftUI.Color, location: CoreGraphics.CGFloat)
+    }
+    public var stops: [SwiftUI.Gradient.Stop]
+    public init(stops: [SwiftUI.Gradient.Stop])
+    public init(colors: [SwiftUI.Color])
+    public struct ColorSpace {
+        public static let perceptual: SwiftUI.Gradient.ColorSpace
+    }
+}
+extension SwiftUI.Color {
+    public static var white: SwiftUI.Color { get }
+    public static var black: SwiftUI.Color { get }
+    public func mix(with rhs: SwiftUI.Color, by fraction: Swift.Double, in colorSpace: SwiftUI.Gradient.ColorSpace) -> SwiftUI.Color
+}
+extension SwiftUI.UnitPoint {
+    public static let top: SwiftUI.UnitPoint
+    public static let bottom: SwiftUI.UnitPoint
+}
+public struct LinearGradient: SwiftUI.ShapeStyle {
+    public typealias Resolved = Swift.Never
+    public var gradient: SwiftUI.Gradient { get set }
+    public var startPoint: SwiftUI.UnitPoint { get set }
+    public var endPoint: SwiftUI.UnitPoint { get set }
+    public init(gradient: SwiftUI.Gradient, startPoint: SwiftUI.UnitPoint, endPoint: SwiftUI.UnitPoint)
+    public func resolve(in environment: SwiftUI.EnvironmentValues) -> Swift.Never
+    public func _apply(to shape: inout SwiftUI._ShapeStyle_Shape)
+}
