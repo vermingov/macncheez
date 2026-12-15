@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 if (
     Path(__file__).resolve() != Path("/compat/desktop/test-ax.py")
@@ -64,6 +65,30 @@ def check_diagnostic():
             not desktop.REPLY.unpack(client.recv(desktop.REPLY.size))[1]
             & desktop.GRANTED
         )
+
+
+def check_lifetime():
+    # Keep a verified socket open beyond the launch command. Use this test
+    # process as the client so it can also verify cleanup after run returns.
+    bundle = "/Volumes/SystemRoot/compat/TestAX.app"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+        peer.settimeout(4)
+
+        def launch(command, *, env, check):
+            assert env["DARLING_WORKSPACE_BUNDLE"] == bundle
+            peer.connect(
+                env["DARLING_WORKSPACE_DESKTOP"].removeprefix("/Volumes/SystemRoot")
+            )
+            peer.sendall(b"P")
+            assert len(peer.recv(1024)) == desktop.REPLY.size
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(child.subprocess, "run", launch):
+            assert child.run(sys.executable, bundle, ["test-launch"]) == 0
+        assert peer.recv(1) == b""
+    print("Expect two unconfirmed connections for commands without a child")
+    assert child.run(sys.executable, bundle, ["/usr/bin/true"]) == 7
+    assert child.run(sys.executable, bundle, ["/usr/bin/false"]) == 1
 
 
 def check_wrong_peer():
@@ -176,6 +201,7 @@ if __name__ == "__main__":
         Path("/home/guest/.local/share").mkdir(parents=True)
         check_wrong_peer()
         check_diagnostic()
+        check_lifetime()
         for workspace in (False, True):
             print("Testing workspace launch" if workspace else "Testing direct launch")
             with subprocess.Popen(

@@ -77,11 +77,9 @@ def worker(executable, interactive):
         accept_child(listener, executable) as channel,
     ):
         if not interactive:
-            print(
-                "Selected bundle connected to the diagnostic desktop helper",
-                file=sys.stderr,
-                flush=True,
-            )
+            # The child can outlive the launcher. Report acceptance separately
+            # from the helper's eventual shutdown status.
+            print("connected", flush=True)
         serve(channel, interactive=interactive)
 
 
@@ -90,7 +88,9 @@ def run(executable, guest_bundle, command, *, interactive=False):
     with (
         endpoint(guest_bundle) as (listener, options),
         subprocess.Popen(
-            [sys.executable, "-I", __file__, mode, executable], stdin=listener
+            [sys.executable, "-I", __file__, mode, executable],
+            stdin=listener,
+            stdout=None if interactive else subprocess.PIPE,
         ) as helper,
     ):
         listener.close()
@@ -100,11 +100,18 @@ def run(executable, guest_bundle, command, *, interactive=False):
             ).returncode
         finally:
             try:
-                helper.wait(timeout=1)
+                reply, _ = helper.communicate(timeout=1)
             except subprocess.TimeoutExpired:
                 helper.terminate()
-                helper.wait()
-        if not interactive and helper.returncode != 0:
+                reply, _ = helper.communicate()
+        if interactive:
+            return status
+        if reply == b"connected\n":
+            print(
+                "Selected bundle connected to the diagnostic desktop helper",
+                file=sys.stderr,
+            )
+        else:
             print("Desktop connection was not confirmed", file=sys.stderr)
             if status == 0:
                 return 7
