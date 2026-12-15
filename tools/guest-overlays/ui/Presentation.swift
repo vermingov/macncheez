@@ -185,3 +185,133 @@ extension EnvironmentValues {
         get { OpenWindowAction(lookup: WindowDestination.scene) }
     }
 }
+
+public enum PopoverAttachmentAnchor {
+    case rect(Anchor<CGRect>.Source)
+    case point(UnitPoint)
+
+    fileprivate var source: Anchor<CGRect>.Source {
+        if case .rect(let rect) = self { return rect }
+        return .bounds
+    }
+    fileprivate func position(in frame: CGRect) -> CGRect {
+        guard case .point(let p) = self else { return frame }
+        // AppKit interprets a zero-sized rectangle as the entire view.
+        let x = frame.origin.x + p.x.native * frame.size.width
+        let y = frame.origin.y + p.y.native * frame.size.height
+        return CGRect(origin: CGPoint(x: x - 0.5, y: y - 0.5), size: CGSize(width: 1, height: 1))
+    }
+}
+private enum PopoverBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct Popover<Content: View>: NSViewRepresentable {
+    let visible: Binding<Bool>
+    let rect: CGRect
+    let edge: Edge
+    let detachable: Bool
+    let content: () -> Content
+
+    final class Coordinator {
+        weak var parent: NSWindow?
+        var panel: DarlingPopover?
+        var host: NSView?
+        var refreshContent: ((Content, EnvironmentValues) -> Void)?
+        var binding: Binding<Bool>?
+
+        func end(clear: Bool) {
+            guard let current = panel else { return }
+            panel = nil
+            parent = nil
+            host = nil
+            refreshContent = nil
+            current.close()
+            if clear, let binding, binding.wrappedValue { binding.wrappedValue = false }
+            binding = nil
+        }
+
+        func update(_ window: NSWindow?, _ anchor: NSView, _ source: Popover,
+                    _ env: EnvironmentValues, _ changed: Bool) {
+            guard let window, source.visible.wrappedValue else {
+                end(clear: window == nil)
+                return
+            }
+            if window !== parent { end(clear: false) }
+            binding = source.visible
+            if let panel, let host {
+                guard panel.isShown() != 0 else { end(clear: true); return }
+                if changed {
+                    refreshContent?(source.content(), env)
+                    panel.showContent(host, anchor: anchor, rect: source.rect,
+                                      arrowEdge: Int(source.edge.rawValue), detachable: source.detachable)
+                }
+                return
+            }
+            guard let popover = DarlingPopover() else { return }
+            let dismiss = DismissAction { [weak self, weak popover] in
+                guard let self, let popover, self.panel === popover else { return }
+                self.end(clear: true)
+            }
+            func root(_ content: Content, _ environment: EnvironmentValues) -> some View {
+                content.transformEnvironment(\.self) { values in
+                    values = environment
+                    values[DismissKey.self] = dismiss
+                }
+            }
+            let mounted = NSHostingView(rootView: root(source.content(), env))
+            host = mounted
+            panel = popover
+            parent = window
+            refreshContent = { [weak mounted] content, values in mounted?.rootView = root(content, values) }
+            popover.showContent(mounted, anchor: anchor, rect: source.rect,
+                                arrowEdge: Int(source.edge.rawValue), detachable: source.detachable)
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingPresentationAnchor {
+        DarlingPresentationAnchor(frame: CGRect())
+    }
+    func updateNSView(_ view: DarlingPresentationAnchor, context: NSViewRepresentableContext<Self>) {
+        let environment = context.environment
+        view.configure { [weak view, weak coordinator = context.coordinator] window, changed in
+            if let view { coordinator?.update(window, view, self, environment, changed) }
+        }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingPresentationAnchor,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        CGSize(width: proposal.width?.native ?? 0, height: proposal.height?.native ?? 0)
+    }
+    static func dismantleNSView(_ view: DarlingPresentationAnchor, coordinator: Coordinator) {
+        view.configure(nil)
+        coordinator.end(clear: true)
+    }
+}
+
+extension View {
+    public func popoverCore<Content: View>(
+        isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor,
+        arrowEdges: Edge.Set?, isDetachable: Bool, content: @escaping () -> Content
+    ) -> some View {
+        let edge = [Edge.top, .bottom, .leading, .trailing].first { arrowEdges?.contains($0) == true } ?? .top
+        return anchorPreference(key: PopoverBounds.self, value: attachmentAnchor.source) { $0 }
+            .overlayPreferenceValue(PopoverBounds.self) { anchor in
+                GeometryReader { proxy in
+                    let frame = anchor.map { proxy[$0] } ?? CGRect(origin: CGPoint(), size: proxy.size)
+                    return Popover(visible: isPresented, rect: attachmentAnchor.position(in: frame),
+                                   edge: edge, detachable: isDetachable, content: content)
+                }
+            }
+    }
+    public func popover<Content: View>(
+        isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+        arrowEdge: Edge = .top, content: @escaping () -> Content
+    ) -> some View {
+        popoverCore(isPresented: isPresented, attachmentAnchor: attachmentAnchor,
+                    arrowEdges: Edge.Set(rawValue: 1 << arrowEdge.rawValue),
+                    isDetachable: false, content: content)
+    }
+}

@@ -268,6 +268,7 @@ extern void showSheet(NSWindow *parent, NSWindow *sheet, void (^completion)(void
 
 #pragma clang assume_nonnull begin
 @interface NSWindow (Scene)
+- (CGRect)frame;
 - (signed char)isVisible;
 @end
 extern NSWindow *createSceneWindow(NSView *view, CGSize preferredSize);
@@ -293,3 +294,14 @@ typedef void (^ToggleChange)(void);
 #pragma clang assume_nonnull end
 @interface DarlingRadio : DarlingCheckbox
 @end
+#pragma clang assume_nonnull begin
+@interface NSPopover : NSObject
+- (void)close;
+- (signed char)isShown;
+- (CGRect)positioningRect;
+@end
+@interface DarlingPopover : NSPopover
+- (void)showContent:(NSView *)content anchor:(NSView *)anchor rect:(CGRect)rect
+          arrowEdge:(long)edge detachable:(_Bool)detachable;
+@end
+#pragma clang assume_nonnull end

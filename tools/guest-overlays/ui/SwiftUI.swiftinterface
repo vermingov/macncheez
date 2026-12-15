@@ -722,7 +722,6 @@ extension SwiftUI.LabeledContent: SwiftUI.View where Label: SwiftUI.View, Conten
     public var body: Swift.Never { get }
     public init(content: () -> Content, label: () -> Label)
 }
-@frozen public enum Edge: Swift.Int8 { case top, leading, bottom, trailing }
 // The pinned OpenSwiftUICore/Shape and View/Image graph types. Keep the
 // indirect Path payloads boxed. Their contents are read only by the base.
 @frozen public struct Path {
@@ -1075,4 +1074,17 @@ extension SwiftUI.Anchor {
     public init(wrappedValue: Value)
     public var wrappedValue: Value { get nonmutating set }
     public var projectedValue: SwiftUI.Binding<Value> { get }
+}
+@frozen public enum Edge: Swift.Int8 {
+    public var rawValue: Swift.Int8 { get }
+    case top, leading, bottom, trailing
+    @frozen public struct Set {
+        public let rawValue: Swift.Int8
+        public init(rawValue: Swift.Int8)
+        public static let top: SwiftUI.Edge.Set
+        public static let leading: SwiftUI.Edge.Set
+        public static let bottom: SwiftUI.Edge.Set
+        public static let trailing: SwiftUI.Edge.Set
+        public func contains(_ edge: SwiftUI.Edge) -> Swift.Bool
+    }
 }

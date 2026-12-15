@@ -105,3 +105,47 @@ void showSceneWindow(NSWindow *window, void (^closed)(void)) {
 void raiseSceneWindow(NSWindow *window) {
     [window makeKeyAndOrderFront:0];
 }
+
+@interface NSViewController : NSObject
+- (void)setView:(NSView *)view;
+@end
+@interface NSPopover (PresentationSetup)
+- (void)setContentViewController:(NSViewController *)controller;
+- (void)setBehavior:(long)behavior;
+- (void)setContentSize:(CGSize)size;
+- (void)showRelativeToRect:(CGRect)rect ofView:(NSView *)view preferredEdge:(unsigned long)edge;
+@end
+@interface NSWindow (PanelMovement)
+- (void)setMovableByWindowBackground:(signed char)value;
+@end
+@implementation DarlingPopover {
+    NSViewController *_controller;
+}
+- (void)showContent:(NSView *)content anchor:(NSView *)anchor rect:(CGRect)rect
+          arrowEdge:(long)edge detachable:(_Bool)detachable {
+    if (![anchor window]) return;
+    if (!_controller) {
+        _controller = [NSViewController new];
+        [_controller setView:content];
+        [self setContentViewController:_controller];
+        [self setBehavior:1];
+    }
+    CGSize intrinsic = [content intrinsicContentSize];
+    CGSize size = { dimension(0, intrinsic.width, 240), dimension(0, intrinsic.height, 160) };
+    [self setContentSize:size];
+    // SwiftUI specifies the arrow side. AppKit specifies the opposite
+    // side of the anchor in the positioning view's coordinate system.
+    signed char flipped = [anchor isFlipped];
+    unsigned long side;
+    switch (edge) {
+        case 0: side = flipped ? 3 : 1; break;
+        case 1: side = 2; break;
+        case 2: side = flipped ? 1 : 3; break;
+        default: side = 0; break;
+    }
+    if (!flipped) rect.origin.y = anchor.bounds.size.height - rect.origin.y - rect.size.height;
+    [self showRelativeToRect:rect ofView:anchor preferredEdge:side];
+    [[content window] setMovableByWindowBackground:detachable];
+    [content layout];
+}
+@end
