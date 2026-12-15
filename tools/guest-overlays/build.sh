@@ -237,6 +237,11 @@ geometry() {
     fi
     llvm-lipo -thin x86_64 build/CoreGraphics.original -output build/CoreGraphics
     install -m644 build/CoreGraphics "$root$fw/CoreGraphics"
+    local channel=/usr/lib/darling/libdesktop.dylib
+    "${cc[@]}" "$src/desktop/Channel.c" -o build/Channel.o
+    "${ld[@]}" -dylib -install_name "$channel" -current_version 1 -compatibility_version 1 \
+        build/Channel.o -o build/libdesktop.dylib
+    install -m644 build/libdesktop.dylib "$root$channel"
     "${cc[@]}" "$src/desktop/Desktop.c" -o build/Desktop.o
     "${cc[@]}" "$src/desktop/test-desktop.c" -o build/test-desktop.o
     local lib=$swift/libswiftCoreGraphics.dylib base=$swift/libCGBase.dylib
@@ -249,11 +254,23 @@ geometry() {
     local graphics=(-framework CoreGraphics -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore -lswiftCoreFoundation)
     base_library "$lib" "$base" swiftCoreGraphics
     "${ld[@]}" -dylib -install_name "$lib" -compatibility_version 1 -current_version 1 \
-        build/Geometry.o build/RectKeys.o build/Desktop.o "${graphics[@]}" -reexport_library "$root$base" -o build/libswiftCoreGraphics.dylib
+        build/Geometry.o build/RectKeys.o build/Desktop.o build/libdesktop.dylib "${graphics[@]}" -reexport_library "$root$base" -o build/libswiftCoreGraphics.dylib
     "${ld[@]}" build/test-geometry.o build/TestGeometry.o build/libswiftCoreGraphics.dylib \
         "${graphics[@]}" -o build/test-geometry
     install -m644 build/libswiftCoreGraphics.dylib "$root$lib"
     "${ld[@]}" build/test-desktop.o -framework CoreGraphics -framework CoreFoundation -o build/test-desktop
+}
+
+accessibility_client() {
+    local fw=$frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A
+    "${cc[@]}" "$src/desktop/AX.c" -o build/AX.o
+    "${cc[@]}" "$src/desktop/test-ax.c" -o build/test-ax.o
+    base_library "$fw/HIServices" "$fw/HIServicesBase" HIServices
+    "${ld[@]}" -dylib -install_name "$fw/HIServices" -current_version 628 -compatibility_version 1 \
+        -reexport_library "$root$fw/HIServicesBase" build/AX.o -framework CoreFoundation \
+        build/libdesktop.dylib -o build/HIServices
+    install -m644 build/HIServices "$root$fw/HIServices"
+    "${ld[@]}" build/test-ax.o -framework ApplicationServices -framework CoreFoundation -o build/test-ax
 }
 
 frame_rate() {
@@ -590,6 +607,7 @@ writer
 indicator
 sharing
 geometry
+accessibility_client
 frame_rate
 logstore
 requirements

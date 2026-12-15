@@ -2,10 +2,13 @@
 """One Linux desktop connection for one GUI child. Never take a bus path from the child."""
 
 import os
+import select
 import socket
 import struct
+import sys
 import time
 import uuid
+from pathlib import Path
 
 from gi.repository import Gio, GLib
 
@@ -33,7 +36,7 @@ def call(bus, service, path, interface, method, parameters, expected):
     ).unpack()[0]
 
 
-def session_info():
+def session_info(*, unlocked=False):
     session = os.getenv("XDG_SESSION_ID")
     if not session or not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
         return None
@@ -57,7 +60,8 @@ def session_info():
         "(a{sv})",
     )
     if (
-        info["User"][0] != os.getuid()
+        (unlocked and info.get("LockedHint", True))
+        or info["User"][0] != os.getuid()
         or info["Id"] != session
         or info["Class"] not in ("user", "user-early")
         or info["Type"] not in ("x11", "wayland")
@@ -241,10 +245,50 @@ class Permission:
             return 0
 
 
+def local_session():
+    try:
+        info = session_info(unlocked=True)
+        required = ON_CONSOLE | LOGIN_DONE
+        return info is not None and info[0] & required == required
+    except (GLib.Error, KeyError, ValueError, TypeError, IndexError):
+        return False
+
+
 def serve(channel):
     portal = Permission()
+    bridge = None
+    context = GLib.MainContext.default()
     try:
-        while op := channel.recv(1):
+        while True:
+            if bridge and bridge.dialog:
+                while context.pending():
+                    context.iteration(False)
+                if not select.select([channel], [], [], 0.04)[0]:
+                    continue
+            op = channel.recv(81)
+            if not op:
+                return
+            if len(op) == 80 and op[:1] == b"A":
+                denied = struct.pack("<iIiI", -25211, 0, 0, 0)
+                if not bridge and op[1:2] != b"P":
+                    channel.sendall(denied)
+                    continue
+                if not local_session():
+                    if bridge:
+                        bridge.close()
+                    channel.sendall(denied)
+                    continue
+                if not bridge:
+                    try:
+                        sys.path.insert(0, str(Path(__file__).resolve().parent))
+                        from ax import Bridge
+
+                        bridge = Bridge()
+                    except (ImportError, ValueError):
+                        channel.sendall(denied)
+                        continue
+                channel.sendall(bridge.dispatch(op))
+                continue
             flags, uid, seat, name = 0, 0, 0, b""
             if op == b"S":
                 try:
@@ -259,6 +303,8 @@ def serve(channel):
                 return
             channel.sendall(REPLY.pack(ord(op), flags, uid, seat, name))
     finally:
+        if bridge:
+            bridge.close()
         portal.close()
 
 
