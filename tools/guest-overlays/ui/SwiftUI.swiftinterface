@@ -556,3 +556,45 @@ public struct PlaceholderContentView<Value>: SwiftUI.View {
     public var body: Swift.Never { get }
     public static func withPlaceholderContent<V: SwiftUI.View>(result: (SwiftUI.PlaceholderContentView<Value>) -> V) -> some SwiftUI.ViewModifier
 }
+extension SwiftUI.View {
+    public func overlay<Overlay: SwiftUI.View>(_ overlay: Overlay, alignment: SwiftUI.Alignment) -> some SwiftUI.View
+    public func transformEnvironment<V>(_ keyPath: Swift.WritableKeyPath<SwiftUI.EnvironmentValues, V>, transform: @escaping (inout V) -> Swift.Void) -> some SwiftUI.View
+}
+extension SwiftUI._ViewModifier_Content: SwiftUI.View {
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+extension SwiftUI.ViewModifier {
+    public static func _makeView(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs) -> SwiftUI._ViewOutputs
+    public static func _makeViewList(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
+}
+public enum CoordinateSpace: Swift.Hashable {
+    case global, local
+    case named(Swift.AnyHashable)
+    public var isLocal: Swift.Bool { get }
+    public var isGlobal: Swift.Bool { get }
+    public static func == (lhs: SwiftUI.CoordinateSpace, rhs: SwiftUI.CoordinateSpace) -> Swift.Bool
+    public func hash(into hasher: inout Swift.Hasher)
+}
+public protocol CoordinateSpaceProtocol {
+    var coordinateSpace: SwiftUI.CoordinateSpace { get }
+}
+public struct LocalCoordinateSpace: SwiftUI.CoordinateSpaceProtocol {
+    public var coordinateSpace: SwiftUI.CoordinateSpace { get }
+}
+public struct GlobalCoordinateSpace: SwiftUI.CoordinateSpaceProtocol {
+    public var coordinateSpace: SwiftUI.CoordinateSpace { get }
+}
+public struct NamedCoordinateSpace: SwiftUI.CoordinateSpaceProtocol {
+    public var coordinateSpace: SwiftUI.CoordinateSpace { get }
+}
+extension SwiftUI.CoordinateSpaceProtocol where Self == SwiftUI.LocalCoordinateSpace {
+    public static var local: Self { get }
+}
+extension SwiftUI.CoordinateSpaceProtocol where Self == SwiftUI.GlobalCoordinateSpace {
+    public static var global: Self { get }
+}
+extension SwiftUI.CoordinateSpaceProtocol where Self == SwiftUI.NamedCoordinateSpace {
+    public static func named<Name: Swift.Hashable>(_ name: Name) -> Self
+}

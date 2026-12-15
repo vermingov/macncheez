@@ -322,7 +322,7 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
     local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lOpenAttributeGraph -framework QuartzCore -framework AppKit -framework CoreFoundation)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
@@ -331,14 +331,15 @@ swiftui() {
     "${objc[@]}" "$u/Editor.m" -o build/Editor.o
     "${objc[@]}" "$u/Menus.m" -o build/Menus.o
     "${objc[@]}" "$u/Playback.m" -o build/Playback.o
+    "${objc[@]}" "$u/Hover.m" -o build/Hover.o
     base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
-        build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     local test
     local -a extras
-    for test in grid gradient keyframes playback split scroll editor menu; do
+    for test in grid gradient keyframes playback pointer split scroll editor menu; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()

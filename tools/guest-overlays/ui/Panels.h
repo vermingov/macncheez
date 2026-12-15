@@ -199,3 +199,44 @@ typedef _Bool (^AnimationStep)(double);
 extern double CACurrentMediaTime(void);
 extern NSTimer *startAnimationTimer(AnimationStep);
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@interface NSCursor : NSObject
++ (instancetype)pointingHandCursor;
++ (instancetype)arrowCursor;
++ (instancetype)IBeamCursor;
++ (instancetype)IBeamCursorForVerticalLayout;
++ (instancetype)openHandCursor;
++ (instancetype)closedHandCursor;
++ (instancetype)crosshairCursor;
+@end
+@interface NSTrackingArea : NSObject
+- (instancetype)initWithRect:(CGRect)bounds options:(unsigned long)options owner:(id)owner userInfo:(id _Nullable)info;
+- (unsigned long)options;
+- (id)owner;
+@end
+@interface NSView (Hover)
+- (void)resetCursorRects;
+- (void)addCursorRect:(CGRect)rect cursor:(NSCursor *)cursor;
+- (void)addTrackingArea:(NSTrackingArea *)area;
+- (void)removeTrackingArea:(NSTrackingArea *)area;
+- (NSArray *)trackingAreas;
+- (NSWindow *_Nullable)window;
+- (CGPoint)convertPoint:(CGPoint)point fromView:(NSView *_Nullable)view;
+- (CGPoint)convertPoint:(CGPoint)point toView:(NSView *_Nullable)view;
+- (NSView *_Nullable)hitTest:(CGPoint)point;
+- (signed char)isFlipped;
+@end
+@interface NSWindow (Hover)
+- (void)invalidateCursorRectsForView:(NSView *)view;
+- (void)resetCursorRects;
+- (signed char)acceptsMouseMovedEvents;
+- (void)setAcceptsMouseMovedEvents:(signed char)value;
+@end
+typedef void (^HoverUpdate)(_Bool inside, CGPoint windowPoint);
+@interface DarlingTrackingSurface : NSView
+- (void)setCursor:(NSCursor *_Nullable)cursor;
+- (void)trackMovement:(_Bool)moves update:(HoverUpdate _Nullable)update;
+@end
+extern CGPoint hoverPosition(NSView *view, CGPoint windowPoint, NSView *_Nullable origin, _Bool global);
+#pragma clang assume_nonnull end
