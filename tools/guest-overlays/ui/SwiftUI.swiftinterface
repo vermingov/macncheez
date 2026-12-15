@@ -863,3 +863,27 @@ public struct AccessibilityTextAttributes {
 final public class AccessibilityTextModifier: SwiftUI.AnyTextModifier {
     public init(_ value: SwiftUI.AccessibilityTextAttributes)
 }
+
+extension SwiftUI.Alignment {
+    public static var leading: Self { get }
+}
+public protocol LabeledContentStyle {
+    associatedtype Body: SwiftUI.View
+    func makeBody(configuration: SwiftUI.LabeledContentStyleConfiguration) -> Self.Body
+    typealias Configuration = SwiftUI.LabeledContentStyleConfiguration
+}
+public struct LabeledContentStyleConfiguration {
+    public struct Label: SwiftUI.View {
+        public typealias Body = Swift.Never
+        public var body: Swift.Never { get }
+    }
+    public struct Content: SwiftUI.View {
+        public typealias Body = Swift.Never
+        public var body: Swift.Never { get }
+    }
+    public var label: SwiftUI.LabeledContentStyleConfiguration.Label { get }
+    public var content: SwiftUI.LabeledContentStyleConfiguration.Content { get }
+}
+extension SwiftUI.View {
+    public func labeledContentStyle<S: SwiftUI.LabeledContentStyle>(_ style: S) -> some SwiftUI.View
+}
