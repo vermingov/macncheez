@@ -235,3 +235,9 @@ Run build/test-presentation under Xvfb. It checks an absent graph, then supplies
 [ScrollAnchorRole](https://developer.apple.com/documentation/swiftui/scrollanchorrole) distinguishes the initial position from subsequent changes to the scrollable range. The first nonempty viewport applies its requested initial offset once. Later size changes preserve the user's offset relative to the specified anchor. Capture the old offset before Cocotron tiles the clip view. An explicit scroll position still takes precedence.
 
 Run build/test-scroll under Xvfb. It starts at the bottom of 100 rows, scrolls manually, verifies a repeated layout, then grows and shrinks the viewport with a separate center anchor. Alignment of undersized content remains unsupported.
+
+## Sidebar lists
+
+[List(selection:content:)](https://developer.apple.com/documentation/swiftui/list/init(selection:content:)) uses the lazy scroll row host with full-width rows and native AppKit selection fills. The pinned _VariadicView_Children.Element traits supply explicit tags, falling back to typed element IDs. Sidebar style adds spacing and padding. A rectangular content shape makes the entire row selectable. Visible selection backgrounds check the binding on application updates and release callbacks when dismantled.
+
+Run build/test-list under Xvfb. It checks mounted row count, selection and highlight changes with a tap far from the label, clearing the binding, explicit tags that differ from IDs, and a second list using ForEach IDs. One development run exited with status 139 without a backtrace. Four immediate reruns of the unchanged test passed. Multi-selection, keyboard navigation and reordering are incomplete.

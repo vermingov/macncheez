@@ -916,3 +916,22 @@ public struct SceneList {
     }
     public var items: [SwiftUI.SceneList.Item] { get }
 }
+
+public struct ViewTraitCollection {
+    public func tag<V: Swift.Hashable>(for type: V.Type) -> V?
+}
+extension SwiftUI._VariadicView_Children.Element {
+    public var traits: SwiftUI.ViewTraitCollection { get }
+}
+extension SwiftUI.View {
+    public func tag<V: Swift.Hashable>(_ tag: V) -> some SwiftUI.View
+}
+
+@frozen public struct Rectangle: SwiftUI.Shape {
+    public init()
+    public typealias AnimatableData = SwiftUI.EmptyAnimatableData
+    public var body: some SwiftUI.View { get }
+}
+extension SwiftUI.View {
+    public func contentShape<S: SwiftUI.Shape>(_ shape: S, eoFill: Swift.Bool) -> some SwiftUI.View
+}

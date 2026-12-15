@@ -107,19 +107,23 @@ private struct LazyRoot: _VariadicView_UnaryViewRoot {
     }
 }
 
-private struct Rows: NSViewRepresentable {
+struct Rows: NSViewRepresentable {
     let children: _VariadicView_Children
     let gap: Double
     let alignment: Double
+    var decorate: ((_VariadicView_Children.Element) -> AnyView)?
     func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingRows {
         let rows = DarlingRows(frame: CGRect())
         updateNSView(rows, context: context)
         return rows
     }
     func updateNSView(_ rows: DarlingRows, context: NSViewRepresentableContext<Self>) {
+        rows.fillWidth = decorate != nil
         rows.setIdentifiers(RowIDs(children))
         setRows(rows, children.endIndex - children.startIndex, gap, alignment) { index in
-            NSHostingView(rootView: children[index + children.startIndex])
+            let child = children[index + children.startIndex]
+            if let decorate { return NSHostingView(rootView: decorate(child)) }
+            return NSHostingView(rootView: child)
         }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingRows,

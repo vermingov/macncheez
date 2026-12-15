@@ -92,6 +92,7 @@ typedef void (^ScrollObserver)(int, int, CGRect, CGRect, CGSize, CGSize);
 - (void)resizeDocument;
 @end
 @interface DarlingRows : NSView
+@property _Bool fillWidth;
 - (void)refreshRows;
 - (void)setIdentifiers:(id)value;
 - (id _Nullable)identifiers;
@@ -110,6 +111,7 @@ static inline NSView *_Nullable findChild(NSView *_Nonnull parent, Class _Nonnul
     }
     return 0;
 }
+static inline NSView *_Nonnull childAt(NSView *_Nonnull parent, long index) { return [[parent subviews] objectAtIndex:index]; }
 static inline long childCount(NSView *_Nonnull parent) { return [[parent subviews] count]; }
 
 #pragma clang assume_nonnull begin
@@ -272,3 +274,8 @@ extern NSWindow *createSceneWindow(NSView *view, CGSize preferredSize);
 extern void showSceneWindow(NSWindow *window, void (^closed)(void));
 extern void raiseSceneWindow(NSWindow *window);
 #pragma clang assume_nonnull end
+
+@interface DarlingSelection : NSView
+- (void)observeSelection:(_Bool (^_Nullable)(void))query;
+- (signed char)isAccessibilitySelected;
+@end

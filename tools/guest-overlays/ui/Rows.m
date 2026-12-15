@@ -317,7 +317,7 @@ void configureScroll(DarlingScroll *view, NSView *child, int axes, int indicator
             if (ideal.height > 0 && __builtin_isfinite(ideal.height)) _height[i] = height = ideal.height;
             if (ideal.width > 0 && __builtin_isfinite(ideal.width)) _maxWidth = larger(_maxWidth, ideal.width);
             double width = self.bounds.size.width;
-            if (ideal.width > 0 && ideal.width < width) width = ideal.width;
+            if (!_fillWidth && ideal.width > 0 && ideal.width < width) width = ideal.width;
             row.frame = (CGRect){{(self.bounds.size.width - width) * _alignment, y}, {width, height}};
             [row layout];
         } else if (row) {
@@ -339,3 +339,43 @@ void configureScroll(DarlingScroll *view, NSView *child, int axes, int indicator
 void setRows(DarlingRows *rows, long count, double gap, double alignment, RowProvider provider) {
     [rows configure:count gap:gap alignment:alignment provider:provider];
 }
+
+@interface NSView (SelectionDrawing)
+- (void)setNeedsDisplay:(signed char)value;
+@end
+@interface NSColor : NSObject
++ (instancetype)selectedControlColor;
+- (void)setFill;
+@end
+extern void NSRectFill(CGRect);
+
+@implementation DarlingSelection {
+    _Bool (^_query)(void);
+    _Bool _selected;
+}
+- (NSView *)hitTest:(CGPoint)point { return 0; }
+- (signed char)isAccessibilitySelected { return _selected; }
+- (void)observeSelection:(_Bool (^)(void))query {
+    if (!_query && query)
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshSelection:)
+            name:NSApplicationDidUpdateNotification object:[NSApplication sharedApplication]];
+    if (!query) [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _query = query;
+    [self refreshSelection:0];
+}
+- (void)refreshSelection:(id)sender {
+    _Bool selected = _query && _query();
+    if (selected == _selected) return;
+    _selected = selected;
+    [self setNeedsDisplay:1];
+}
+- (void)drawRect:(CGRect)dirty {
+    if (_selected) {
+        [[NSColor selectedControlColor] setFill];
+        NSRectFill([self bounds]);
+    }
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+@end
