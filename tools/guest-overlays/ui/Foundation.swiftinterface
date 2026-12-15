@@ -28,3 +28,8 @@ public struct AttributeContainer {
     public init()
     @preconcurrency public subscript<T: Foundation.AttributedStringKey>(_: T.Type) -> T.Value? where T.Value: Swift.Sendable { get set }
 }
+import GuestShaders
+public struct URL {
+    public init(fileURLWithPath path: __shared Swift.String)
+    public func _bridgeToObjectiveC() -> NSURL
+}
