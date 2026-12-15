@@ -950,3 +950,25 @@ extension SwiftUI.GeometryEffect {
     public static func _makeViewList(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
     public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
 }
+
+public struct Toggle<Label: SwiftUI.View>: SwiftUI.View {
+    public init(isOn: SwiftUI.Binding<Swift.Bool>, label: () -> Label)
+    public var body: some SwiftUI.View { get }
+}
+public struct ToggleStyleConfiguration {
+    public struct Label: SwiftUI.View {
+        public typealias Body = Swift.Never
+        public var body: Swift.Never { get }
+    }
+    public var label: SwiftUI.ToggleStyleConfiguration.Label { get }
+    public var isOn: Swift.Bool { get nonmutating set }
+    public var isMixed: Swift.Bool { get }
+}
+public protocol ToggleStyle {
+    associatedtype Body: SwiftUI.View
+    func makeBody(configuration: SwiftUI.ToggleStyleConfiguration) -> Self.Body
+    typealias Configuration = SwiftUI.ToggleStyleConfiguration
+}
+extension SwiftUI.View {
+    public func toggleStyle<S: SwiftUI.ToggleStyle>(_ style: S) -> some SwiftUI.View
+}

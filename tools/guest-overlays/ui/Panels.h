@@ -279,3 +279,15 @@ extern void raiseSceneWindow(NSWindow *window);
 - (void)observeSelection:(_Bool (^_Nullable)(void))query;
 - (signed char)isAccessibilitySelected;
 @end
+
+#pragma clang assume_nonnull begin
+@interface NSButton : NSView
+- (void)performClick:(id _Nullable)sender;
+- (long)state;
+@end
+typedef long (^ToggleRead)(void);
+typedef void (^ToggleChange)(void);
+@interface DarlingCheckbox : NSButton
+- (void)bindValue:(ToggleRead _Nullable)read change:(ToggleChange _Nullable)change enabled:(_Bool)enabled;
+@end
+#pragma clang assume_nonnull end

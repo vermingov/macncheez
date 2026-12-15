@@ -60,7 +60,7 @@ private struct ListRoot<Value: Hashable>: _VariadicView_UnaryViewRoot {
     }
 }
 
-private struct SelectionBackground: NSViewRepresentable {
+struct SelectionBackground: NSViewRepresentable {
     let selected: () -> Bool
     func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingSelection {
         DarlingSelection(frame: CGRect())
