@@ -64,7 +64,7 @@ public struct GroupedFormStyle: FormStyle {
     public func makeBody(configuration: Configuration) -> some View {
         ScrollView {
             configuration.content.environment(\.groupedSections, true).padding(CGFloat(12))
-        }
+        }.withStandardScrollBackground()
     }
 }
 extension FormStyle where Self == ColumnsFormStyle {

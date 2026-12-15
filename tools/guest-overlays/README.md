@@ -355,3 +355,7 @@ Shader.compile validates the cached pipeline and argument shape. Drawing takes a
 ## Preference inheritance
 
 [defaultAppStorage](https://developer.apple.com/documentation/swiftui/view/defaultappstorage(_:)) writes the same environment key for View and Scene. The declarations use the pinned OpenSwiftUI Environment and EnvironmentWritingSceneModifier implementations. AppStorage reads that key unless its initializer supplied a store. Run test-defaults to check nested stores, direct overrides and writes through projected bindings. The separate test-storage covers typed values and fallback behavior. Scene-level propagation through the complete application lifecycle remains unverified.
+
+## Scroll backgrounds
+
+[scrollContentBackground](https://developer.apple.com/documentation/swiftui/view/scrollcontentbackground(_:)) configures the backing NSScrollView and the editor's NSTextView. Automatic visibility defaults to hidden for plain ScrollView and visible for lists, grouped forms and editors. The Visibility declaration follows the pinned OpenSwiftUICore View/Configuration/Visibility.swift. Test-backdrop checks all four cases under Xvfb. Titlebar blending on macOS is outside this renderer.

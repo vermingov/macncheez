@@ -1171,3 +1171,7 @@ extension SwiftUI.Font {
 extension SwiftUI.Scene {
     public func environment<K: SwiftUI.EnvironmentKey>(key: K.Type, value: K.Value) -> some SwiftUI.Scene
 }
+// OpenSwiftUICore/View/Configuration/Visibility.swift
+@frozen public enum Visibility: Swift.Hashable {
+    case automatic, visible, hidden
+}

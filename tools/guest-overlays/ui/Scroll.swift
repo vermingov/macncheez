@@ -192,6 +192,7 @@ extension View {
 }
 
 private func observeScroll(_ scroll: DarlingScroll, environment: EnvironmentValues) {
+    scroll.setDrawsBackground(environment.drawsScrollBackground(default: false))
     environment.reader?.register(scroll)
     let changes = environment.geometryAction, phases = environment.phaseAction
     let binding = environment.positionBinding
@@ -438,5 +439,32 @@ public struct ScrollViewProxy {
     public var body: some View {
         let reader = Reader()
         return content(ScrollViewProxy(reader: reader)).environment(\.reader, reader)
+    }
+}
+
+private enum ScrollBackgroundKey: EnvironmentKey {
+    static var defaultValue: Visibility { .automatic }
+}
+extension EnvironmentValues {
+    var scrollBackground: Visibility {
+        get { self[ScrollBackgroundKey.self] }
+        set { self[ScrollBackgroundKey.self] = newValue }
+    }
+    func drawsScrollBackground(default visible: Bool) -> Int8 {
+        switch scrollBackground {
+        case .automatic: visible ? 1 : 0
+        case .visible: 1
+        case .hidden: 0
+        }
+    }
+}
+extension View {
+    public func scrollContentBackground(_ visibility: Visibility) -> some View {
+        environment(\.scrollBackground, visibility)
+    }
+    func withStandardScrollBackground() -> some View {
+        transformEnvironment(\.scrollBackground) { value in
+            if value == .automatic { value = .visible }
+        }
     }
 }

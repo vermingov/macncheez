@@ -18,6 +18,9 @@ package struct EditorBinding: NSViewRepresentable {
         return view
     }
     package func updateNSView(_ view: DarlingEditor, context: NSViewRepresentableContext<Self>) {
+        let draws = context.environment.drawsScrollBackground(default: true)
+        view.setDrawsBackground(draws)
+        (view.documentView() as? NSTextView)?.setDrawsBackground(draws)
         refresh(view)
     }
     package func refresh(_ view: DarlingEditor) {

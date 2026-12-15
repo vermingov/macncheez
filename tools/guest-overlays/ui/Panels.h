@@ -322,3 +322,11 @@ typedef void (^ToggleChange)(void);
 - (id _Nullable)firstResponder;
 @end
 #pragma clang assume_nonnull end
+@interface NSScrollView (ScrollBackground)
+- (void)setDrawsBackground:(signed char)value;
+- (signed char)drawsBackground;
+@end
+@interface NSTextView (ScrollBackground)
+- (void)setDrawsBackground:(signed char)value;
+- (signed char)drawsBackground;
+@end

@@ -32,7 +32,7 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
     public var body: some View {
         EnvironmentReader { env in
             let root = ListRoot(selection: selection, sidebar: env.sidebar, enabled: env.isEnabled)
-            return ScrollView { _VariadicView.Tree(root) { content } }
+            return ScrollView { _VariadicView.Tree(root) { content } }.withStandardScrollBackground()
         }
     }
 }

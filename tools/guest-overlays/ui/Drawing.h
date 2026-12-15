@@ -52,7 +52,6 @@ typedef struct { unsigned long location, length; } GuestTextRange;
 - (signed char)isSelectable;
 - (signed char)isEditable;
 - (void)setSelectable:(signed char)value;
-- (void)setDrawsBackground:(signed char)value;
 - (void)setSelectedRange:(GuestTextRange)range;
 - (GuestTextRange)selectedRange;
 - (void)selectAll:(id _Nullable)sender;
