@@ -48,7 +48,7 @@ private func checkMountedGrid() {
         host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 400, height: 140))
         let window = attachPanel(host)
         withExtendedLifetime(window) { host.layout() }
-        guard let native = findSplit(host) else { preconditionFailure("missing AppKit split view") }
+        guard let native = findChild(host, NSSplitView.self) as? NSSplitView else { preconditionFailure("missing AppKit split view") }
         precondition(paneCount(native) == 2 && native.frame.size.width == 400)
         let split = newHorizontalSplit()
         split.frame = CGRect(origin: CGPoint(), size: CGSize(width: 400, height: 140))

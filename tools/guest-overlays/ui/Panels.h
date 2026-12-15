@@ -50,17 +50,53 @@ static inline void initializeApp(void) { [NSApplication sharedApplication]; }
 - (instancetype)initWithContentRect:(CGRect)rect styleMask:(unsigned long)style backing:(unsigned long)backing defer:(signed char)defer;
 - (NSView *)contentView;
 @end
-static inline NSSplitView *_Nullable findSplit(NSView *_Nonnull parent) {
-    if ([parent isKindOfClass:[NSSplitView class]]) return (NSSplitView *)parent;
-    NSArray *children = [parent subviews];
-    for (unsigned long i = 0; i < [children count]; ++i) {
-        NSSplitView *view = findSplit([children objectAtIndex:i]);
-        if (view) return view;
-    }
-    return 0;
-}
 static inline NSWindow *_Nonnull attachPanel(NSView *_Nonnull view) {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:view.frame styleMask:0 backing:2 defer:0];
     [[window contentView] addSubview:view];
     return window;
 }
+
+#pragma clang assume_nonnull begin
+@class NSScrollView;
+@interface NSView (Scroll)
+- (void)setFrameSize:(CGSize)size;
+- (void)viewDidMoveToWindow;
+- (void)viewDidMoveToSuperview;
+- (void)invalidateIntrinsicContentSize;
+- (CGSize)intrinsicContentSize;
+- (CGRect)visibleRect;
+- (NSScrollView *_Nullable)enclosingScrollView;
+- (void)setPostsBoundsChangedNotifications:(signed char)value;
+@end
+@interface NSClipView : NSView
+- (void)scrollToPoint:(CGPoint)position;
+@end
+@interface NSScrollView : NSView
+- (void)setDocumentView:(NSView *)child;
+- (NSView *_Nullable)documentView;
+- (NSClipView *)contentView;
+- (CGSize)contentSize;
+- (void)setHasVerticalScroller:(signed char)value;
+- (void)setHasHorizontalScroller:(signed char)value;
+- (void)reflectScrolledClipView:(NSClipView *)clip;
+@end
+@interface DarlingScroll : NSScrollView
+- (void)resizeDocument;
+@end
+@interface DarlingRows : NSView
+- (void)refreshRows;
+@end
+typedef NSView *_Nonnull (^RowProvider)(long);
+extern void setRows(DarlingRows *, long count, double gap, double alignment, RowProvider);
+extern void configureScroll(DarlingScroll *, NSView *, int axes, _Bool indicators);
+#pragma clang assume_nonnull end
+static inline NSView *_Nullable findChild(NSView *_Nonnull parent, Class _Nonnull cls) {
+    if ([parent isKindOfClass:cls]) return parent;
+    NSArray *children = [parent subviews];
+    for (unsigned long i = 0; i < [children count]; ++i) {
+        NSView *view = findChild([children objectAtIndex:i], cls);
+        if (view) return view;
+    }
+    return 0;
+}
+static inline long childCount(NSView *_Nonnull parent) { return [[parent subviews] count]; }

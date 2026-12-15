@@ -261,3 +261,19 @@ extension SwiftUI.Color: SwiftUI.View {
     public typealias Body = Swift.Never
     public var body: Swift.Never { get }
 }
+extension SwiftUI.Axis {
+    @frozen public struct Set: Swift.OptionSet {
+        public let rawValue: Swift.Int8
+        public init(rawValue: Swift.Int8)
+        public static let vertical: Self
+        public static let horizontal: Self
+    }
+}
+public struct ForEach<Data: Swift.RandomAccessCollection, ID: Swift.Hashable, Content> {}
+extension SwiftUI.ForEach: SwiftUI.View where Content: SwiftUI.View {
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+extension SwiftUI.ForEach where Data == Swift.Range<Swift.Int>, ID == Swift.Int, Content: SwiftUI.View {
+    public init(_ data: Swift.Range<Swift.Int>, content: @escaping (Swift.Int) -> Content)
+}
