@@ -49,3 +49,7 @@ On CachyOS, the GUI test needs `xorg-server-xvfb` and `xorg-xauth`. From the sto
 ## CoreGraphics geometry
 
 The standalone Swift overlay uses the existing C [rectangle initializer](https://developer.apple.com/documentation/coregraphics/cgrect/init(dictionaryrepresentation:)) and [path flattening](https://developer.apple.com/documentation/coregraphics/cgpath/flattened(threshold:)) operations. The C dictionary reader in the pinned [Cocotron source](https://github.com/darlinghq/darling-cocotron/blob/5495983770a1afb53344d535ac9a8d4d8cfd0549/CoreGraphics/CGGeometry.m) assumes all four keys exist. The overlay checks for them before conversion. The Swift test originally failed on an empty dictionary. Run `build/test-geometry` to check round-trip conversion, rejection of missing keys and the change in line count with curve tolerance. The small CGFloat declaration uses the 64-bit layout from Darling's pinned Swift overlay. Its implementation and metadata are supplied by libswiftCoreFoundation.
+
+## QuartzCore frame rate ranges
+
+The [Swift initializer](https://developer.apple.com/documentation/quartzcore/caframeraterange/init(minimum:maximum:preferred:)) calls Darling's existing C constructor. An omitted preference uses the preferred field of the runtime's default range. Run `build/test-rate` for fractional, unspecified and fixed frame rate requests. This checks the range values without relying on a display refresh rate.

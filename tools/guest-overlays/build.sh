@@ -142,6 +142,20 @@ geometry() {
     install -m644 build/libswiftCoreGraphics.dylib "$root$lib"
 }
 
+frame_rate() {
+    local lib=$swift/libswiftQuartzCore.dylib base=$swift/libQuartzBase.dylib
+    local frontend=("$src/swift-darwin" -I "$src/rate" -emit-object -parse-as-library)
+    "${frontend[@]}" -module-name QuartzCore -emit-module-path build/QuartzCore.swiftmodule \
+        "$src/FrameRate.swift" -o build/FrameRate.o
+    "${frontend[@]}" -I build -module-name TestRate "$src/test-rate.swift" -o build/TestRate.o
+    local quartz=(-framework QuartzCore -L"$root$swift" -lswiftCore)
+    base_library "$lib" "$base" swiftQuartzCore
+    "${ld[@]}" -dylib -install_name "$lib" -compatibility_version 1 -current_version 1 \
+        build/FrameRate.o "${quartz[@]}" -reexport_library "$root$base" -o build/libswiftQuartzCore.dylib
+    "${ld[@]}" build/TestRate.o build/libswiftQuartzCore.dylib "${quartz[@]}" -o build/test-rate
+    install -m644 build/libswiftQuartzCore.dylib "$root$lib"
+}
+
 directory() {
     local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
     base_library "$lib" "$base" swiftFoundation
@@ -235,5 +249,6 @@ sample
 writer
 indicator
 geometry
+frame_rate
 logstore
 requirements
