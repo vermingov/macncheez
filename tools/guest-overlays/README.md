@@ -269,3 +269,7 @@ Run build/test-effects under Xvfb to compare unchanged, brightened and darkened 
 The pinned OpenSwiftUI _TaskValueModifier exports a different closure spelling. Calling its original initializer mounted the view but never started the task in the guest. The split build keeps the frozen field order from Modifier/ViewModifier/TaskModifier.swift and implements [task identity changes](https://developer.apple.com/documentation/swiftui/view/task(id:priority:_:)) using a coordinator and the mounted AppKit window. It retains a task for equal IDs, cancels and replaces it on an ID change, and cancels on detachment. Replacing a type-erased AnyView root in this guest can create a fresh coordinator even when its ID is unchanged.
 
 Run build/test-tasks under Xvfb. It uses atomic flags to observe task starts and cancellation during a suspended sleep. It checks priority, a stable concrete host with equal and changing values, and removal from the window.
+
+## Pickers
+
+[Picker](https://developer.apple.com/documentation/swiftui/picker) resolves typed tags from OpenSwiftUI's variadic children and falls back to typed element IDs. The radio group uses AppKit radio buttons and clickable labels. Segmented controls lay out adjacent tagged views with a selection fill. Both styles update the same SwiftUI binding. Run build/test-picker under Xvfb. It checks tagged values distinct from row IDs, native radio activation, segment geometry, selection changes and external binding updates across two mounted controls. Menu presentation and keyboard traversal are incomplete.

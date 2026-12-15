@@ -291,3 +291,5 @@ typedef void (^ToggleChange)(void);
 - (void)bindValue:(ToggleRead _Nullable)read change:(ToggleChange _Nullable)change enabled:(_Bool)enabled;
 @end
 #pragma clang assume_nonnull end
+@interface DarlingRadio : DarlingCheckbox
+@end

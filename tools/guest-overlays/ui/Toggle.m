@@ -50,3 +50,13 @@ extern NSString *NSApplicationDidUpdateNotification;
     [self setState:state];
 }
 @end
+
+@implementation DarlingRadio
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        [self setButtonType:4]; // NSButtonTypeRadio
+        [self setTitle:@""];
+    }
+    return self;
+}
+@end
