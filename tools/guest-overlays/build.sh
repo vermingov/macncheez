@@ -427,9 +427,25 @@ asset_export() {
     "${ldobjc[@]}" build/TestAsset.o "${deps[@]}" build/libswiftAVFoundation.dylib -o build/test-asset
 }
 
+hardware() {
+    local lib=$swift/libswiftCoreAudio.dylib base=$swift/libCoreAudioBase.dylib
+    local frontend=("$src/swift-darwin" -I "$src/audio" -emit-object -parse-as-library)
+    local deps=(-framework CoreAudio -L"$root$swift" -lswiftCore)
+    "${objc[@]}" "$src/audio/Hardware.m" -o build/HardwareBridge.o
+    "${frontend[@]}" -module-name CoreAudio -emit-module-path build/CoreAudio.swiftmodule \
+        "$src/audio/Hardware.swift" -o build/Hardware.o
+    "${frontend[@]}" -I build -module-name GuestHardwareTest "$src/audio/test-hardware.swift" -o build/TestHardware.o
+    base_library "$lib" "$base" swiftCoreAudio
+    "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 -current_version 1.0 \
+        build/Hardware.o build/HardwareBridge.o "${deps[@]}" -reexport_library "$root$base" -o build/libswiftCoreAudio.dylib
+    install -m 644 build/libswiftCoreAudio.dylib "$root$lib"
+    "${ldobjc[@]}" build/TestHardware.o "${deps[@]}" build/libswiftCoreAudio.dylib -o build/test-hardware
+}
+
 intents
 sink
 directory
+hardware
 sample
 video_properties
 writer
