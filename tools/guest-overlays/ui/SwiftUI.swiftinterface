@@ -1135,3 +1135,16 @@ public struct TagValueTraitKey<V: Swift.Hashable>: SwiftUI._ViewTraitKey {
 extension SwiftUI.View {
     public func _trait<K: SwiftUI._ViewTraitKey>(_ key: K.Type, _ value: K.Value) -> some SwiftUI.View
 }
+
+// OpenSwiftUICore/View/Text/Font/Font.swift
+extension SwiftUI.EnvironmentValues {
+    public var fontResolutionContext: SwiftUI.Font.Context { get }
+}
+extension SwiftUI.Font {
+    public struct Context {}
+    public enum Design { case `default`, serif, rounded, monospaced }
+    public static var body: SwiftUI.Font { get }
+    public static func system(size: CoreGraphics.CGFloat, weight: SwiftUI.Font.Weight?, design: SwiftUI.Font.Design?) -> SwiftUI.Font
+    @_silgen_name("$s7SwiftUI4FontV08platformC02inSo9CTFontRefaAC7ContextV_tF")
+    public func platformFont(in context: SwiftUI.Font.Context) -> Swift.AnyObject
+}

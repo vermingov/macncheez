@@ -34,6 +34,12 @@ private struct Renderer: TextRenderer {
 @main struct CheckRenderer {
     static func main() {
         initializeApp()
+        let fontContext = EnvironmentValues().fontResolutionContext
+        let small = Font.system(size: CGFloat(11), weight: nil, design: nil).resolve(in: fontContext)
+        let large = Font.system(size: CGFloat(28), weight: nil, design: nil).resolve(in: fontContext)
+        precondition(small.pointSize.native == 11 && large.pointSize.native == 28)
+        precondition(Font.body.resolve(in: fontContext).pointSize.native > 0)
+        print("Resolved SwiftUI body and explicit font sizes against Core Text")
         let results = Results()
         let text = Text(verbatim: "Darling\nCafé")
         let ordinary = NSHostingView(rootView: text)

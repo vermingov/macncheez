@@ -325,3 +325,7 @@ The [tag modifier](https://developer.apple.com/documentation/swiftui/view/tag(_:
 The [child behaviors](https://developer.apple.com/documentation/swiftui/accessibilitychildbehavior) use an AppKit group with a nested host. Ignore exposes no children, contain keeps the native children, and combine joins label and text value attributes and forwards adjustment to the first child that can handle it. Plain SwiftUI text inside a group supplies its spoken label, unless a caller has attached an explicit one. An [alternate representation](https://developer.apple.com/documentation/swiftui/view/accessibilityrepresentation(representation:)) is hosted hidden and used as the source for native accessibility children. This does not yet merge all traits or actions or transport the tree through Linux AT-SPI.
 
 Run build/test-groups under Xvfb. It checks all three behaviors, label order, adjustment forwarding and a hidden representation. Run test-focus and test-accessibility to check existing element behavior.
+
+## Resolved fonts
+
+[Font.resolve(in:)](https://developer.apple.com/documentation/swiftui/font/resolve(in:)) uses the pinned OpenSwiftUICore font cache with the supplied context. The resolved value retains the platform font and obtains its point size from Core Text. Run build/test-renderer under Xvfb. It checks the body font and 11 and 28 point system fonts in addition to the custom rendering tests.

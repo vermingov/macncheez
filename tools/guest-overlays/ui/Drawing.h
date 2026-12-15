@@ -71,3 +71,4 @@ typedef struct { unsigned long location, length; } GuestTextRange;
 - (void)configureBar:(_Bool)bar active:(_Bool)active dark:(_Bool)dark;
 @end
 #pragma clang assume_nonnull end
+extern double CTFontGetSize(id _Nonnull font);

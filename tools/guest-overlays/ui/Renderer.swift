@@ -173,3 +173,14 @@ private struct RenderedText: NSViewRepresentable {
         return renderer.sizeThatFits(proposal: proposal, text: TextProxy(text: resolved))
     }
 }
+
+extension Font {
+    public struct Resolved {
+        fileprivate let native: AnyObject
+        public var pointSize: CGFloat { CGFloat(CTFontGetSize(native)) }
+    }
+
+    public func resolve(in context: Context) -> Resolved {
+        Resolved(native: platformFont(in: context))
+    }
+}
