@@ -99,6 +99,15 @@ CM_EXPORT CMItemCount CMSampleBufferGetNumSamples(CMSampleBufferRef sbuf);
 CM_EXPORT OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 	OSStatus (*callback)(CMSampleBufferRef sampleBuffer, CMItemCount index, void *refcon), void *refcon);
 
+CM_EXPORT Boolean CMSampleBufferIsValid(CMSampleBufferRef sample);
+CM_EXPORT OSStatus CMSampleBufferInvalidate(CMSampleBufferRef sample);
+CM_EXPORT OSStatus CMSampleBufferSetDataBuffer(CMSampleBufferRef sample, CMBlockBufferRef data);
+CM_EXPORT OSStatus CMSampleBufferSetDataReady(CMSampleBufferRef sample);
+CM_EXPORT OSStatus CMSampleBufferSetDataFailed(CMSampleBufferRef sample, OSStatus error);
+CM_EXPORT Boolean CMSampleBufferHasDataFailed(CMSampleBufferRef sample, OSStatus *error);
+CM_EXPORT OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampleBufferRef source,
+    CMItemCount count, const CMSampleTimingInfo *timings, CF_RETURNS_RETAINED CMSampleBufferRef *out);
+
 CF_IMPLICIT_BRIDGING_DISABLED
 
 #endif

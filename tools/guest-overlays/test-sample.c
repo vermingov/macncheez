@@ -17,6 +17,8 @@ extern int CMSampleBufferCreateReady(const void *, CMBlockBufferRef,
 
 extern int checkMediaFormat(CMSampleBufferRef);
 extern int checkBlock(CMBlockBufferRef);
+extern int checkSamples(CVBufferRef);
+extern int CVPixelBufferCreate(const void *, size_t, size_t, unsigned, const void *, CVBufferRef *);
 int main(void) {
   CMSampleBufferRef sample = 0;
   CMBlockBufferRef block = 0;
@@ -45,6 +47,10 @@ int main(void) {
     return 5;
   int status = checkMediaFormat(sample);
   if (!status) status = checkBlock(block);
+  CVBufferRef pixel = 0;
+  if (CVPixelBufferCreate(0, 40, 24, 'BGRA', 0, &pixel)) return 30;
+  if (!status) status = checkSamples(pixel);
+  CFRelease(pixel);
   if (status) return status;
   unsigned char actual[24];
   if (CMBlockBufferCopyDataBytes(block, 0, 24, actual))

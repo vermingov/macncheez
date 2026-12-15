@@ -744,11 +744,6 @@ void* CMSampleBufferCreateCopy(void) {
     return NULL;
 }
 
-void* CMSampleBufferCreateCopyWithNewTiming(void) {
-    if (verbose) puts("STUB: CMSampleBufferCreateCopyWithNewTiming called");
-    return NULL;
-}
-
 void* CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(void) {
     if (verbose) puts("STUB: CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer called");
     return NULL;
@@ -809,38 +804,8 @@ void* CMSampleBufferGetTotalSampleSize(void) {
     return NULL;
 }
 
-void* CMSampleBufferHasDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferHasDataFailed called");
-    return NULL;
-}
-
-void* CMSampleBufferInvalidate(void) {
-    if (verbose) puts("STUB: CMSampleBufferInvalidate called");
-    return NULL;
-}
-
-void* CMSampleBufferIsValid(void) {
-    if (verbose) puts("STUB: CMSampleBufferIsValid called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBuffer called");
-    return NULL;
-}
-
 void* CMSampleBufferSetDataBufferFromAudioBufferList(void) {
     if (verbose) puts("STUB: CMSampleBufferSetDataBufferFromAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataFailed called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataReady(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataReady called");
     return NULL;
 }
 

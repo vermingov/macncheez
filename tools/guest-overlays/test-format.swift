@@ -62,3 +62,44 @@ public func checkBlock(_ block: CMBlockBuffer) -> Int32 {
     } catch {}
     return 0
 }
+
+@_cdecl("checkSamples")
+public func checkSamples(_ pixel: CVBuffer) -> Int32 {
+    let duration = CMTime(value: 1, timescale: 30, flags: 1, epoch: 0)
+    var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: duration, decodeTimeStamp: CMTime())
+    do {
+        let video = try CMFormatDescription(imageBuffer: pixel)
+        let frame = try CMSampleBuffer(imageBuffer: pixel, formatDescription: video, sampleTiming: timing)
+        guard frame.imageBuffer === pixel && frame.isValid else { return 31 }
+        let block = try CMBlockBuffer(length: 12, flags: .assureMemoryNow)
+        let sample = try CMSampleBuffer(dataBuffer: block, formatDescription: nil, numSamples: 3,
+                                        sampleTimings: [timing], sampleSizes: [4])
+        guard sample.sampleAttachments.count == 3, sample.sampleAttachments[0][.notSync] == nil else { return 32 }
+        sample.sampleAttachments[1][.notSync] = true
+        timing.presentationTimeStamp.value = 6
+        let copy = try CMSampleBuffer(copying: sample, withNewTiming: [timing])
+        guard copy.presentationTimeStamp.value == 6, copy.duration.value == 3, copy.dataBuffer === block,
+              copy.sampleAttachments[1][.notSync] as? Bool == true else { return 33 }
+        copy.sampleAttachments[1][.notSync] = false
+        guard sample.sampleAttachments[1][.notSync] as? Bool == true,
+              copy.sampleAttachments[1][.notSync] as? Bool == false else { return 34 }
+        copy.sampleAttachments[1][.notSync] = nil
+        guard copy.sampleAttachments[1][.notSync] == nil else { return 35 }
+        var requests = 0
+        let delayed = try CMSampleBuffer(dataBuffer: nil, formatDescription: nil, numSamples: 1,
+                                         sampleTimings: [timing], sampleSizes: [12]) { target in
+            requests += 1
+            return CMSampleBufferSetDataBuffer(target, block)
+        }
+        guard requests == 0, CMSampleBufferDataIsReady(delayed) == 0,
+              CMSampleBufferMakeDataReady(delayed) == 0, CMSampleBufferMakeDataReady(delayed) == 0,
+              requests == 1, delayed.dataBuffer === block else { return 36 }
+        try delayed.setDataReadiness(.ready)
+        guard CMSampleBufferInvalidate(delayed) == 0, !delayed.isValid,
+              CMSampleBufferMakeDataReady(delayed) == -12744 else { return 37 }
+        try sample.setDataReadiness(.failed(-11))
+        var error: Int32 = 0
+        guard CMSampleBufferHasDataFailed(sample, &error) != 0, error == -11 else { return 38 }
+        return 0
+    } catch { return 39 }
+}

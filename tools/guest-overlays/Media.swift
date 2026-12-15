@@ -129,3 +129,109 @@ extension _CMBlockBufferInitTrampoline {
         self = result as! Self
     }
 }
+
+private func requireStatus(_ status: OSStatus) throws {
+    if status != 0 { throw BufferFailure(status: status) }
+}
+
+public protocol _CMFormatDescriptionInitTrampoline {}
+extension CMFormatDescription: _CMFormatDescriptionInitTrampoline {}
+extension _CMFormatDescriptionInitTrampoline {
+    public init(imageBuffer: CVBuffer) throws {
+        var result: CMFormatDescription?
+        try requireStatus(CMVideoFormatDescriptionCreateForImageBuffer(nil, imageBuffer, &result))
+        self = result! as! Self
+    }
+}
+
+public protocol _CMSampleBufferInitTrampoline {}
+extension CMSampleBuffer: _CMSampleBufferInitTrampoline {}
+extension _CMSampleBufferInitTrampoline {
+    public init(dataBuffer: CMBlockBuffer?, formatDescription: CMFormatDescription?, numSamples: Int,
+                sampleTimings: [CMSampleTimingInfo], sampleSizes: [Int]) throws {
+        try self.init(dataBuffer: dataBuffer, dataReady: true, formatDescription: formatDescription,
+                      numSamples: numSamples, sampleTimings: sampleTimings, sampleSizes: sampleSizes,
+                      makeDataReadyHandler: { _ in 0 })
+    }
+
+    public init(dataBuffer: CMBlockBuffer?, dataReady: Bool = false, formatDescription: CMFormatDescription?,
+                numSamples: Int, sampleTimings: [CMSampleTimingInfo], sampleSizes: [Int],
+                makeDataReadyHandler: @escaping (CMSampleBuffer) -> OSStatus) throws {
+        guard numSamples >= 0, !sampleSizes.contains(where: { $0 < 0 }) else {
+            throw BufferFailure(status: -12738)
+        }
+        var result: CMSampleBuffer?
+        try requireStatus(sampleCreateWithHandler(dataBuffer, dataReady ? 1 : 0, formatDescription,
+            numSamples, sampleTimings.count, sampleTimings, sampleSizes.count, sampleSizes,
+            makeDataReadyHandler, &result))
+        self = result! as! Self
+    }
+
+    public init(imageBuffer: CVBuffer, formatDescription: CMFormatDescription,
+                sampleTiming: CMSampleTimingInfo) throws {
+        var result: CMSampleBuffer?
+        var time = sampleTiming
+        try requireStatus(CMSampleBufferCreateReadyWithImageBuffer(nil, imageBuffer, formatDescription, &time, &result))
+        self = result! as! Self
+    }
+
+    public init(copying sampleBuffer: CMSampleBuffer, withNewTiming sampleTimings: [CMSampleTimingInfo]) throws {
+        var result: CMSampleBuffer?
+        try requireStatus(CMSampleBufferCreateCopyWithNewTiming(nil, sampleBuffer, sampleTimings.count,
+                                                               sampleTimings, &result))
+        self = result! as! Self
+    }
+}
+
+extension CMSampleBuffer {
+    public var isValid: Bool { CMSampleBufferIsValid(self) != 0 }
+    public enum DataReadiness {
+        case notReady, ready, failed(OSStatus)
+    }
+    public func setDataReadiness(_ newValue: DataReadiness) throws {
+        switch newValue {
+        case .ready: try requireStatus(CMSampleBufferSetDataReady(self))
+        case .failed(let status): try requireStatus(CMSampleBufferSetDataFailed(self, status))
+        case .notReady: try requireStatus(sampleResetReady(self))
+        }
+    }
+
+    public struct PerSampleAttachmentsDictionary {
+        public struct Key: Hashable {
+            fileprivate init() {}
+            public static var notSync: Self { Self() }
+        }
+        fileprivate var flag: Bool?
+        public subscript(key: Key) -> Any? {
+            get { flag }
+            set { flag = newValue as? Bool }
+        }
+    }
+
+    public struct SampleAttachmentsArray: Collection {
+        fileprivate let source: CMSampleBuffer
+        public var startIndex: Int { 0 }
+        public var endIndex: Int { source.numSamples }
+        public func index(after i: Int) -> Int { i + 1 }
+        public subscript(i: Int) -> PerSampleAttachmentsDictionary {
+            get {
+                precondition(indices.contains(i))
+                let flag = sampleReadSyncFlag(source, i)
+                return PerSampleAttachmentsDictionary(flag: flag < 0 ? nil : flag != 0)
+            }
+            set {
+                precondition(indices.contains(i))
+                sampleWriteSyncFlag(source, i, newValue.flag.map { $0 ? 1 : 0 } ?? -1)
+            }
+        }
+    }
+    public var sampleAttachments: SampleAttachmentsArray {
+        get { SampleAttachmentsArray(source: self) }
+        set {
+            if newValue.source === self { return }
+            precondition(newValue.count == numSamples)
+            var target = SampleAttachmentsArray(source: self)
+            for i in newValue.indices { target[i] = newValue[i] }
+        }
+    }
+}

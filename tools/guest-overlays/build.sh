@@ -48,20 +48,22 @@ sample() {
     "${cc[@]}" -I"$src/modules" -DDARLING_STANDALONE_OVERLAY \
         "$src/../../src/frameworks/CoreMedia/src/CMBlockBufferReplace.c" -o build/Replace.o
     local d=$src/../../src/frameworks/CoreMedia
+    "${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src" "$d/src/CMSampleOperations.c" -o build/SampleOps.o
+    "${objc[@]}" -I"$d/src" "$src/SampleMethods.m" -o build/SampleMethods.o
     "${cc[@]}" -I"$src/modules" -DDARLING_STANDALONE_OVERLAY "$d/src/CMBlockReference.c" -o build/BlockReference.o
     local entry=(-I"$src" -I"$d/include" -DDARLING_STANDALONE_OVERLAY -nostdlibinc)
     "${cc[@]}" "${entry[@]}" "$d/src/CMFormatDescriptionBridge.c" -o build/Description.o
     "${cc[@]}" "${entry[@]}" "$src/test-description.c" -o build/test-description.o
     base_library "$fw/CoreMedia" "$fw/CoreMediaBase" CoreMedia
     "${ld[@]}" -dylib -install_name "$fw/CoreMedia" -compatibility_version 1.0 \
-        -current_version 1.0 build/Replace.o build/BlockReference.o build/Description.o -framework CoreFoundation \
+        -current_version 1.0 build/Replace.o build/BlockReference.o build/Description.o build/SampleOps.o -framework CoreFoundation \
         -reexport_library "$root$fw/CoreMediaBase" -o build/CoreMedia
     install -m 644 build/CoreMedia "$root$fw/CoreMedia"
     "${ld[@]}" build/test-description.o -framework CoreMedia -framework CoreFoundation -o build/test-description
     base_library "$lib" "$base" swiftCoreMedia
     "${ld[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 \
-        build/Media.o "${media[@]}" -reexport_library "$root$base" -o build/libswiftCoreMedia.dylib
-    "${ld[@]}" build/test-sample.o build/TestFormat.o "${media[@]}" build/libswiftCoreMedia.dylib -o build/test-sample
+        build/Media.o build/SampleMethods.o -framework Foundation "${media[@]}" -reexport_library "$root$base" -o build/libswiftCoreMedia.dylib
+    "${ld[@]}" -framework CoreVideo build/test-sample.o build/TestFormat.o "${media[@]}" build/libswiftCoreMedia.dylib -o build/test-sample
     install -m 644 build/libswiftCoreMedia.dylib "$root$lib"
 }
 

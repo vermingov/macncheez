@@ -436,22 +436,7 @@ OSStatus CMBlockBufferFillDataBytes(char fillByte, CMBlockBufferRef destinationB
 
 #pragma mark - Sample buffers
 
-struct opaqueCMSampleBuffer {
-	CFRuntimeBase base;
-	CMBlockBufferRef dataBuffer;
-	CVImageBufferRef imageBuffer;
-	CMFormatDescriptionRef formatDescription;
-	CMItemCount numSamples;
-	CMSampleTimingInfo *timing;
-	CMItemCount numTiming;
-	size_t *sizes;
-	CMItemCount numSizes;
-	CFMutableArrayRef attachments;
-	Boolean dataReady;
-	CMSampleBufferMakeDataReadyCallback makeDataReady;
-	void *makeDataReadyRefcon;
-	CMAttachmentStore bearerAttachments;
-};
+#include "CMSampleState.h"
 
 static void sampleBufferFinalize(CFTypeRef cf)
 {
@@ -570,21 +555,6 @@ OSStatus CMSampleBufferCreateReadyWithImageBuffer(CFAllocatorRef allocator, CVIm
 }
 
 Boolean CMSampleBufferDataIsReady(CMSampleBufferRef sbuf) { return sbuf != NULL && sbuf->dataReady; }
-
-OSStatus CMSampleBufferMakeDataReady(CMSampleBufferRef sbuf)
-{
-	if (sbuf == NULL)
-		return kCMSampleBufferError_RequiredParameterMissing;
-	struct opaqueCMSampleBuffer *mutable = (struct opaqueCMSampleBuffer *)sbuf;
-	if (mutable->dataReady)
-		return noErr;
-	if (mutable->makeDataReady == NULL)
-		return kCMSampleBufferError_BufferNotReady;
-	OSStatus status = mutable->makeDataReady(sbuf, mutable->makeDataReadyRefcon);
-	if (status == noErr)
-		mutable->dataReady = true;
-	return status;
-}
 
 CVImageBufferRef CMSampleBufferGetImageBuffer(CMSampleBufferRef sbuf) { return sbuf ? sbuf->imageBuffer : NULL; }
 CMBlockBufferRef CMSampleBufferGetDataBuffer(CMSampleBufferRef sbuf) { return sbuf ? sbuf->dataBuffer : NULL; }

@@ -1,4 +1,4 @@
-module GuestMedia { header "Media.h" header "Block.h" export * }
+module GuestMedia { header "Media.h" header "Block.h" header "Samples.h" export * }
 module GuestSigning { header "Signing.h" export * }
 module GuestIDNA { header "IDNA.h" export * }
 module GuestGeometry { header "Geometry.h" export * }
