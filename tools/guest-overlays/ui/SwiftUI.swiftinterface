@@ -288,7 +288,9 @@ extension SwiftUI.ForEach where Data == Swift.Range<Swift.Int>, ID == Swift.Int,
 public struct EnvironmentValues {
     public init()
 }
-public protocol Shape: SwiftUI.View, SwiftUI.Animatable {}
+public protocol Shape: SwiftUI.View, SwiftUI.Animatable {
+    func path(in rect: CGRect) -> SwiftUI.Path
+}
 @frozen public struct _ShapeView<S: SwiftUI.Shape, Style: SwiftUI.ShapeStyle>: SwiftUI.View {
     public var shape: S
     public var style: Style
@@ -934,6 +936,7 @@ extension SwiftUI.View {
 }
 
 @frozen public struct Rectangle: SwiftUI.Shape {
+    public func path(in rect: CGRect) -> SwiftUI.Path
     public init()
     public typealias AnimatableData = SwiftUI.EmptyAnimatableData
     public var body: some SwiftUI.View { get }
@@ -1147,4 +1150,10 @@ extension SwiftUI.Font {
     public static func system(size: CoreGraphics.CGFloat, weight: SwiftUI.Font.Weight?, design: SwiftUI.Font.Design?) -> SwiftUI.Font
     @_silgen_name("$s7SwiftUI4FontV08platformC02inSo9CTFontRefaAC7ContextV_tF")
     public func platformFont(in context: SwiftUI.Font.Context) -> Swift.AnyObject
+}
+@frozen public struct Ellipse: SwiftUI.Shape {
+    public init()
+    public typealias AnimatableData = SwiftUI.EmptyAnimatableData
+    public var body: some SwiftUI.View { get }
+    public func path(in rect: CGRect) -> SwiftUI.Path
 }

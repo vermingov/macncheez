@@ -136,3 +136,103 @@ void canvasDraw(void *ctx, CGAffineTransform transform, double alpha, const floa
     if (image) canvasImage(ctx, image, bounds, 1);
     CGContextRelease(bitmap);
 }
+
+@implementation DarlingGlassSurface
+- (NSView *)hitTest:(CGPoint)point { return 0; }
+@end
+
+extern int CGContextGetType(void *);
+extern unsigned long CGBitmapContextGetWidth(void *);
+extern unsigned long CGBitmapContextGetHeight(void *);
+extern void CGContextFlush(void *);
+extern void CGContextSetRGBStrokeColor(void *, double, double, double, double);
+extern void CGContextSetLineWidth(void *, double);
+extern void CGContextStrokePath(void *);
+extern void *malloc(unsigned long);
+extern void free(void *);
+
+// Moving sums over premultiplied components. A second pair of passes
+// produces a triangular filter without allocating a kernel per pixel.
+static void blurPass(const unsigned char *src, unsigned char *dst, int length, int lines,
+                     int step, int stride, int radius) {
+    for (int line = 0; line < lines; ++line, src += stride, dst += stride) {
+        int totals[4] = {0};
+        int start = 0, end = 0;
+        for (int x = 0; x < length; ++x) {
+            if (start < x - radius) {
+                for (int c = 0; c < 4; ++c) totals[c] -= src[start * step + c];
+                ++start;
+            }
+            while (end <= x + radius && end < length) {
+                for (int c = 0; c < 4; ++c) totals[c] += src[end * step + c];
+                ++end;
+            }
+            for (int c = 0; c < 4; ++c) dst[x * step + c] = totals[c] / (end - start);
+        }
+    }
+}
+
+static void blurBackdrop(void *ctx, CGRect bounds) {
+    // Cocotron's bitmap accessors assume an O2BitmapContext. The type
+    // value is defined by CoreGraphics/CGContextDelegatePrivate.h.
+    if (CGContextGetType(ctx) != 4) return;
+    CGAffineTransform t = CGContextGetCTM(ctx);
+    if (!(t.a > 0 && t.d < 0 && t.b == 0 && t.c == 0)) return;
+    double width = __builtin_ceil(bounds.size.width * t.a);
+    double height = __builtin_ceil(bounds.size.height * -t.d);
+    if (!(width > 0 && height > 0 && width * height <= 16777216)) return;
+    int w = width, h = height;
+    CGContextFlush(ctx);
+    CGImageRef backing = CGBitmapContextCreateImage(ctx);
+    if (!backing) return;
+    void *rgb = CGColorSpaceCreateDeviceRGB();
+    void *tile = CGBitmapContextCreate(0, w, h, 8, 4*w, rgb, 1);
+    CGColorSpaceRelease(rgb);
+    if (!tile) return;
+    CGRect source = {{-t.tx, h - t.ty}, {CGBitmapContextGetWidth(ctx), CGBitmapContextGetHeight(ctx)}};
+    CGContextDrawImage(tile, source, backing);
+    CGContextFlush(tile);
+    unsigned char *rgba = CGBitmapContextGetData(tile);
+    unsigned char *work = malloc(4UL*w*h);
+    if (rgba && work) {
+        int rx = __builtin_fmin(w, __builtin_ceil(5*t.a));
+        int ry = __builtin_fmin(h, __builtin_ceil(-5*t.d));
+        for (int pass = 0; pass < 2; ++pass) {
+            blurPass(rgba, work, w, h, 4, 4*w, rx);
+            blurPass(work, rgba, h, w, 4*w, 4, ry);
+        }
+        CGImageRef blurred = CGBitmapContextCreateImage(tile);
+        if (blurred) {
+            CGContextSaveGState(ctx);
+            canvasImage(ctx, blurred, bounds, 1);
+            CGContextRestoreGState(ctx);
+        }
+    }
+    free(work);
+    CGContextRelease(tile);
+}
+
+void paintGlass(void *ctx, CGSize size, CGPathRef shape, _Bool dark, _Bool opaque, _Bool foreground) {
+    if (!(size.width > 0 && size.height > 0)) return;
+    CGContextSaveGState(ctx);
+    CGContextBeginPath(ctx);
+    CGContextAddPath(ctx, shape);
+    CGContextClip(ctx);
+    if (foreground) {
+        CGContextBeginPath(ctx);
+        CGContextAddPath(ctx, shape);
+        CGContextSetLineWidth(ctx, 1.6);
+        CGContextSetRGBStrokeColor(ctx, 1, 1, 1, dark ? 0.32 : 0.65);
+        CGContextStrokePath(ctx);
+    } else {
+        CGRect bounds = {{0, 0}, size};
+        if (!opaque) blurBackdrop(ctx, bounds);
+        double level = dark ? 0.13 : 0.98;
+        double colors[] = {level,level,level,opaque ? 1 : 0.35,
+                           level,level,level,opaque ? 1 : 0.18};
+        double stops[] = {0, 1};
+        canvasGradient(ctx, shape, 0, 1, colors, stops, 2, (CGPoint){0,0},
+                       (CGPoint){0,size.height}, 0, 0, 0);
+    }
+    CGContextRestoreGState(ctx);
+}

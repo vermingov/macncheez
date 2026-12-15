@@ -79,3 +79,33 @@ extension View {
         backgroundPreferenceValue(PresentationPaint.self) { $0 }
     }
 }
+
+public struct Glass: Sendable {
+    private init() {}
+    public static var regular: Glass { Glass() }
+}
+private struct GlassLayer<S: Shape>: NSViewRepresentable {
+    let shape: S
+    let foreground: Bool
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingGlassSurface {
+        DarlingGlassSurface(frame: CGRect())
+    }
+    func updateNSView(_ view: DarlingGlassSurface, context: NSViewRepresentableContext<Self>) {
+        let dark = context.environment.colorScheme == .dark
+        let opaque = context.environment.accessibilityReduceTransparency
+        view.setPaint { port, size in
+            let path = shape.path(in: CGRect(origin: CGPoint(), size: size))
+            paintGlass(port, size, path.cgPath, dark, opaque, foreground)
+        }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingGlassSurface,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        CGSize(width: proposal.width?.native ?? 0, height: proposal.height?.native ?? 0)
+    }
+}
+extension View {
+    public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
+        background(GlassLayer(shape: shape, foreground: false), alignment: .center)
+            .overlay(GlassLayer(shape: shape, foreground: true), alignment: .center)
+    }
+}

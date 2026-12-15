@@ -72,3 +72,7 @@ typedef struct { unsigned long location, length; } GuestTextRange;
 @end
 #pragma clang assume_nonnull end
 extern double CTFontGetSize(id _Nonnull font);
+@interface DarlingGlassSurface : DarlingDrawingSurface
+@end
+void paintGlass(void *_Nonnull context, CGSize size, CGPathRef _Nonnull shape,
+                _Bool dark, _Bool opaque, _Bool foreground);

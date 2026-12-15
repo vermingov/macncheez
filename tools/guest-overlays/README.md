@@ -333,3 +333,9 @@ Run build/test-groups under Xvfb. It checks all three behaviors, label order, ad
 ## Context menus
 
 [Context menus](https://developer.apple.com/documentation/swiftui/view/contextmenu(menuitems:)) attach the existing menu builder to a dedicated hosting view. AppKit's responder chain uses that menu for a secondary click. Empty and disabled targets have no menu. Run build/test-menu under Xvfb. It calls menuForEvent on the mounted tree and dispatches native commands before and after the content changes. It also checks separators, a submenu and empty content. Real pointer-driven menu tracking and menu items requiring specialized picker styles remain unverified.
+
+## Glass material
+
+[Glass effects](https://developer.apple.com/documentation/swiftui/view/glasseffect(_:in:)) use a background drawing surface and a pass-through highlight over the content. Both clip to the supplied Shape path. On a compatible AppKit bitmap backing, the guest filters the local region in premultiplied RGBA using two pairs of sliding horizontal and vertical sums. The tint follows the color scheme and reduced transparency disables backdrop sampling. Other context types or unsupported transforms get the tint and outline only. This is a local material renderer and does not provide system compositor refraction or animation.
+
+Run build/test-glass under Xvfb. It checks diffusion across a color boundary, clipping outside an ellipse, opaque reduced-transparency rendering, native rendering and input pass-through. The source is the current graphics context. No desktop capture is used.
