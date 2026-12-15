@@ -258,6 +258,20 @@ frame_rate() {
     install -m644 build/libswiftQuartzCore.dylib "$root$lib"
 }
 
+locale_fixture() {
+    local app=$PWD/build/test-locales.app/Contents
+    mkdir -p "$app/MacOS" "$app/Resources/"{en,da}.lproj
+    printf '%s\n' '"hello" = "Hello world";' >"$app/Resources/en.lproj/Localizable.strings"
+    printf '%s\n' '"hello" = "Hej verden";' >"$app/Resources/da.lproj/Localizable.strings"
+    printf '%s\n' '"hello" = "Åbn";' >"$app/Resources/da.lproj/Menu.strings"
+    printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>test-locales</string><key>CFBundleIdentifier</key><string>org.example.Locales</string><key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' >"$app/Info.plist"
+    "$src/swift-darwin" -I "$src/modules" -I build/locale-modules -emit-object -parse-as-library \
+        -module-name CheckLocales "$src/test-locales.swift" -o build/TestLocales.o
+    "${objc[@]}" "$src/test-locales.m" -o build/test-locales.o
+    "${ldobjc[@]}" build/TestLocales.o build/test-locales.o -L"$root$swift" \
+        -lswiftCore -lswiftFoundation -o "$app/MacOS/test-locales"
+}
+
 directory() {
     local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
     base_library "$lib" "$base" swiftFoundation
@@ -300,11 +314,18 @@ directory() {
     done
     "${objc[@]}" "$src/SignatureCache.m" -o build/SignatureCache.o
     "${objc[@]}" "$src/Directory.m" -o build/Directory.o
+    mkdir -p build/locale-modules
+    local locales=("$src/swift-darwin" -I "$src/modules" -I build/locale-modules)
+    "${locales[@]}" -compile-module-from-interface -module-name Foundation \
+        "$src/locale/Foundation.swiftinterface" -o build/locale-modules/Foundation.swiftmodule
+    "${locales[@]}" -emit-object -parse-as-library -module-name GuestLocales \
+        -emit-module-path build/locale-modules/GuestLocales.swiftmodule \
+        "$src/Localizations.swift" -o build/Localizations.o
     "${objc[@]}" "$src/BundleStrings.m" -o build/BundleStrings.o
     "${cc[@]}" -fvisibility=hidden "$src/IDNA.c" -o build/IDNA.o
     "$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library "$src/Encoding.swift" -o build/Encoding.o
     "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 \
-        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o build/SignatureCache.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
+        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o build/Localizations.o build/SignatureCache.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
         -L"$root$swift" -lswiftCore -lswift_Concurrency -reexport_library "$root$base" -o build/libswiftFoundation.dylib
     install -m 644 build/libswiftFoundation.dylib "$root$lib"
     for part in Archive Session; do
@@ -313,6 +334,7 @@ directory() {
             -lswift_Concurrency "$root$lib" -o "build/$test"
     done
     "${ldobjc[@]}" build/test-pipe.o build/TestWrite.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-pipe
+    locale_fixture
     "${objc[@]}" "$src/test-signatures.m" -o build/test-signatures.o
     "${ldobjc[@]}" build/test-signatures.o "$root$lib" -o build/test-signatures
     "${objc[@]}" "$src/test-url.m" -o build/test-url.o

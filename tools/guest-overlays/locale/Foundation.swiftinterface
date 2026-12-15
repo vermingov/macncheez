@@ -1,0 +1,14 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Swift version 6.3.3
+// swift-module-flags: -target x86_64-apple-macosx26.0 -enable-objc-interop -enable-library-evolution -module-name Foundation
+import Swift
+// Resilient locale types are provided by the guest Foundation overlay.
+public struct Locale {
+    public struct Language {
+        public init(identifier: Swift.String)
+        public var components: Foundation.Locale.Language.Components { get }
+        public struct Components {
+            public var identifier: Swift.String { get }
+        }
+    }
+}

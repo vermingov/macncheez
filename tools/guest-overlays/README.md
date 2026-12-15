@@ -532,3 +532,12 @@ callers. Callers must still retain references they need beyond the
 autorelease pool. The regression test measures reuse, verifies independent
 return types after overwriting the caller buffer, checks argument counts
 and verifies the nil selector case.
+
+[Bundle string lookup with language preferences](https://developer.apple.com/documentation/foundation/bundle/localizedstring(forkey:value:table:localizations:))
+uses the guest's Locale.Language components and CoreFoundation language
+matching. The exact Swift ABI is declared at the overlay entry point.
+The locale module declares resilient types supplied by the existing guest
+library. The two-language test bundle verifies both orders, a named UTF-8
+table and missing and empty-preference fallbacks. An empty preference list
+uses the nonempty value or the key. Regional fallback inherits the Darling
+CoreFoundation matcher.

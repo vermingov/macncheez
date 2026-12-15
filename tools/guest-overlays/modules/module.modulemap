@@ -4,3 +4,4 @@ module GuestIDNA { header "IDNA.h" export * }
 module GuestGeometry { header "Geometry.h" export * }
 module GuestTask { header "Task.h" export * }
 module GuestAsset { header "Asset.h" export * }
+module GuestBundle { header "Bundle.h" export * }
