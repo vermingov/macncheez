@@ -124,3 +124,26 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
         self.init(header: Text(title, tableName: nil, bundle: nil, comment: nil), content: content)
     }
 }
+
+public struct GroupBox<Label: View, Content: View>: View {
+    private let label: Label
+    private let content: Content
+    public init(content: () -> Content, label: () -> Label) {
+        self.label = label()
+        self.content = content()
+    }
+    public var body: some View {
+        EnvironmentReader { env in
+            let tint = env.colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.055)
+            return Grid(alignment: .leading, verticalSpacing: CGFloat(6)) {
+                TupleView((label, content))
+            }.padding(CGFloat(10)).background(tint, alignment: .center)
+        }
+    }
+}
+extension GroupBox where Label == Text {
+    @_silgen_name("$s7SwiftUI8GroupBoxVA2A4TextVRszrlE_7contentACyAEq_GAA18LocalizedStringKeyV_q_yXEtcfC")
+    public init(_ titleKey: LocalizedStringKey, content: () -> Content) {
+        self.init(content: content) { Text(titleKey, tableName: nil, bundle: nil, comment: nil) }
+    }
+}

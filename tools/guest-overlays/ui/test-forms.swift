@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CoreGraphics
+import Observation
 import GuestPanels
 import SwiftUI
 import UIAdditions
+
+private final class Model: Observable { var value = "original" }
 
 private struct Probe: NSViewRepresentable {
     let view: NSView
@@ -53,6 +56,22 @@ private func mount<V: View>(_ root: V, check: (NSView) -> Void) {
             for index in 1..<4 {
                 precondition(frames[index].origin.y >= frames[index-1].origin.y + 18)
             }
+        }
+        let model = Model()
+        let box = Bindable(wrappedValue: model)
+        precondition(box.wrappedValue === model)
+        let binding = box.projectedValue.value
+        binding.wrappedValue = "edited"
+        precondition(model.value == "edited")
+        model.value = "external"
+        precondition(binding.wrappedValue == "external")
+        let detail = NSView(frame: CGRect())
+        let group = GroupBox(LocalizedStringKey(stringLiteral: "Account")) {
+            Probe(view: detail, width: 68)
+        }
+        mount(group) { host in
+            let frame = host.convert(detail.bounds, from: detail)
+            precondition(frame.size.width == 68 && frame.origin.y > 10)
         }
         print("SwiftUI form columns aligned labels and values, grouped scrolling and section order passed")
     }

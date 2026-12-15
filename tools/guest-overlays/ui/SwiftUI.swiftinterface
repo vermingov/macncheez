@@ -1187,3 +1187,14 @@ extension SwiftUI.Color {
 extension SwiftUI.Color.Resolved {
     public init(linearRed: Swift.Float, linearGreen: Swift.Float, linearBlue: Swift.Float, opacity: Swift.Float)
 }
+// OpenSwiftUICore/Data/Binding/Bindable.swift. Use the existing base
+// initializer for storage, keeping the constraints in the public overlay.
+@dynamicMemberLookup @propertyWrapper public struct Bindable<Value> {
+    @_silgen_name("$s7SwiftUI8BindableV12wrappedValueACyxGx_tcfC")
+    public init(baseValue: Value)
+    public var wrappedValue: Value { get set }
+    public var projectedValue: SwiftUI.Bindable<Value> { get }
+}
+extension SwiftUI.Bindable where Value: AnyObject {
+    public subscript<Subject>(dynamicMember keyPath: Swift.ReferenceWritableKeyPath<Value, Subject>) -> SwiftUI.Binding<Subject> { get }
+}

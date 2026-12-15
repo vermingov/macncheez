@@ -367,3 +367,7 @@ Shader.compile validates the cached pipeline and argument shape. Drawing takes a
 ## HDR colors on an SDR target
 
 [Color.headroom](https://developer.apple.com/documentation/swiftui/color/headroom(_:)) preserves a dynamic color provider. For declared peaks above one, this SDR renderer smoothly compresses linear peaks over 0.75 and maps the declared white to one with the same scale on all channels. The curve is a local rendering choice. Test-gradient covers HDR resolution, opacity and nil headroom. There is no hardware HDR output or automatic display headroom adjustment.
+
+## Observable bindings and group boxes
+
+The [Bindable](https://developer.apple.com/documentation/swiftui/bindable) initializer accepts Swift Observation's Observable marker and delegates storage and binding projection to the pinned OpenSwiftUICore Bindable implementation. The import uses the marker protocol from Darling's Swift interfaces and links libswiftObservation. [GroupBox](https://developer.apple.com/documentation/swiftui/groupbox) uses a labeled, padded grid with a color-scheme-dependent fill. Test-forms covers the localized heading, child layout and two-way changes through a projected reference property. The test uses a conforming model without macro-generated observation notifications.

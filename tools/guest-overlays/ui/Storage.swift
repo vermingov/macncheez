@@ -88,3 +88,11 @@ public struct AppStorage<Value>: DynamicProperty {
         }, set: { $0.setObject(preferenceString($2.rawValue), forKey: $1) })
     }
 }
+
+import Observation
+
+extension Bindable where Value: AnyObject, Value: Observable {
+    public init(wrappedValue: Value) {
+        self.init(baseValue: wrappedValue)
+    }
+}
