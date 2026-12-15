@@ -158,17 +158,106 @@ public struct EmptyView: SwiftUI.View {
     public var body: Swift.Never { get }
     public typealias Body = Swift.Never
 }
-public protocol _VariadicView_Root {}
-public protocol _VariadicView_ViewRoot: SwiftUI._VariadicView_Root {}
-public struct _LayoutRoot<L: SwiftUI.Layout>: SwiftUI._VariadicView_ViewRoot {
+public protocol _VariadicView_Root {
+    static var _viewListOptions: Swift.Int { get }
+}
+extension SwiftUI._VariadicView_Root {
+    public static var _viewListOptions: Swift.Int { get }
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
+}
+public protocol _VariadicView_ViewRoot: SwiftUI._VariadicView_Root {
+    static func _makeView(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewOutputs
+    static func _makeViewList(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
+    static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
+    associatedtype Body: SwiftUI.View
+    func body(children: SwiftUI._VariadicView_Children) -> Self.Body
+}
+extension SwiftUI._VariadicView_ViewRoot {
+    public static func _makeView(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewOutputs
+    public static func _makeViewList(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
+}
+public protocol _VariadicView_UnaryViewRoot: SwiftUI._VariadicView_ViewRoot {}
+extension SwiftUI._VariadicView_UnaryViewRoot {
+    public static func _makeViewList(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
+}
+public struct _VariadicView_Children {
+    public var startIndex: Swift.Int { get }
+    public var endIndex: Swift.Int { get }
+    public subscript(index: Swift.Int) -> SwiftUI._VariadicView_Children.Element { get }
+    public struct Element: SwiftUI.View {
+        public typealias Body = Swift.Never
+        public var body: Swift.Never { get }
+    }
+}
+@frozen public struct _LayoutRoot<L: SwiftUI.Layout>: SwiftUI._VariadicView_UnaryViewRoot {
+    @usableFromInline internal var layout: L
     public init(_ layout: L)
+    public typealias Body = Swift.Never
+    public func body(children: SwiftUI._VariadicView_Children) -> Swift.Never
 }
 public enum _VariadicView {
-    public struct Tree<Root: SwiftUI._VariadicView_Root, Content> {
+    @frozen public struct Tree<Root: SwiftUI._VariadicView_Root, Content> {
+        public var root: Root
+        public var content: Content
         public init(_ root: Root, content: () -> Content)
     }
 }
 extension SwiftUI._VariadicView.Tree: SwiftUI.View where Root: SwiftUI._VariadicView_ViewRoot, Content: SwiftUI.View {
     public var body: Swift.Never { get }
     public typealias Body = Swift.Never
+}
+
+import GuestPanels
+public struct NSViewRepresentableContext<V: SwiftUI.NSViewRepresentable> {}
+public enum _IdentifiedViewTree {}
+public struct _ProposedSize {}
+public struct _LayoutTraits {}
+public struct _PlatformViewRepresentableLayoutOptions {}
+open class NSHostingView<Content: SwiftUI.View>: NSView {
+    public required init(rootView: Content)
+    public var rootView: Content { get set }
+}
+public protocol NSViewRepresentable: SwiftUI.View where Self.Body == Swift.Never {
+    associatedtype NSViewType: NSView
+    associatedtype Coordinator = Swift.Void
+    func makeNSView(context: SwiftUI.NSViewRepresentableContext<Self>) -> Self.NSViewType
+    func updateNSView(_ nsView: Self.NSViewType, context: SwiftUI.NSViewRepresentableContext<Self>)
+    func makeCoordinator() -> Self.Coordinator
+    func _resetNSView(_ view: Self.NSViewType, coordinator: Self.Coordinator, destroy: () -> Swift.Void)
+    static func dismantleNSView(_ view: Self.NSViewType, coordinator: Self.Coordinator)
+    func _identifiedViewTree(in nsView: Self.NSViewType) -> SwiftUI._IdentifiedViewTree
+    func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize, nsView: Self.NSViewType, context: SwiftUI.NSViewRepresentableContext<Self>) -> CGSize?
+    func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: SwiftUI._ProposedSize, nsView: Self.NSViewType)
+    func _overrideLayoutTraits(_ layoutTraits: inout SwiftUI._LayoutTraits, for nsView: Self.NSViewType)
+    static func _modifyBridgedViewInputs(_ inputs: inout SwiftUI._ViewInputs)
+    static var _invalidatesSizeOnConstraintChanges: Swift.Bool { get }
+    static func _layoutOptions(_ provider: Self.NSViewType) -> SwiftUI._PlatformViewRepresentableLayoutOptions
+}
+extension SwiftUI.NSViewRepresentable where Self.Coordinator == Swift.Void {
+    public func makeCoordinator() -> Self.Coordinator
+}
+extension SwiftUI.NSViewRepresentable {
+    public var body: Swift.Never { get }
+    public static func _makeView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+    public static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+    public func _resetNSView(_ view: Self.NSViewType, coordinator: Self.Coordinator, destroy: () -> Swift.Void)
+    public static func dismantleNSView(_ view: Self.NSViewType, coordinator: Self.Coordinator)
+    public func _identifiedViewTree(in nsView: Self.NSViewType) -> SwiftUI._IdentifiedViewTree
+    public func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize, nsView: Self.NSViewType, context: SwiftUI.NSViewRepresentableContext<Self>) -> CGSize?
+    public func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: SwiftUI._ProposedSize, nsView: Self.NSViewType)
+    public func _overrideLayoutTraits(_ layoutTraits: inout SwiftUI._LayoutTraits, for nsView: Self.NSViewType)
+    public static func _modifyBridgedViewInputs(_ inputs: inout SwiftUI._ViewInputs)
+    public static var _invalidatesSizeOnConstraintChanges: Swift.Bool { get }
+    public static func _layoutOptions(_ provider: Self.NSViewType) -> SwiftUI._PlatformViewRepresentableLayoutOptions
+}
+extension SwiftUI.Color: SwiftUI.View {
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+@frozen public struct TupleView<T>: SwiftUI.View {
+    public var value: T
+    public init(_ value: T)
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
 }

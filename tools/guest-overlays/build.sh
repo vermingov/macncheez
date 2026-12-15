@@ -311,9 +311,9 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
-    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation)
+    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -framework AppKit)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
     "${objc[@]}" "$u/test-storage.m" -o build/test-storage.o
     base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
@@ -322,6 +322,8 @@ swiftui() {
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckGrid "$u/test-grid.swift" -o build/TestGrid.o
     "${ldobjc[@]}" build/TestGrid.o build/SwiftUI "${deps[@]}" -o build/test-grid
+    "${frontend[@]}" -emit-object -parse-as-library -module-name CheckSplit "$u/test-split.swift" -o build/TestSplit.o
+    "${ldobjc[@]}" build/TestSplit.o build/SwiftUI "${deps[@]}" -o build/test-split
     install -m 644 build/SwiftUI "$root$fw/SwiftUI"
 }
 
