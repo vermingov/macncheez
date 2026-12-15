@@ -315,3 +315,7 @@ Run build/test-selection under Xvfb. It checks inherited and overridden behavior
 [Presentation backgrounds](https://developer.apple.com/documentation/swiftui/view/presentationbackground(_:)) are preferences consumed at the sheet and popover roots. Material.bar is OpenSwiftUICore's systemBars material. A native NSVisualEffectView receives the [active appearance](https://developer.apple.com/documentation/swiftui/view/materialactiveappearance(_:)) or follows windowAppearsActive. Cocotron lacks a backdrop filter. The AppKit sheet surface paints opaque light and dark tones and uses header material for bars. It does not provide live background blur. Ordinary colors are passed through to the SwiftUI renderer, other styles to the rectangle shape renderer.
 
 Run build/test-material under Xvfb. It checks full-sheet sizing from a nested preference, automatic and overridden activation states, and bitmap differences for light and dark appearance. Rerun test-presentation, test-popover, test-selection and test-renderer for regressions.
+
+## Optional picker tags
+
+The [tag modifier](https://developer.apple.com/documentation/swiftui/view/tag(_:includeoptional:)) writes OpenSwiftUICore's concrete and optional TagValueTraitKey values. The inherited single-argument entry point remains available in the base. Run build/test-picker under Xvfb. It checks direct and optional bindings, explicit opt-out on a single child and clicks on native radio buttons and segments.

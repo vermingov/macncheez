@@ -48,6 +48,24 @@ private func descendants<V: NSView>(_ parent: NSView, _ type: V.Type) -> [V] {
         precondition(selected == 15 && writes == 2)
         precondition(segments.map { $0.isAccessibilitySelected() } == [0, 1, 0])
         precondition(buttons.map { $0.state() } == [0, 1, 0])
+        var optional: Int? = 40
+        let optionalBinding = Binding(get: { optional }, set: { optional = $0 })
+        let mixed = Picker("Optional", selection: optionalBinding) {
+            TupleView((Text(verbatim: "First").tag(40, includeOptional: true),
+                       Text(verbatim: "Excluded").tag(41, includeOptional: false),
+                       Text(verbatim: "Last").tag(42, includeOptional: true)))
+        }.pickerStyle(RadioGroupPickerStyle())
+        let optionalHost = NSHostingView(rootView: mixed)
+        optionalHost.frame = host.frame
+        let optionalWindow = attachPanel(optionalHost)
+        defer { withExtendedLifetime(optionalWindow) {} }
+        optionalHost.layout()
+        let radios = descendants(optionalHost, DarlingRadio.self)
+        precondition(radios.map { $0.state() } == [1, 0])
+        radios[1].performClick(nil)
+        refreshApplication()
+        precondition(optional == 42 && radios.map { $0.state() } == [0, 1])
+        print("SwiftUI optional picker tags included and excluded individual children")
         print("SwiftUI radio and segmented pickers shared a binding and selected tagged options")
     }
 }

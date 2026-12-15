@@ -111,3 +111,20 @@ private struct Radio: NSViewRepresentable {
         CGSize(width: 18, height: 18)
     }
 }
+
+// Keep both traits on the same child. Excluding the optional version
+// explicitly clears it so that it cannot leak in from an earlier modifier.
+@frozen public struct _TagTraitWritingModifier<Value: Hashable>: ViewModifier {
+    public let value: Value
+    public let includeOptional: Bool
+    public func body(content: _ViewModifier_Content<Self>) -> some View {
+        let optional: TagValueTraitKey<Value?>.Value = includeOptional ? .tagged(value) : .untagged
+        return content._trait(TagValueTraitKey<Value>.self, .tagged(value))
+            ._trait(TagValueTraitKey<Value?>.self, optional)
+    }
+}
+extension View {
+    public func tag<V: Hashable>(_ tag: V, includeOptional: Bool = true) -> some View {
+        modifier(_TagTraitWritingModifier(value: tag, includeOptional: includeOptional))
+    }
+}
