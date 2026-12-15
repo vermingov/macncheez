@@ -42,6 +42,7 @@ VT_EXPORT CFStringRef const kVTProfileLevel_H264_High_AutoLevel;
 VT_EXPORT CFStringRef const kVTCompressionPropertyKey_MaxFrameDelayCount;
 
 VT_EXPORT CFStringRef const kVTCompressionPropertyKey_ExpectedFrameRate;
+VT_EXPORT CFStringRef const kVTCompressionPropertyKey_MaximumRealTimeFrameRate;
 
 VT_EXPORT CFStringRef const kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder;
 

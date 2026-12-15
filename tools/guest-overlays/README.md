@@ -375,3 +375,9 @@ The [Bindable](https://developer.apple.com/documentation/swiftui/bindable) initi
 ## Prompted fields
 
 [TextField](https://developer.apple.com/documentation/swiftui/textfield) with a StringProtocol title and optional prompt uses an editable AppKit field. The title sets its accessibility label and supplies the placeholder when the caller provides no prompt. The delegate delivers UTF-16 changes through a string binding. Test-editor covers the prompt, label, Unicode edits and programmatic refresh without feedback. Full field-editor focus and submit behavior still need application-level testing.
+
+## Real-time encoder rate
+
+[MaximumRealTimeFrameRate](https://developer.apple.com/documentation/videotoolbox/kvtcompressionpropertykey_maximumrealtimeframerate) is a peak submission hint for real-time compression. The implementation uses the same protected property dictionary as the other session settings. It validates nonnegative finite numbers, handles unordered property dictionaries and clears the hint when real-time encoding ends. It does not change timestamps or the expected average rate. The pinned real-time backend already selects the fastest preset and zero-latency tuning. No frame-rate guarantee is implied.
+
+Test-vtrate creates an H.264 compression session, checks advertised properties, default, invalid inputs, fractional peak, average and reset. The standalone build compiles the generic session entry points and compression property implementations against the pinned x86-64 CF and pthread ABI in VTPropertiesABI.h. Recheck that layout when changing the base VideoToolbox build. The original universal image has SHA-256 5b667061bc0fcb0d874480960912222ab21203f6afeb46b0921c618d41b9c089.

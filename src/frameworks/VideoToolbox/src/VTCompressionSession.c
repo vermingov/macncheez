@@ -24,6 +24,9 @@
  * description carries an avcC / hvcC atom and whose data is length-prefixed (AVCC style).
  */
 
+#ifdef DARLING_STANDALONE_OVERLAY
+#include "VTPropertiesABI.h"
+#else
 #include <VideoToolbox/VideoToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
@@ -44,6 +47,10 @@
 
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
+
+#endif
+
+const CFStringRef kVTCompressionPropertyKey_MaximumRealTimeFrameRate = CFSTR("MaximumRealTimeFrameRate");
 
 #define kVTEncoderID_H264 CFSTR("com.apple.videotoolbox.videoencoder.h264")
 #define kVTEncoderID_HEVC CFSTR("com.apple.videotoolbox.videoencoder.hevc.vcp")
@@ -104,6 +111,7 @@ struct OpaqueVTCompressionSession {
 	bool fullRange;
 };
 
+#ifndef DARLING_STANDALONE_OVERLAY
 static int queueKey;
 
 #pragma mark - Codec availability
@@ -407,6 +415,8 @@ static CFDataRef build_hvcc(const uint8_t *buf, size_t size)
 	return result;
 }
 
+#endif
+
 #pragma mark - Properties
 
 static bool profile_level_valid(CMVideoCodecType codec, CFStringRef s)
@@ -439,6 +449,7 @@ static const struct { const char *key; PropKind kind; } supportedProps[] = {
 	{ "MaxKeyFrameInterval", PK_NUMBER },
 	{ "MaxKeyFrameIntervalDuration", PK_NUMBER },
 	{ "ExpectedFrameRate", PK_NUMBER },
+	{ "MaximumRealTimeFrameRate", PK_NUMBER },
 	{ "MaxFrameDelayCount", PK_NUMBER },
 	{ "DataRateLimits", PK_ARRAY },
 	{ "ProfileLevel", PK_PROFILE },
@@ -501,7 +512,14 @@ OSStatus VTCompressionSessionSetPropertyInternal(VTSessionRef sessionRef, CFStri
 			case PK_DATA: ok = t == CFDataGetTypeID(); break;
 			case PK_PROFILE: ok = t == CFStringGetTypeID() && profile_level_valid(s->codecType, value); break;
 			}
+			if (ok && CFEqual(key, kVTCompressionPropertyKey_MaximumRealTimeFrameRate)) {
+				double rate;
+				ok = CFDictionaryGetValue(s->props, kVTCompressionPropertyKey_RealTime) == kCFBooleanTrue &&
+					CFNumberGetValue(value, kCFNumberFloat64Type, &rate) && __builtin_isfinite(rate) && rate >= 0;
+			}
 			if (value == NULL || ok) {
+				if (CFEqual(key, kVTCompressionPropertyKey_RealTime) && value != kCFBooleanTrue)
+					CFDictionaryRemoveValue(s->props, kVTCompressionPropertyKey_MaximumRealTimeFrameRate);
 				if (value == NULL)
 					CFDictionaryRemoveValue(s->props, key);
 				else
@@ -528,8 +546,13 @@ OSStatus VTCompressionSessionSetPropertiesInternal(VTSessionRef session, CFDicti
 		return kVTAllocationFailedErr;
 	}
 	CFDictionaryGetKeysAndValues(dict, keys, vals);
+	/* Apply RealTime first. CFDictionary enumeration order is unspecified. */
 	OSStatus first = noErr;
+	CFTypeRef realtime = CFDictionaryGetValue(dict, kVTCompressionPropertyKey_RealTime);
+	if (realtime)
+		first = VTCompressionSessionSetPropertyInternal(session, kVTCompressionPropertyKey_RealTime, realtime);
 	for (CFIndex i = 0; i < n; i++) {
+		if (CFEqual(keys[i], kVTCompressionPropertyKey_RealTime)) continue;
 		OSStatus st = VTCompressionSessionSetPropertyInternal(session, keys[i], vals[i]);
 		if (st != noErr && first == noErr)
 			first = st;
@@ -566,7 +589,8 @@ OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef sessionRef, CFStr
 			} else if (!strcmp(supportedProps[idx].key, "ExpectedFrameRate")) {
 				double d = 30.0;
 				*res = CFNumberCreate(allocator, kCFNumberFloat64Type, &d);
-			} else if (!strcmp(supportedProps[idx].key, "AverageBitRate") || !strcmp(supportedProps[idx].key, "MaxKeyFrameInterval")) {
+			} else if (CFEqual(key, kVTCompressionPropertyKey_MaximumRealTimeFrameRate) ||
+			           !strcmp(supportedProps[idx].key, "AverageBitRate") || !strcmp(supportedProps[idx].key, "MaxKeyFrameInterval")) {
 				int64_t z = 0;
 				*res = CFNumberCreate(allocator, kCFNumberSInt64Type, &z);
 			}
@@ -617,6 +641,7 @@ OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRe
 	return noErr;
 }
 
+#ifndef DARLING_STANDALONE_OVERLAY
 #pragma mark - Session object
 
 static void free_item(EncItem *it)
@@ -1357,3 +1382,4 @@ void VTCompressionSessionInvalidate(VTCompressionSessionRef session)
 	dispatch_sync(session->queue, ^{ close_encoder(session); });
 	CFRelease(session);
 }
+#endif /* !DARLING_STANDALONE_OVERLAY */

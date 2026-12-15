@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#ifdef DARLING_STANDALONE_OVERLAY
+#include "VTPropertiesABI.h"
+#else
 #include <VideoToolbox/VideoToolbox.h>
 #include "VTCompressionInternal.h"
 #include <CoreFoundation/CoreFoundation.h>
@@ -1012,6 +1015,8 @@ OSStatus VTDecompressionSessionGetMinOutputPresentationTimeStampOfFramesBeingDec
 	return VTDecompressionSessionGetMinAndMaxOutputPresentationTimeStampOfFramesBeingDecoded(session, minPresentationTimeStampOut, NULL);
 }
 
+#endif
+
 #pragma mark - VTSession Generic Helpers
 
 OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFTypeRef propertyValue)
@@ -1063,6 +1068,7 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
 	return kVTInvalidSessionErr;
 }
 
+#ifndef DARLING_STANDALONE_OVERLAY
 #pragma mark - Decompression Session Creation
 
 // The thread count a client gets when it sets kVTDecompressionPropertyKey_ThreadCount to 0: one per core of the
@@ -1849,3 +1855,4 @@ OSStatus VTPixelTransferSessionTransferImage(VTPixelTransferSessionRef session, 
 {
 	return kVTInvalidSessionErr;
 }
+#endif /* !DARLING_STANDALONE_OVERLAY */
