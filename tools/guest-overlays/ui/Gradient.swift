@@ -14,8 +14,13 @@ extension Color {
     // Preserve dynamic color providers through resolution. The API does
     // not specify numerical stops for a color's default gradient.
     public var gradient: AnyGradient {
-        let light = mix(with: .white, by: 0.18, in: .perceptual)
-        let dark = mix(with: .black, by: 0.08, in: .perceptual)
-        return AnyGradient(Gradient(colors: [light, self, dark]))
+        // A separate overlay normally emits an extension symbol. The
+        // public SwiftUI property belongs directly to the Color type.
+        @_silgen_name("$s7SwiftUI5ColorV8gradientAA11AnyGradientVvg")
+        get {
+            let light = mix(with: .white, by: 0.18, in: .perceptual)
+            let dark = mix(with: .black, by: 0.08, in: .perceptual)
+            return AnyGradient(Gradient(colors: [light, self, dark]))
+        }
     }
 }
