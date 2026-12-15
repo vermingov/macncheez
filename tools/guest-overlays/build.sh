@@ -245,16 +245,26 @@ logstore() {
 requirements() {
     local name=LightweightCodeRequirements
     local fw=$frameworks/$name.framework
-    local signing=(-framework Security -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore)
-    local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library)
+    local model=build/requirement-types
+    mkdir -p "$model"
+    "$src/swift-darwin" -compile-module-from-interface -module-name Foundation \
+        "$src/interfaces/Foundation.swiftinterface" -o "$model/Foundation.swiftmodule"
+    local signing=(-framework Foundation -framework Security -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore -lswiftFoundation)
+    local frontend=("$src/swift-darwin" -I "$model" -I "$src/modules" -emit-object -parse-as-library)
     "${frontend[@]}" -module-name "$name" -emit-module-path "build/$name.swiftmodule" \
-        "$src/Requirements.swift" -o build/Requirements.o
+        "$src/Requirements.swift" "$src/Launch.swift" -o build/Requirements.o
+    python3 -I "$src/task-source.py" >build/DarlingTask.inc
+    "${cc[@]}" -fblocks -fobjc-exceptions -nostdlibinc -Ibuild -Wno-unused-variable \
+        -fvisibility=hidden "$src/LaunchTask.m" -o build/LaunchTask.o
     "${cc[@]}" -fvisibility=hidden "$src/Signing.c" -o build/Signing.o
     "${ld[@]}" -dylib -install_name "$fw/Versions/A/$name" -compatibility_version 1.0 \
-        -current_version 1.0 build/Requirements.o build/Signing.o "${signing[@]}" -o "build/$name"
+        -current_version 1.0 build/Requirements.o build/Signing.o build/LaunchTask.o "${signing[@]}" -o "build/$name"
     "${frontend[@]}" -I build -module-name SigningTest "$src/test-requirements.swift" -o build/TestSigning.o
     "${cc[@]}" "$src/test-signing.c" -o build/test-signing.o
     "${ld[@]}" build/test-signing.o build/TestSigning.o "build/$name" "${signing[@]}" -o build/test-signing
+    "${frontend[@]}" -I build -module-name LaunchTest "$src/test-launch.swift" -o build/TestLaunch.o
+    "${objc[@]}" "$src/test-launch.m" -o build/test-launch.o
+    "${ld[@]}" build/test-launch.o build/TestLaunch.o "build/$name" "${signing[@]}" -o build/test-launch
     install -Dm644 "build/$name" "$root$fw/Versions/A/$name"
     ln -sfn A "$root$fw/Versions/Current"
     ln -sfn "Versions/Current/$name" "$root$fw/$name"

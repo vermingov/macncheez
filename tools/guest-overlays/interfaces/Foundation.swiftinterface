@@ -1,0 +1,32 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Swift version 6.3.3
+// swift-module-flags: -target x86_64-apple-macosx26.0 -enable-objc-interop -enable-library-evolution -module-name Foundation
+// Layout declarations for the pinned 64-bit swift/overlays/Foundation/Data.swift.
+// Swift.org, Copyright (c) 2014-2017 Apple Inc. and the Swift project authors.
+// Apache-2.0 WITH Swift-exception. The runtime supplies all implementations.
+import Swift
+@usableFromInline internal final class __DataStorage {}
+@frozen public struct Data {
+    @usableFromInline @frozen internal struct InlineData {
+        @usableFromInline internal var bytes: (Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8, Swift.UInt8)
+        @usableFromInline internal var length: Swift.UInt8
+    }
+    @usableFromInline @frozen internal struct InlineSlice {
+        @usableFromInline internal var slice: Swift.Range<Swift.Int32>
+        @usableFromInline internal var storage: Foundation.__DataStorage
+    }
+    @usableFromInline internal final class RangeReference {}
+    @usableFromInline @frozen internal struct LargeSlice {
+        @usableFromInline internal var slice: Foundation.Data.RangeReference
+        @usableFromInline internal var storage: Foundation.__DataStorage
+    }
+    @usableFromInline @frozen internal enum _Representation {
+        case empty
+        case inline(Foundation.Data.InlineData)
+        case slice(Foundation.Data.InlineSlice)
+        case large(Foundation.Data.LargeSlice)
+    }
+    @usableFromInline internal var _representation: Foundation.Data._Representation
+    public init(bytes: Swift.UnsafeRawPointer, count: Swift.Int)
+    public func withUnsafeBytes<Result>(_ body: (Swift.UnsafeRawBufferPointer) throws -> Result) rethrows -> Result
+}

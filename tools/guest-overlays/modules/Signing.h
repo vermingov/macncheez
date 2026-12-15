@@ -10,6 +10,7 @@ extern int SecCodeCopyStaticCode(SecCodeRef, unsigned, SecStaticCodeRef *)
 extern int SecCodeCopySigningInformation(SecStaticCodeRef, unsigned, const void **);
 extern const void *const kSecCodeInfoIdentifier;
 extern const void *const kSecCodeInfoTeamIdentifier;
+extern const void *const kSecCodeInfoUnique;
 extern int validateIdentity(SecStaticCodeRef, const unsigned char *, long,
-                            const unsigned char *, long);
+                            const unsigned char *, long, const unsigned char *, long, unsigned);
 extern SecStaticCodeRef copyStaticIdentity(SecCodeRef, int *) __attribute__((cf_returns_retained));
