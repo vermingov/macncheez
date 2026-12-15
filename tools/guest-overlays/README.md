@@ -520,3 +520,15 @@ passes UTType identifiers to Launch Services. A user-selected role handler
 takes precedence over the registered application for the type. The workspace
 test checks missing input and a real folder type without opening any URL.
 The multiple-handler enumeration API remains incomplete in Launch Services.
+
+The Foundation overlay memoizes parsed [NSMethodSignature](https://developer.apple.com/documentation/foundation/nsmethodsignature)
+objects by complete type encoding. The parser is the pinned
+[Darling CoreFoundation implementation](https://github.com/darlinghq/darling-corefoundation/blob/21681915a544998894c513ee6a1b683b15fda18f/NSMethodSignature.m).
+Only the first 4,096 distinct nonempty encodings up to 1,024 bytes from
+the base class are cached. Longer encodings and subclasses use the same
+initializer directly. The cache reduces repeated parsing in a dynamic
+bridge. It makes no promise of object identity or extra lifetime to
+callers. Callers must still retain references they need beyond the
+autorelease pool. The regression test measures reuse, verifies independent
+return types after overwriting the caller buffer, checks argument counts
+and verifies the nil selector case.

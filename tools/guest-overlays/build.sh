@@ -298,12 +298,13 @@ directory() {
         "${transfer[@]}" "$src/$part.swift" -primary-file "$src/$test.swift" -o "build/Test$part.o"
         "${objc[@]}" "$src/$test.m" -o "build/$test.o"
     done
+    "${objc[@]}" "$src/SignatureCache.m" -o build/SignatureCache.o
     "${objc[@]}" "$src/Directory.m" -o build/Directory.o
     "${objc[@]}" "$src/BundleStrings.m" -o build/BundleStrings.o
     "${cc[@]}" -fvisibility=hidden "$src/IDNA.c" -o build/IDNA.o
     "$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library "$src/Encoding.swift" -o build/Encoding.o
     "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 \
-        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
+        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o build/SignatureCache.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
         -L"$root$swift" -lswiftCore -lswift_Concurrency -reexport_library "$root$base" -o build/libswiftFoundation.dylib
     install -m 644 build/libswiftFoundation.dylib "$root$lib"
     for part in Archive Session; do
@@ -312,6 +313,8 @@ directory() {
             -lswift_Concurrency "$root$lib" -o "build/$test"
     done
     "${ldobjc[@]}" build/test-pipe.o build/TestWrite.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-pipe
+    "${objc[@]}" "$src/test-signatures.m" -o build/test-signatures.o
+    "${ldobjc[@]}" build/test-signatures.o "$root$lib" -o build/test-signatures
     "${objc[@]}" "$src/test-url.m" -o build/test-url.o
     "${ldobjc[@]}" build/test-url.o build/TestFile.o build/TestPredicates.o build/TestSort.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-url
 }
