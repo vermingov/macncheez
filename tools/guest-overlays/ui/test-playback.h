@@ -11,3 +11,6 @@
 static inline void playFrames(double seconds) {
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
+
+extern void markTask(unsigned id, _Bool cancelled);
+extern unsigned tasksSeen(_Bool cancelled);

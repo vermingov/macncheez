@@ -263,3 +263,9 @@ Run build/test-effects under Xvfb. It compares all seven words including the des
 Nonzero brightness through the base GraphicsFilter caused a crash while mounting. The [brightness modifier](https://developer.apple.com/documentation/swiftui/view/brightness(_:)) now uses a mouse-transparent drawing surface. On an opaque AppKit backing store it adds or subtracts channel intensity with the standard Core Graphics plus blends. ImageRenderer has a known RGBA bitmap and applies the adjustment proportional to alpha in clipped device coordinates. The calculation uses the pinned ColorMatrix brightness definition and avoids the unimplemented Onyx2D convertRectToDeviceSpace method.
 
 Run build/test-effects under Xvfb to compare unchanged, brightened and darkened pixels at full, partial and zero coverage, and to check both direct modifier tables. The live blend assumes an opaque backing store. Overlapping translucent layers and isolated compositing groups are incomplete.
+
+## Value tasks
+
+The pinned OpenSwiftUI _TaskValueModifier exports a different closure spelling. Calling its original initializer mounted the view but never started the task in the guest. The split build keeps the frozen field order from Modifier/ViewModifier/TaskModifier.swift and implements [task identity changes](https://developer.apple.com/documentation/swiftui/view/task(id:priority:_:)) using a coordinator and the mounted AppKit window. It retains a task for equal IDs, cancels and replaces it on an ID change, and cancels on detachment. Replacing a type-erased AnyView root in this guest can create a fresh coordinator even when its ID is unchanged.
+
+Run build/test-tasks under Xvfb. It uses atomic flags to observe task starts and cancellation during a suspended sleep. It checks priority, a stable concrete host with equal and changing values, and removal from the window.
