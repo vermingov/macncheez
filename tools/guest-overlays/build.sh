@@ -217,9 +217,10 @@ indicator() {
     "${objc[@]}" "$src/InsertionIndicator.m" -o build/InsertionIndicator.o
     "${objc[@]}" "$src/SharingPanel.m" -o build/SharingPanel.o
     "${objc[@]}" "$src/RunningApplications.m" -o build/RunningApplications.o
+    "${objc[@]}" "$src/WorkspaceOpen.m" -o build/WorkspaceOpen.o
     "${ldobjc[@]}" -dylib -install_name "$fw/AppKit" -current_version 1499.11 \
         -compatibility_version 45 -reexport_library "$root$fw/AppKitBase" \
-        build/InsertionIndicator.o build/SharingPanel.o build/RunningApplications.o -framework CoreServices -framework Accessibility -o build/AppKit
+        build/InsertionIndicator.o build/SharingPanel.o build/RunningApplications.o build/WorkspaceOpen.o -framework CoreServices -framework Accessibility -o build/AppKit
     install -m644 build/AppKit "$root$fw/AppKit"
     "${objc[@]}" "$src/test-indicator.m" -o build/test-indicator.o
     "${ldobjc[@]}" -framework AppKit build/test-indicator.o -o build/test-indicator
@@ -246,6 +247,15 @@ $key
 </dict></plist>
 EOF
     done
+}
+
+workspace_apple() {
+    local bundle=build/EventTest.app/Contents
+    mkdir -p "$bundle/MacOS"
+    "${objc[@]}" "$src/test-workspace-apple.m" -o build/test-workspace-apple.o
+    "${ldobjc[@]}" -framework AppKit -framework CoreFoundation build/test-workspace-apple.o -o build/test-workspace-apple
+    cp build/test-workspace-apple "$bundle/MacOS/Events"
+    sed 's/org.example.Regular/org.example.EventTest/' build/Regular.app/Contents/Info.plist >"$bundle/Info.plist"
 }
 
 geometry() {
@@ -627,6 +637,7 @@ video_properties
 writer
 indicator
 workspace_events
+workspace_apple
 sharing
 geometry
 accessibility_client
