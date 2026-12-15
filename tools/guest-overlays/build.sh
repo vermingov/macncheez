@@ -322,7 +322,7 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Buttons.swift" "$u/Accessibility.swift" "$u/Anchors.swift" "$u/Unavailable.swift" "$u/Forms.swift" "$u/List.swift" "$u/Toolbar.swift" "$u/Toggle.swift" "$u/Tasks.swift" "$u/Picker.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Material.swift" "$u/Presentation.swift" "$u/Image.swift" "$u/Shaders.swift" "$u/LabeledContent.swift" "$u/Canvas.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Buttons.swift" "$u/Accessibility.swift" "$u/Anchors.swift" "$u/Unavailable.swift" "$u/Forms.swift" "$u/List.swift" "$u/Toolbar.swift" "$u/Toggle.swift" "$u/Tasks.swift" "$u/Picker.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Material.swift" "$u/Presentation.swift" "$u/Image.swift" "$u/Shaders.swift" "$u/Commands.swift" "$u/LabeledContent.swift" "$u/Canvas.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
     local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lswift_Concurrency -framework Metal -lOpenAttributeGraph -framework CoreText -framework CoreGraphics -framework QuartzCore -framework AppKit -framework CoreFoundation)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
@@ -342,6 +342,7 @@ swiftui() {
     python3 -I "$u/symbols.py" >build/Symbols.inc
     "${objc[@]}" -Ibuild "$u/Image.m" -o build/Image.o
     "${objc[@]}" "$u/Shaders.m" -o build/Shaders.o
+    "${objc[@]}" "$u/Commands.m" -o build/Commands.o
     "${objc[@]}" "$src/test-metal.m" -o build/test-metal.o
     "${ldobjc[@]}" build/test-metal.o -framework Metal -o build/test-metal
     base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
@@ -365,7 +366,7 @@ swiftui() {
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE7dismissAA13DismissActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV7dismissAA13DismissActionVvpMV' \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE10openWindowAA04OpenF6ActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV10openWindowAA04OpenF6ActionVvpMV' \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE18_buttonBorderShapeAA06ButtonfG0VvpMV' '_$s7SwiftUI17EnvironmentValuesV18_buttonBorderShapeAA06ButtonfG0VvpMV' \
-        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Accessibility.o build/Toolbar.o build/Toggle.o build/ModifierTables.o build/Presentation.o build/Image.o build/Shaders.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Accessibility.o build/Toolbar.o build/Toggle.o build/ModifierTables.o build/Presentation.o build/Image.o build/Shaders.o build/Commands.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     # Compile a consumer that sees both designated initializers.
@@ -376,7 +377,7 @@ swiftui() {
         build/SwiftUI.swiftinterface -o "$model/SwiftUI.swiftmodule"
     local test
     local -a extras
-    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu buttons accessibility forms list toolbar toggle tasks picker unavailable anchors focus popover selection material groups glass layer; do
+    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu buttons accessibility forms list toolbar toggle tasks picker unavailable anchors focus popover selection material groups glass layer commands; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()
