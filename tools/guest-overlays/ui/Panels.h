@@ -171,3 +171,22 @@ void addMenuLine(NSMenu *);
 void installCommand(DarlingMenuRegistration *, NSString *, NSMenu *);
 void configurePopup(NSPopUpButton *, NSString *, NSMenu *);
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@interface NSStatusItem : NSObject
+- (void)setTitle:(NSString *)title;
+- (void)setMenu:(NSMenu *)menu;
+- (NSMenu *_Nullable)menu;
+@end
+@interface NSStatusBar : NSObject
++ (instancetype)systemStatusBar;
+- (NSStatusItem *)statusItemWithLength:(double)length;
+- (void)removeStatusItem:(NSStatusItem *)item;
+@end
+@interface DarlingStatusRegistration : NSObject
+- (instancetype)init;
+- (NSStatusItem *_Nullable)item;
+- (void)remove;
+@end
+void configureStatus(DarlingStatusRegistration *, NSString *, NSMenu *, _Bool (^inserted)(void));
+#pragma clang assume_nonnull end

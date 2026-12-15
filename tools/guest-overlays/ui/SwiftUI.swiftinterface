@@ -491,3 +491,22 @@ public struct ScrollGeometry {
     public var visibleRect: CGRect { get }
     public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: SwiftUI.EdgeInsets, containerSize: CGSize)
 }
+extension SwiftUI.View {
+    public func frame(minWidth: CoreGraphics.CGFloat?, idealWidth: CoreGraphics.CGFloat?, maxWidth: CoreGraphics.CGFloat?, minHeight: CoreGraphics.CGFloat?, idealHeight: CoreGraphics.CGFloat?, maxHeight: CoreGraphics.CGFloat?, alignment: SwiftUI.Alignment) -> some SwiftUI.View
+}
+extension SwiftUI.AnyView: SwiftUI.View {
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+public struct _SceneInputs {
+    public init(base: SwiftUI._GraphInputs, preferences: SwiftUI.PreferencesInputs)
+}
+public struct _SceneOutputs {
+    public init()
+}
+public protocol Scene {
+    associatedtype Body: SwiftUI.Scene
+    var body: Self.Body { get }
+    static func _makeScene(scene: SwiftUI._GraphValue<Self>, inputs: SwiftUI._SceneInputs) -> SwiftUI._SceneOutputs
+}
+extension Swift.Never: SwiftUI.Scene {}

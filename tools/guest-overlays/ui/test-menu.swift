@@ -17,10 +17,92 @@ private func makeList<T: Commands>(_ menu: T) -> CommandsList {
     return T._makeCommands(content: source, inputs: inputs).preferences.commandsList!.value
 }
 
+private func mountScene<S: Scene>(_ scene: S) {
+    let keys = Attribute(value: PreferenceKeys())
+    let inputs = _SceneInputs(base: .invalid, preferences: PreferencesInputs(hostKeys: keys))
+    _ = S._makeScene(scene: _GraphValue(Attribute(value: scene)), inputs: inputs)
+}
+
+private func checkStatusMenu() {
+    var inserted = false, hits = 0
+    let visible = Binding(get: { inserted }, set: { inserted = $0 })
+    let scene = SceneBuilder.buildBlock(MenuBarExtra(LocalizedStringKey(stringLiteral: "Status"),
+                                                     isInserted: visible) {
+        Button(action: { hits += 1 }) { Text(verbatim: "Next") }
+    })
+    precondition(!hasStatusItems())
+    withCommandGraph {
+        mountScene(scene)
+        precondition(!hasStatusItems())
+        inserted = true
+        refreshApplication()
+        guard let item = scene.registration.item(), let commands = item.menu() else {
+            preconditionFailure("no status menu")
+        }
+        refreshApplication()
+        precondition(hasStatusItems() && scene.registration.item() === item)
+        precondition(commandIndex(commands, preferenceString("Next")) == 0)
+        chooseCommand(commands, 0)
+        precondition(hits == 1)
+        inserted = false
+        refreshApplication()
+        precondition(!hasStatusItems())
+        inserted = true
+        refreshApplication()
+        precondition(hasStatusItems())
+    }
+    precondition(!hasStatusItems())
+    print("SwiftUI status scene insertion, action, binding updates and teardown passed")
+}
+
+private struct LabelProbe: NSViewRepresentable {
+    let native: NSView
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSView { native }
+    func updateNSView(_ view: NSView, context: NSViewRepresentableContext<Self>) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        CGSize(width: proposal.width?.native ?? 40, height: 18)
+    }
+}
+
+private func checkRenderHandler() {
+    let graph = OAGGraphCreate()!
+    defer {
+        OAGGraphInvalidate(graph)
+        CFRelease(graph)
+    }
+    var order: [Int] = []
+    UnsafeRawPointer(graph).withMainThreadHandler({ run in
+        order.append(1)
+        run()
+        order.append(3)
+    }, do: { order.append(2) })
+    precondition(order == [1, 2, 3])
+}
+
+private func checkButton() {
+    let native = NSView(frame: CGRect())
+    let label = LabelProbe(native: native)
+    let button = Button(action: {}) { label }.buttonSizing(.flexible)
+    let host = NSHostingView(rootView: button)
+    host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 180, height: 40))
+    let window = attachPanel(host)
+    defer { withExtendedLifetime(window) {} }
+    host.layout()
+    precondition(native.frame.size.width == 180 && native.frame.size.height == 18)
+    host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 110, height: 40))
+    host.layout()
+    precondition(native.frame.size.width == 110 && native.frame.size.height == 18)
+    print("Flexible SwiftUI button resized its label without changing height")
+}
+
 @main struct CheckMenu {
     static func main() {
         initializeApp()
         precondition(checkStringFallback())
+        checkStatusMenu()
+        checkRenderHandler()
+        checkButton()
         let main = applicationMenu()
         var calls = 0
         withCommandGraph {
@@ -62,7 +144,7 @@ private func makeList<T: Commands>(_ menu: T) -> CommandsList {
         let popup = Menu("More") {
             Button(action: { hits += 1 }) { Text(verbatim: "Again") }
         }
-        let host = NSHostingView(rootView: popup)
+        let host = NSHostingView(rootView: popup.buttonSizing(.flexible))
         host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 150, height: 40))
         let window = attachPanel(host)
         defer { withExtendedLifetime(window) {} }
@@ -70,6 +152,7 @@ private func makeList<T: Commands>(_ menu: T) -> CommandsList {
         guard let button = findChild(host, NSPopUpButton.self) as? NSPopUpButton else {
             preconditionFailure("missing pop-up button")
         }
+        precondition(button.frame.size.width == 150)
         let commands = button.menu()
         precondition(commandIndex(commands, preferenceString("More")) == 0)
         precondition(commandIndex(commands, preferenceString("Again")) == 1)

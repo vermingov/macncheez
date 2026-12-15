@@ -129,7 +129,56 @@ private struct MenuControl<Content: View>: NSViewRepresentable {
         updateNSView(button, context: context)
         return button
     }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        let sizing = context.environment.buttonSizing
+        guard sizing != .automatic else { return nil }
+        var size = nsView.intrinsicContentSize()
+        if sizing == .flexible, let width = proposal.width?.native, width.isFinite {
+            size.width = max(0, width)
+        }
+        return size
+    }
     func updateNSView(_ button: NSPopUpButton, context: NSViewRepresentableContext<Self>) {
         configurePopup(button, preferenceString(title), buildMenu(title, content))
+    }
+}
+
+// The older OpenSwiftUI builder is an enum. Newer clients call the struct
+// entry point for the same single-scene identity operation.
+public struct SceneBuilder {
+    public static func buildBlock<Content: Scene>(_ content: Content) -> Content { content }
+}
+
+public struct MenuBarExtra<Label: View, Content: View>: Scene {
+    private let title: String
+    private let inserted: Binding<Bool>
+    private let content: Content
+    package let registration = DarlingStatusRegistration()
+
+    public var body: Never { preconditionFailure("MenuBarExtra is a primitive scene") }
+
+    public static func _makeScene(scene: _GraphValue<Self>, inputs: _SceneInputs) -> _SceneOutputs {
+        let value = scene.value.value
+        let registration = value.registration
+        if let graph = OAGSubgraphGetCurrent() {
+            _ = observe(graph) { performMenuUpdate { registration.remove() } }
+        }
+        performMenuUpdate {
+            let binding = value.inserted
+            configureStatus(registration, preferenceString(value.title), buildMenu(value.title, value.content)) {
+                binding.wrappedValue
+            }
+        }
+        return _SceneOutputs()
+    }
+}
+
+extension MenuBarExtra where Label == Text {
+    public init(_ titleKey: LocalizedStringKey, isInserted: Binding<Bool>, content: () -> Content) {
+        let label = Text(titleKey, tableName: nil, bundle: nil, comment: nil)
+        title = label._resolveText(in: EnvironmentValues())
+        inserted = isInserted
+        self.content = content()
     }
 }

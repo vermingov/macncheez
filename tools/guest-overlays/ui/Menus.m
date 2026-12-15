@@ -97,3 +97,63 @@ void configurePopup(NSPopUpButton *button, NSString *name, NSMenu *menu) {
     [menu insertItem:plainItem(name) atIndex:0];
     [button setMenu:menu];
 }
+
+extern NSString *NSApplicationDidUpdateNotification;
+@interface NSNotificationCenter : NSObject
++ (instancetype)defaultCenter;
+- (void)addObserver:(id)obj selector:(SEL)action name:(NSString *)name object:(id)sender;
+- (void)removeObserver:(id)obj;
+@end
+
+@implementation DarlingStatusRegistration {
+    NSStatusItem *_item;
+    NSString *_title;
+    NSMenu *_menu;
+    _Bool (^_inserted)(void);
+}
+- (instancetype)init { return [super init]; }
+- (NSStatusItem *)item { return _item; }
+- (void)detach {
+    if (!_item) return;
+    [[NSStatusBar systemStatusBar] removeStatusItem:_item];
+    _item = 0;
+}
+- (void)refresh:(id)notification {
+    if (!_inserted || !_inserted()) {
+        [self detach];
+        return;
+    }
+    if (!_item) {
+        _item = [[NSStatusBar systemStatusBar] statusItemWithLength:-1.0];
+        [_item setTitle:_title];
+        [_item setMenu:_menu];
+    }
+}
+- (void)installTitle:(NSString *)title menu:(NSMenu *)menu inserted:(_Bool (^)(void))inserted {
+    if (!_inserted) {
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh:)
+            name:NSApplicationDidUpdateNotification object:[NSApplication sharedApplication]];
+    }
+    _title = title;
+    _menu = menu;
+    _inserted = inserted;
+    [_item setTitle:title];
+    [_item setMenu:menu];
+    [self refresh:0];
+}
+- (void)remove {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self detach];
+    _inserted = 0;
+    _menu = 0;
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    NSStatusItem *item = _item;
+    if (item) performMenuUpdate(^{ [[NSStatusBar systemStatusBar] removeStatusItem:item]; });
+}
+@end
+void configureStatus(DarlingStatusRegistration *registration, NSString *name, NSMenu *menu,
+                     _Bool (^inserted)(void)) {
+    [registration installTitle:name menu:menu inserted:inserted];
+}

@@ -60,3 +60,11 @@ static inline _Bool checkStringFallback(void) {
         value:@"Valg" table:@"MissingTestTable" localization:@"da"];
     return [plain isEqualToString:@"Fallback"] && [[rich string] isEqualToString:@"Valg"];
 }
+@interface NSApplication (MenuUpdate)
+- (void)updateWindows;
+@end
+@interface NSStatusBar (StatusTest)
++ (signed char)_hasStatusItems;
+@end
+static inline _Bool hasStatusItems(void) { return [NSStatusBar _hasStatusItems]; }
+static inline void refreshApplication(void) { [[NSApplication sharedApplication] updateWindows]; }

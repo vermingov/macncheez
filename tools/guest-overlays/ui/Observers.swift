@@ -48,3 +48,14 @@ public func invalidate(_ graph: UnsafeMutableRawPointer) {
     // Callbacks can reenter invalidation, remove observers and release UI.
     for action in actions { action.run() }
 }
+
+// The pinned graph traps when OpenSwiftUI requests an asynchronous render.
+// Until individual rules can mark themselves main-thread-only, run the
+// complete update under the caller's synchronous main-thread handler.
+// The imported CF graph method uses Swift's instance-method calling convention.
+extension UnsafeRawPointer {
+    @_silgen_name("$sSo11OAGGraphRefa18OpenAttributeGraphE21withMainThreadHandler_2doyyyyXEXE_yyXEtF")
+    public func withMainThreadHandler(_ handler: (() -> Void) -> Void, do update: () -> Void) {
+        withoutActuallyEscaping(update) { handler($0) }
+    }
+}
