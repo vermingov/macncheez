@@ -935,3 +935,18 @@ extension SwiftUI.View {
 extension SwiftUI.View {
     public func contentShape<S: SwiftUI.Shape>(_ shape: S, eoFill: Swift.Bool) -> some SwiftUI.View
 }
+
+@frozen public struct ProjectionTransform {
+    public var m11, m12, m13, m21, m22, m23, m31, m32, m33: CoreGraphics.CGFloat
+    public init(_ transform: CGAffineTransform)
+}
+public protocol GeometryEffect: SwiftUI.Animatable, SwiftUI.ViewModifier where Self.Body == Swift.Never {
+    func effectValue(size: CGSize) -> SwiftUI.ProjectionTransform
+    static var _affectsLayout: Swift.Bool { get }
+}
+extension SwiftUI.GeometryEffect {
+    public static var _affectsLayout: Swift.Bool { get }
+    public static func _makeView(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs) -> SwiftUI._ViewOutputs
+    public static func _makeViewList(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
+}

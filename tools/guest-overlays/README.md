@@ -247,3 +247,9 @@ Run build/test-list under Xvfb. It checks mounted row count, selection and highl
 [ToolbarItemGroup](https://developer.apple.com/documentation/swiftui/toolbaritemgroup) lays out SwiftUI content horizontally inside an NSHostingView. A coordinator installs the view as the leading custom item of a native [NSToolbar](https://developer.apple.com/documentation/appkit/nstoolbar) and restores the previous toolbar on detachment. The mounted item uses the source environment. The builder currently supports one primary action group. Other placements, multiple simultaneous toolbar modifiers and user customization are incomplete.
 
 Run build/test-toolbar under Xvfb. It checks the custom item's window and size, sends a local click to the hosting view's recognizer, checks for one action and removes the modifier.
+
+## Affine transforms
+
+[transformEffect](https://developer.apple.com/documentation/swiftui/view/transformeffect(_:)) passes the affine matrix through OpenSwiftUICore GeometryEffect and ProjectionTransform. The split compiler emits a runtime-initialized ViewModifier conformance. The x86-64 bridge also exports its static witness table for clients built with that protocol in the same module. It uses the Swift compiler's swift_getWitnessTable calling convention and the six requirements in the pinned ViewModifier protocol. Recheck that layout when changing SwiftUIBase.
+
+Run build/test-effects under Xvfb. It compares all seven words including the descriptor against Swift's runtime result, checks matrix conversion, then measures a translated view in its parent. Nonzero brightness via the base GraphicsFilter crashed during a separate development test. That path is excluded from this build and remains unresolved.

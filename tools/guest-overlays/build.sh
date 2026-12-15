@@ -336,6 +336,7 @@ swiftui() {
     "${objc[@]}" "$u/Canvas.m" -o build/Canvas.o
     "${objc[@]}" "$u/Accessibility.m" -o build/Accessibility.o
     "${objc[@]}" "$u/Toolbar.m" -o build/Toolbar.o
+    "${cc[@]}" "$u/ModifierTables.c" -o build/ModifierTables.o
     "${objc[@]}" "$u/Presentation.m" -o build/Presentation.o
     "${objc[@]}" "$u/Image.m" -o build/Image.o
     "${objc[@]}" "$u/Shaders.m" -o build/Shaders.o
@@ -362,7 +363,7 @@ swiftui() {
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE7dismissAA13DismissActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV7dismissAA13DismissActionVvpMV' \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE10openWindowAA04OpenF6ActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV10openWindowAA04OpenF6ActionVvpMV' \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE18_buttonBorderShapeAA06ButtonfG0VvpMV' '_$s7SwiftUI17EnvironmentValuesV18_buttonBorderShapeAA06ButtonfG0VvpMV' \
-        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Accessibility.o build/Toolbar.o build/Presentation.o build/Image.o build/Shaders.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Accessibility.o build/Toolbar.o build/ModifierTables.o build/Presentation.o build/Image.o build/Shaders.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     # Compile a consumer that sees both designated initializers.

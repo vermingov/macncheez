@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CoreGraphics
+import GuestDrawing
 import SwiftUI
 
 public protocol VisualEffect: Animatable, Sendable {}
@@ -45,5 +46,23 @@ extension View {
         _ effect: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> Effect
     ) -> some View {
         modifier(GeometryEffectModifier(resolve: effect))
+    }
+}
+
+@frozen public struct _TransformEffect: GeometryEffect {
+    public typealias AnimatableData = EmptyAnimatableData
+    public var transform: CGAffineTransform
+    public init(transform: CGAffineTransform) { self.transform = transform }
+    public func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(transform)
+    }
+    public func body(content: _ViewModifier_Content<Self>) -> Never {
+        preconditionFailure("GeometryEffect is evaluated by the layout engine")
+    }
+}
+
+extension View {
+    public func transformEffect(_ transform: CGAffineTransform) -> some View {
+        modifier(_TransformEffect(transform: transform))
     }
 }
