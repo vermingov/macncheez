@@ -434,3 +434,15 @@ CoreGraphics desktop object into that overlay alongside Geometry, leaving
 the native image intact and the C object independent of Swift. Verify with
 llvm-lipo -thin x86_64 on build/CoreGraphics.original and cmp against the
 installed framework, then run test-geometry and both test-desktop modes.
+
+## Accessibility content and local authentication presentation
+
+[AXCustomContent](https://developer.apple.com/documentation/accessibility/axcustomcontent)
+keeps copied attributed labels and values, exposes plain text, stores importance
+and supports keyed archives in the guest. Archive interoperability with Apple
+systems remains untested. [LAAuthenticationView](https://developer.apple.com/documentation/localauthenticationembeddedui/laauthenticationview)
+is an NSView retaining a context and the requested control size. Darling's
+LAContext lacks a biometric provider, so the view remains hidden. There is no
+authentication or policy evaluation in the view. Run build/test-content on a
+private Xvfb display to exercise both factories, mutation isolation, copying,
+archive round trips and context and control size retention.

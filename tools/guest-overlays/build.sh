@@ -75,6 +75,30 @@ sample() {
     install -m 644 build/libswiftCoreMedia.dylib "$root$lib"
 }
 
+content() {
+    local d=$src/content name obj fw
+    for name in Accessibility LocalAuthenticationEmbeddedUI; do
+        fw=$frameworks/$name.framework
+        local deps=()
+        if [[ $name == Accessibility ]]; then
+            obj=Content
+        else
+            obj=AuthenticationView
+            deps=(-framework AppKit -framework LocalAuthentication)
+        fi
+        "${objc[@]}" "$d/$obj.m" -o "build/$obj.o"
+        "${ldobjc[@]}" -dylib -install_name "$fw/Versions/A/$name" -compatibility_version 1.0 \
+            -current_version 1.0 "build/$obj.o" "${deps[@]}" -o "build/$name"
+        mkdir -p "$root$fw/Versions/A"
+        install -m644 "build/$name" "$root$fw/Versions/A/$name"
+        ln -sfn A "$root$fw/Versions/Current"
+        ln -sfn "Versions/Current/$name" "$root$fw/$name"
+    done
+    "${objc[@]}" "$d/test-content.m" -o build/test-content.o
+    "${ldobjc[@]}" -framework Accessibility -framework LocalAuthenticationEmbeddedUI \
+        -framework AppKit -framework LocalAuthentication build/test-content.o -o build/test-content
+}
+
 intents() {
     local fw=$frameworks/Intents.framework
     mkdir -p "$root$fw/Versions/A"
@@ -457,6 +481,7 @@ hardware() {
 }
 
 intents
+content
 sink
 directory
 hardware
