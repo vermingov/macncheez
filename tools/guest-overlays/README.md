@@ -476,3 +476,10 @@ and retrieves a date using the [playback date key](https://developer.apple.com/d
 These are data constants only. The playback key uses its symbolic spelling
 for guest dictionary round trips. Cross-system serialization is unverified.
 The test performs no sign-in, notification delivery or playback.
+
+The [Intents](https://developer.apple.com/documentation/intents/insendmessageintent)
+test also constructs a message description with a synthetic sender, handle,
+image bytes and recipients. Models retain the input metadata and copy
+strings, collections and image data. Image conversion, contact lookup,
+delivery and Siri integration are unavailable. Donation returns the same
+unsupported-service error as before.
