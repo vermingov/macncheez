@@ -20,8 +20,9 @@ if (
 sys.path.insert(0, "/compat/desktop")
 
 import ax
+import child
 import desktop
-from ax import Atspi, GLib, Gtk
+from ax import Atspi, Bridge, GLib, Gtk
 
 
 def fixture():
@@ -51,7 +52,35 @@ def fixture():
     Gtk.main()
 
 
-def test(app):
+def check_diagnostic():
+    client, server = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with client, server:
+        client.sendall(ax.REQUEST.pack(b"A", b"P", 0, 0, b""))
+        client.sendall(b"R")
+        client.shutdown(socket.SHUT_WR)
+        desktop.serve(server, interactive=False)
+        assert client.recv(81) == ax.reply(ax.DENIED)
+        assert (
+            not desktop.REPLY.unpack(client.recv(desktop.REPLY.size))[1]
+            & desktop.GRANTED
+        )
+
+
+def check_wrong_peer():
+    with child.endpoint("/Volumes/SystemRoot/compat/TestAX.app") as (listener, _):
+        path = listener.getsockname()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as other:
+            other.connect(path)
+            try:
+                with child.accept_child(
+                    listener, "/compat/TestAX.app/Contents/MacOS/TestAX"
+                ):
+                    raise AssertionError("Unexpected peer accepted")
+            except PermissionError:
+                assert not Path(path).exists()
+
+
+def test(app, workspace):
     Atspi.init()
     for _ in range(100):
         while GLib.MainContext.default().pending():
@@ -63,7 +92,7 @@ def test(app):
         time.sleep(0.05)
     else:
         sys.exit("No fixture on private accessibility bus")
-    bridge = ax.Bridge()
+    bridge = Bridge()
     assert not bridge.current()
     # Only the sandbox has no logind. Exercise the real chooser and permission
     # callbacks for the child created above. Nothing in desktop.py auto-grants.
@@ -95,6 +124,34 @@ def test(app):
         return True
 
     GLib.timeout_add(50, choose)
+    if workspace:
+        with (
+            child.endpoint("/Volumes/SystemRoot/compat/TestAX.app") as (
+                listener,
+                options,
+            ),
+            subprocess.Popen(
+                [
+                    "/compat/darling",
+                    "exec",
+                    "/compat/test-ax",
+                    "--workspace",
+                    str(app.pid),
+                ],
+                env={**os.environ, **options},
+            ) as guest,
+            child.accept_child(
+                listener, "/compat/TestAX.app/Contents/MacOS/TestAX"
+            ) as channel,
+        ):
+            desktop.serve(channel)
+            assert guest.wait(timeout=15) == 0
+    else:
+        direct(app)
+    assert selected and revoked
+
+
+def direct(app):
     client, server = socket.socketpair(type=socket.SOCK_SEQPACKET)
     with (
         client,
@@ -110,7 +167,6 @@ def test(app):
         status = guest.wait(timeout=5)
         if status:
             sys.exit(status)
-    assert selected and revoked
 
 
 if __name__ == "__main__":
@@ -118,13 +174,17 @@ if __name__ == "__main__":
         fixture()
     else:
         Path("/home/guest/.local/share").mkdir(parents=True)
-        with subprocess.Popen(
-            [sys.executable, "-I", __file__, "fixture"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-        ) as app:
-            try:
-                test(app)
-            finally:
-                app.terminate()
-                subprocess.run(["/compat/stop"], check=True)
+        check_wrong_peer()
+        check_diagnostic()
+        for workspace in (False, True):
+            print("Testing workspace launch" if workspace else "Testing direct launch")
+            with subprocess.Popen(
+                [sys.executable, "-I", __file__, "fixture"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            ) as app:
+                try:
+                    test(app, workspace)
+                finally:
+                    app.terminate()
+                    subprocess.run(["/compat/stop"], check=True)

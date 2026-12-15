@@ -57,9 +57,48 @@ static int launch(NSURL *url, unsigned flags, NSArray *args, NSDictionary *envir
     return LSOpenApplication(&params, psn);
 }
 
+extern const char *getenv(const char *);
+@interface NSString (Desktop)
++ (instancetype)stringWithUTF8String:(const char *)bytes;
+- (signed char)isEqualToString:(NSString *)other;
+- (NSString *)stringByStandardizingPath;
+@end
+@interface NSURL (Desktop)
+- (NSString *)path;
+@end
+@interface NSMutableDictionary : NSDictionary
++ (instancetype)dictionary;
+- (void)setObject:(id)value forKey:(id)key;
+@end
+@interface NSDictionary (Desktop)
+- (NSMutableDictionary *)mutableCopy;
+@end
+@interface NSWorkspaceOpenConfiguration (Desktop)
+- (instancetype)copy;
+@end
+
+// Launch Services creates the new process independently of this caller.
+// Pass the private endpoint only to an explicitly selected bundle.
+static NSWorkspaceOpenConfiguration *desktopConfiguration(NSURL *url, NSWorkspaceOpenConfiguration *config) {
+    const char *bundle = getenv("DARLING_WORKSPACE_BUNDLE");
+    const char *endpoint = getenv("DARLING_WORKSPACE_DESKTOP");
+    if (!bundle || !*bundle || !endpoint || !*endpoint) return config;
+    NSString *expected = [NSString stringWithUTF8String:bundle];
+    if (![url.absoluteURL.path.stringByStandardizingPath isEqualToString:expected.stringByStandardizingPath])
+        return config;
+    NSString *path = [NSString stringWithUTF8String:endpoint];
+    if (!path) return config;
+    NSWorkspaceOpenConfiguration *copy = [config copy] ?: [NSWorkspaceOpenConfiguration configuration];
+    NSMutableDictionary *environment = [config.environment mutableCopy] ?: [NSMutableDictionary dictionary];
+    [environment setObject:path forKey:@"DARLING_CHILD_DESKTOP"];
+    copy.environment = environment;
+    return copy;
+}
+
 @implementation MacWorkspace (InitialEvent)
 - (void)openApplicationAtURL:(NSURL *)url configuration:(NSWorkspaceOpenConfiguration *)config
            completionHandler:(WorkspaceHandler)handler {
+    config = desktopConfiguration(url, config);
     NSAppleEventDescriptor *event = config.appleEvent;
     if (!event) {
         [self openURLs:0 withApplicationAtURL:url configuration:config completionHandler:handler];

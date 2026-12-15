@@ -13,6 +13,8 @@ extern int dup2(int, int);
 extern int fcntl(int, int, ...);
 extern long read(int, void *, size_t);
 extern long write(int, const void *, size_t);
+extern int socket(int, int, int);
+extern int connect(int, const void *, unsigned);
 extern int setsockopt(int, int, int, const void *, unsigned);
 struct pollfd {
     int fd;
@@ -26,21 +28,57 @@ static atomic_flag busy = ATOMIC_FLAG_INIT;
 
 // The rootless launcher forwards only the three standard descriptors.
 // Reserve the private socket for this process and restore GUI stdin to EOF.
-__attribute__((constructor)) static void connectDesktop(void) {
-    const char *enabled = getenv("DARLING_DESKTOP_STDIN");
-    if (!enabled || enabled[0] != '1' || enabled[1])
-        return;
+static int takeStdin(void) {
     unsetenv("DARLING_DESKTOP_STDIN");
     int null = open("/dev/null", 0);
     if (null < 0)
-        return;
+        return -1;
     int fd = dup(0);
     int reset = dup2(null, 0);
     close(null);
+    if (reset < 0 && fd >= 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int connectChild(const char *path) {
+    // Darling uses the Darwin sockaddr_un layout, including sun_len.
+    enum { AF_UNIX = 1, SOCK_SEQPACKET = 5 };
+    struct {
+        unsigned char len, family;
+        char path[104];
+    } address = {.family = AF_UNIX};
+    size_t length = 0;
+    while (length < sizeof(address.path) && path[length]) {
+        address.path[length] = path[length];
+        ++length;
+    }
+    unsetenv("DARLING_CHILD_DESKTOP");
+    if (!length || length == sizeof(address.path) || address.path[0] != '/')
+        return -1;
+    address.len = 2 + length + 1;
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+    if (fd >= 0 && connect(fd, &address, address.len) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+__attribute__((constructor)) static void connectDesktop(void) {
+    const char *enabled = getenv("DARLING_DESKTOP_STDIN");
+    const char *path = getenv("DARLING_CHILD_DESKTOP");
+    int fd = -1;
+    if (enabled && enabled[0] == '1' && !enabled[1])
+        fd = takeStdin();
+    else if (path)
+        fd = connectChild(path);
     if (fd < 0)
         return;
     int one = 1;
-    if (reset < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) < 0) {
         close(fd);
         return;

@@ -25,6 +25,7 @@ timeout -s KILL 45 bwrap --die-with-parent --new-session --unshare-all --unshare
     --perms 0700 --dir "/run/user/$uid" \
     --ro-bind "$PWD/runtime" /compat/runtime --ro-bind "$PWD/darling" /compat/darling \
     --ro-bind "$PWD/stop" /compat/stop \
+    --ro-bind "$PWD/build/TestAX.app" /compat/TestAX.app \
     --ro-bind "$desktop" /compat/desktop --ro-bind "$PWD/build/test-ax" /compat/test-ax \
     --setenv GDK_BACKEND x11 --setenv DARLING_APPKIT_BACKEND x11 --chdir /compat \
     dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" \

@@ -10,7 +10,7 @@ extern int puts(const char *), printf(const char *, ...), usleep(unsigned), atoi
     } while (0)
 #define GET(el, name, out) AXUIElementCopyAttributeValue(el, STR(name), out)
 
-int main(int argc, char **argv) {
+int testAccessibility(int argc, char **argv) {
     CHECK(!AXIsProcessTrusted());
     Element system = AXUIElementCreateSystemWide();
     CHECK(system && AXUIElementGetTypeID() && CFGetTypeID(system) == AXUIElementGetTypeID());

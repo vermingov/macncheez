@@ -301,7 +301,13 @@ accessibility_client() {
         -reexport_library "$root$fw/HIServicesBase" build/AX.o -framework CoreFoundation \
         build/libdesktop.dylib -o build/HIServices
     install -m644 build/HIServices "$root$fw/HIServices"
-    "${ld[@]}" build/test-ax.o -framework ApplicationServices -framework CoreFoundation -o build/test-ax
+    "${objc[@]}" "$src/desktop/test-child.m" -o build/test-child.o
+    "${ldobjc[@]}" build/test-child.o build/test-ax.o -framework ApplicationServices -framework CoreFoundation \
+        -framework AppKit -o build/test-ax
+    local app=build/TestAX.app/Contents
+    mkdir -p "$app/MacOS"
+    install -m644 "$src/desktop/TestAX.plist" "$app/Info.plist"
+    install -m755 build/test-ax "$app/MacOS/TestAX"
 }
 
 frame_rate() {

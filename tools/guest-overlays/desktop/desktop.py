@@ -254,7 +254,7 @@ def local_session():
         return False
 
 
-def serve(channel):
+def serve(channel, *, interactive=True):
     portal = Permission()
     bridge = None
     context = GLib.MainContext.default()
@@ -270,7 +270,7 @@ def serve(channel):
                 return
             if len(op) == 80 and op[:1] == b"A":
                 denied = struct.pack("<iIiI", -25211, 0, 0, 0)
-                if not bridge and op[1:2] != b"P":
+                if not interactive or (not bridge and op[1:2] != b"P"):
                     channel.sendall(denied)
                     continue
                 if not local_session():
@@ -298,7 +298,8 @@ def serve(channel):
                 except (GLib.Error, KeyError, ValueError, TypeError, IndexError):
                     pass
             elif op in (b"P", b"R"):
-                flags = portal.check(prompt=op == b"R")
+                if interactive:
+                    flags = portal.check(prompt=op == b"R")
             else:
                 return
             channel.sendall(REPLY.pack(ord(op), flags, uid, seat, name))
