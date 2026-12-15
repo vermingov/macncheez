@@ -36,3 +36,139 @@ extension SwiftUI.DynamicProperty {
     public static var _propertyBehaviors: Swift.UInt32 { get }
     public mutating func update()
 }
+
+import CoreGraphics
+@frozen public struct HorizontalAlignment: Swift.Equatable {
+    @usableFromInline internal let key: Swift.UInt
+    public static func == (lhs: Self, rhs: Self) -> Swift.Bool
+    public static var leading: Self { get }
+    public static var trailing: Self { get }
+    public static var center: Self { get }
+}
+@frozen public struct VerticalAlignment: Swift.Equatable {
+    @usableFromInline internal let key: Swift.UInt
+    public static func == (lhs: Self, rhs: Self) -> Swift.Bool
+    public static var top: Self { get }
+    public static var bottom: Self { get }
+    public static var center: Self { get }
+}
+@frozen public struct Alignment {
+    public var horizontal: SwiftUI.HorizontalAlignment
+    public var vertical: SwiftUI.VerticalAlignment
+    public static var center: Self { get }
+    public static var bottomTrailing: Self { get }
+}
+@frozen public struct UnitPoint {
+    public var x: CoreGraphics.CGFloat
+    public var y: CoreGraphics.CGFloat
+    public static let topLeading: SwiftUI.UnitPoint
+}
+@frozen public enum Axis { case horizontal, vertical }
+@frozen public struct ProposedViewSize {
+    public var width: CoreGraphics.CGFloat?
+    public var height: CoreGraphics.CGFloat?
+    public init(width: CoreGraphics.CGFloat?, height: CoreGraphics.CGFloat?)
+}
+public struct ViewSpacing {
+    public func distance(to other: SwiftUI.ViewSpacing, along axis: SwiftUI.Axis) -> CoreGraphics.CGFloat
+}
+public protocol LayoutValueKey {
+    associatedtype Value
+    static var defaultValue: Self.Value { get }
+}
+public struct LayoutSubviews {
+    public var startIndex: Swift.Int { get }
+    public var endIndex: Swift.Int { get }
+    public subscript(index: Swift.Int) -> SwiftUI.LayoutSubview { get }
+}
+public struct LayoutSubview {
+    public var spacing: SwiftUI.ViewSpacing { get }
+    public subscript<K: SwiftUI.LayoutValueKey>(key: K.Type) -> K.Value { get }
+    public func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize) -> CGSize
+    public func place(at: CGPoint, anchor: SwiftUI.UnitPoint, proposal: SwiftUI.ProposedViewSize)
+}
+public protocol VectorArithmetic: Swift.AdditiveArithmetic {
+    mutating func scale(by rhs: Swift.Double)
+    var magnitudeSquared: Swift.Double { get }
+}
+@frozen public struct EmptyAnimatableData: SwiftUI.VectorArithmetic {
+    public init()
+    public mutating func scale(by rhs: Swift.Double)
+    public var magnitudeSquared: Swift.Double { get }
+    public static var zero: Self { get }
+    public static func + (lhs: Self, rhs: Self) -> Self
+    public static func - (lhs: Self, rhs: Self) -> Self
+    public static func == (lhs: Self, rhs: Self) -> Swift.Bool
+}
+public protocol Animatable {
+    associatedtype AnimatableData: SwiftUI.VectorArithmetic
+    var animatableData: Self.AnimatableData { get set }
+    static func _makeAnimatable(value: inout SwiftUI._GraphValue<Self>, inputs: SwiftUI._GraphInputs)
+}
+extension SwiftUI.Animatable where Self.AnimatableData == SwiftUI.EmptyAnimatableData {
+    public var animatableData: SwiftUI.EmptyAnimatableData { get set }
+    public static func _makeAnimatable(value: inout SwiftUI._GraphValue<Self>, inputs: SwiftUI._GraphInputs)
+}
+public struct LayoutProperties {}
+public struct _ViewInputs {}
+public struct _ViewOutputs {}
+public struct _ViewListInputs {}
+public struct _ViewListOutputs {}
+public struct _ViewListCountInputs {}
+public struct _Graph {}
+public protocol Layout: SwiftUI.Animatable {
+    associatedtype Cache = Swift.Void
+    static var layoutProperties: SwiftUI.LayoutProperties { get }
+    func makeCache(subviews: SwiftUI.LayoutSubviews) -> Self.Cache
+    func updateCache(_ cache: inout Self.Cache, subviews: SwiftUI.LayoutSubviews)
+    func spacing(subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> SwiftUI.ViewSpacing
+    func sizeThatFits(proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> CGSize
+    func placeSubviews(in bounds: CGRect, proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache)
+    func explicitAlignment(of guide: SwiftUI.HorizontalAlignment, in bounds: CGRect, proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> CoreGraphics.CGFloat?
+    func explicitAlignment(of guide: SwiftUI.VerticalAlignment, in bounds: CGRect, proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> CoreGraphics.CGFloat?
+    static func _makeLayoutView(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewOutputs
+}
+extension SwiftUI.Layout {
+    public static var layoutProperties: SwiftUI.LayoutProperties { get }
+    public func updateCache(_ cache: inout Self.Cache, subviews: SwiftUI.LayoutSubviews)
+    public func spacing(subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> SwiftUI.ViewSpacing
+    public func explicitAlignment(of guide: SwiftUI.HorizontalAlignment, in bounds: CGRect, proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> CoreGraphics.CGFloat?
+    public func explicitAlignment(of guide: SwiftUI.VerticalAlignment, in bounds: CGRect, proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout Self.Cache) -> CoreGraphics.CGFloat?
+    public static func _makeLayoutView(root: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewOutputs
+}
+public protocol View {
+    static func _makeView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+    static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+    static func _viewListCount(inputs: SwiftUI._ViewListCountInputs) -> Swift.Int?
+    associatedtype Body: SwiftUI.View
+    var body: Self.Body { get }
+}
+extension SwiftUI.View {
+    public static func _makeView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+    public static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs) -> Swift.Int?
+    public func layoutValue<K: SwiftUI.LayoutValueKey>(key: K.Type, value: K.Value) -> some SwiftUI.View
+}
+extension Swift.Never: SwiftUI.View {
+    public var body: Swift.Never { get }
+    public typealias Body = Swift.Never
+}
+public struct EmptyView: SwiftUI.View {
+    public init()
+    public var body: Swift.Never { get }
+    public typealias Body = Swift.Never
+}
+public protocol _VariadicView_Root {}
+public protocol _VariadicView_ViewRoot: SwiftUI._VariadicView_Root {}
+public struct _LayoutRoot<L: SwiftUI.Layout>: SwiftUI._VariadicView_ViewRoot {
+    public init(_ layout: L)
+}
+public enum _VariadicView {
+    public struct Tree<Root: SwiftUI._VariadicView_Root, Content> {
+        public init(_ root: Root, content: () -> Content)
+    }
+}
+extension SwiftUI._VariadicView.Tree: SwiftUI.View where Root: SwiftUI._VariadicView_ViewRoot, Content: SwiftUI.View {
+    public var body: Swift.Never { get }
+    public typealias Body = Swift.Never
+}
