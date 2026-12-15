@@ -252,8 +252,14 @@ Run build/test-toolbar under Xvfb. It checks the custom item's window and size, 
 
 [transformEffect](https://developer.apple.com/documentation/swiftui/view/transformeffect(_:)) passes the affine matrix through OpenSwiftUICore GeometryEffect and ProjectionTransform. The split compiler emits a runtime-initialized ViewModifier conformance. The x86-64 bridge also exports its static witness table for clients built with that protocol in the same module. It uses the Swift compiler's swift_getWitnessTable calling convention and the six requirements in the pinned ViewModifier protocol. Recheck that layout when changing SwiftUIBase.
 
-Run build/test-effects under Xvfb. It compares all seven words including the descriptor against Swift's runtime result, checks matrix conversion, then measures a translated view in its parent. Nonzero brightness via the base GraphicsFilter crashed during a separate development test. That path is excluded from this build and remains unresolved.
+Run build/test-effects under Xvfb. It compares all seven words including the descriptor against Swift's runtime result, checks matrix conversion, then measures a translated view in its parent. ProjectionEffect uses the same geometry provider. The test verifies a perspective coefficient and measures two composed translations. End-to-end perspective rendering is unverified.
 
 ## Toggle controls
 
 [CheckboxToggleStyle](https://developer.apple.com/documentation/swiftui/checkboxtogglestyle) uses a native NSButton of type switch alongside the original label. The pinned OpenSwiftUI toggle configuration supplies the binding and mixed-state flag. External binding changes are reflected on application updates. ButtonToggleStyle uses a bordered button with a selection background. Run build/test-toggle under Xvfb to check checkbox state in both directions, label activation and the button's selection. The base Toggle currently supplies false for the mixed flag, so multi-source toggles still need work.
+
+## Brightness
+
+Nonzero brightness through the base GraphicsFilter caused a crash while mounting. The [brightness modifier](https://developer.apple.com/documentation/swiftui/view/brightness(_:)) now uses a mouse-transparent drawing surface. On an opaque AppKit backing store it adds or subtracts channel intensity with the standard Core Graphics plus blends. ImageRenderer has a known RGBA bitmap and applies the adjustment proportional to alpha in clipped device coordinates. The calculation uses the pinned ColorMatrix brightness definition and avoids the unimplemented Onyx2D convertRectToDeviceSpace method.
+
+Run build/test-effects under Xvfb to compare unchanged, brightened and darkened pixels at full, partial and zero coverage, and to check both direct modifier tables. The live blend assumes an opaque backing store. Overlapping translucent layers and isolated compositing groups are incomplete.

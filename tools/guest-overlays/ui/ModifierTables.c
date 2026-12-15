@@ -28,3 +28,4 @@ extern const ModifierTable *swift_getWitnessTable(const void *, const void *, co
     }
 
 DIRECT_MODIFIER_TABLE(Transform, "16_TransformEffect")
+DIRECT_MODIFIER_TABLE(Brightness, "17_BrightnessEffect")

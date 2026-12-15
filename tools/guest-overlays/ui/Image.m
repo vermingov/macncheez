@@ -42,6 +42,46 @@ extern int pthread_main_np(void);
 - (void)setReleasedWhenClosed:(signed char)value;
 @end
 
+extern unsigned long CGBitmapContextGetWidth(void *);
+extern unsigned long CGBitmapContextGetHeight(void *);
+extern unsigned long CGBitmapContextGetBytesPerRow(void *);
+extern void *CGBitmapContextGetData(void *);
+extern CGRect CGContextGetClipBoundingBox(void *);
+extern CGAffineTransform CGContextGetCTM(void *);
+extern CGRect CGRectApplyAffineTransform(CGRect, CGAffineTransform);
+extern void CGContextFlush(void *);
+
+// ImageRenderer owns this premultiplied RGBA bitmap. Shift each channel
+// proportionally to its coverage, preserving partially transparent edges.
+static void adjustBrightness(void *ctx, CGRect bounds, double amount) {
+    if (!amount || !__builtin_isfinite(amount)) return;
+    CGContextSaveGState(ctx);
+    CGContextClipToRect(ctx, bounds);
+    CGRect rect = CGRectApplyAffineTransform(CGContextGetClipBoundingBox(ctx), CGContextGetCTM(ctx));
+    CGContextRestoreGState(ctx);
+    if (!(rect.size.width > 0 && rect.size.height > 0)) return;
+    CGContextFlush(ctx);
+    unsigned char *data = CGBitmapContextGetData(ctx);
+    unsigned long width = CGBitmapContextGetWidth(ctx), height = CGBitmapContextGetHeight(ctx);
+    unsigned long stride = CGBitmapContextGetBytesPerRow(ctx);
+    if (!data || !width || !height || stride < width * 4) return;
+    double x0 = __builtin_fmax(0, __builtin_floor(rect.origin.x));
+    double y0 = __builtin_fmax(0, __builtin_floor(rect.origin.y));
+    double x1 = __builtin_fmin(width, __builtin_ceil(rect.origin.x + rect.size.width));
+    double y1 = __builtin_fmin(height, __builtin_ceil(rect.origin.y + rect.size.height));
+    if (!(x0 < x1 && y0 < y1)) return;
+    for (unsigned long y = y0; y < y1; ++y) {
+        unsigned char *pixel = data + (height - y - 1) * stride + (unsigned long)x0 * 4;
+        for (unsigned long x = x0; x < x1; ++x, pixel += 4) {
+            double change = amount * pixel[3];
+            for (int c = 0; c < 3; ++c) {
+                double value = pixel[c] + change;
+                pixel[c] = value <= 0 ? 0 : value >= pixel[3] ? pixel[3] : value + 0.5;
+            }
+        }
+    }
+}
+
 // cacheDisplayInRect: in Cocotron skips layer-backed colors and images.
 // Composite the model layers into a separate bitmap, never a screen capture.
 static void drawLayer(CALayer *layer, void *ctx) {
@@ -63,7 +103,9 @@ static void drawLayer(CALayer *layer, void *ctx) {
     }
     id contents = [layer contents];
     id delegate = [layer delegate];
-    if ([delegate isKindOfClass:[DarlingDrawingSurface class]]) {
+    if ([delegate isKindOfClass:[DarlingBrightnessSurface class]]) {
+        adjustBrightness(ctx, rect, [delegate amount]);
+    } else if ([delegate isKindOfClass:[DarlingDrawingSurface class]]) {
         // AppKit draws these flipped surfaces into the window backing store.
         // Replay the drawing handler at the requested image scale.
         CGContextSaveGState(ctx);

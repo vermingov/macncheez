@@ -87,3 +87,25 @@ void paintTextLine(void *ctx, id line, CGPoint origin, _Bool precise) {
     if (context && _paint) _paint(context, [self bounds].size);
 }
 @end
+
+extern void CGContextSetBlendMode(void *, int);
+extern void CGContextSetRGBFillColor(void *, double, double, double, double);
+extern void CGContextFillRect(void *, CGRect);
+@implementation DarlingBrightnessSurface
+- (NSView *)hitTest:(CGPoint)point { return 0; }
+- (void)setAmount:(double)amount {
+    _amount = amount;
+    [self setNeedsDisplay:1];
+}
+- (void)paintInPort:(void *)context {
+    if (!context || !_amount) return;
+    // An additive light or subtractive dark blend implements a constant
+    // shift in all three color components on an opaque backing store.
+    CGContextSaveGState(context);
+    CGContextSetBlendMode(context, _amount > 0 ? 27 : 26);
+    double gray = _amount > 0 ? _amount : 1 + _amount;
+    CGContextSetRGBFillColor(context, gray, gray, gray, 1);
+    CGContextFillRect(context, [self bounds]);
+    CGContextRestoreGState(context);
+}
+@end

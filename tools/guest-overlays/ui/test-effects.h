@@ -15,3 +15,4 @@ extern const void *const *swift_getWitnessTable(const void *, const void *, cons
         return 1; \
     }
 CHECK_TABLE(Transform, "16_TransformEffect")
+CHECK_TABLE(Brightness, "17_BrightnessEffect")

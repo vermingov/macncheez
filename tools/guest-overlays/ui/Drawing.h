@@ -40,3 +40,7 @@ void canvasDraw(void *, CGAffineTransform, double alpha, const float *_Nullable 
 void canvasSave(void *);
 void canvasRestore(void *);
 #pragma clang assume_nonnull end
+
+@interface DarlingBrightnessSurface : DarlingDrawingSurface
+@property(nonatomic) double amount;
+@end

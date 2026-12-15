@@ -66,3 +66,45 @@ extension View {
         modifier(_TransformEffect(transform: transform))
     }
 }
+
+private struct BrightnessSurface: NSViewRepresentable {
+    let amount: Double
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingBrightnessSurface {
+        DarlingBrightnessSurface(frame: CGRect())
+    }
+    func updateNSView(_ view: DarlingBrightnessSurface, context: NSViewRepresentableContext<Self>) {
+        view.amount = min(1, max(-1, amount))
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingBrightnessSurface,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        CGSize(width: proposal.width?.native ?? 0, height: proposal.height?.native ?? 0)
+    }
+}
+
+@frozen public struct _BrightnessEffect: ViewModifier, Animatable {
+    public var animatableData: Double
+    public init(amount: Double) { animatableData = amount }
+    public func body(content: _ViewModifier_Content<Self>) -> some View {
+        content.overlay(BrightnessSurface(amount: animatableData), alignment: .center)
+    }
+}
+extension View {
+    public func brightness(_ amount: Double) -> some View {
+        modifier(_BrightnessEffect(amount: amount))
+    }
+}
+
+@frozen public struct _ProjectionEffect: GeometryEffect {
+    public typealias AnimatableData = EmptyAnimatableData
+    public var transform: ProjectionTransform
+    public init(transform: ProjectionTransform) { self.transform = transform }
+    public func effectValue(size: CGSize) -> ProjectionTransform { transform }
+    public func body(content: _ViewModifier_Content<Self>) -> Never {
+        preconditionFailure("GeometryEffect is evaluated by the layout engine")
+    }
+}
+extension View {
+    public func projectionEffect(_ transform: ProjectionTransform) -> some View {
+        modifier(_ProjectionEffect(transform: transform))
+    }
+}
