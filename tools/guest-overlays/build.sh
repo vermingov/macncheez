@@ -270,6 +270,37 @@ requirements() {
     ln -sfn "Versions/Current/$name" "$root$fw/$name"
 }
 
+network() {
+    local n=$src/network lib=/usr/lib/libnetwork.dylib base=/usr/lib/libNetBase.dylib
+    local slib=$swift/libswiftNetwork.dylib sbase=$swift/libNetSwiftBase.dylib
+    local deps=(-L"$root$swift" -lswiftCore -lswiftDarwin -lnetwork)
+    local overlay=$src/../../src/external/swift/overlays
+    { echo 'import GuestNetwork'; cat "$overlay"/Network/NWProtocol.swift; } >build/NWProtocol.swift
+    mkdir -p build/net-modules
+    "$src/swift-darwin" -module-name Darwin -emit-module -parse-as-library "$overlay"/Darwin/POSIXError.swift -o build/net-modules/Darwin.swiftmodule
+    local frontend=("$src/swift-darwin" -I "$n" -I build/net-modules -parse-as-library -module-name Network)
+    "${frontend[@]}" -emit-ir -enable-testing build/NWProtocol.swift -o build/base.ll
+    "${frontend[@]}" -emit-ir build/NWProtocol.swift "$n/Types.swift" -primary-file "$n/Framer.swift" -o build/framer.ll
+    "${frontend[@]}" -emit-module build/NWProtocol.swift "$n/Types.swift" "$n/Framer.swift" -o build/Network.swiftmodule
+    python3 "$n/constructors.py"
+    "${cc[@]}" -Wno-override-module -O2 build/linked-framer.ll -o build/Framer.o
+    "${objc[@]}" "$n/Transport.m" -o build/Transport.o
+    base_library "$lib" "$base" network
+    "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 -current_version 1.0 \
+        build/Transport.o -reexport_library "$root$base" -o build/libnetwork.dylib
+    install -m 644 build/libnetwork.dylib "$root$lib"
+    base_library "$slib" "$sbase" swiftNetwork
+    "${ldobjc[@]}" -dylib -install_name "$slib" -compatibility_version 1.0 -current_version 1.0 \
+        build/Framer.o "${deps[@]}" -reexport_library "$root$sbase" -o build/libswiftNetwork.dylib
+    install -m 644 build/libswiftNetwork.dylib "$root$slib"
+    local frontend=("$src/swift-darwin" -I "$n" -I build/net-modules -I build -parse-as-library)
+    "${frontend[@]}" -emit-object -module-name GuestTest "$n/test-framer.swift" -o build/TestFramer.o
+    "${frontend[@]}" -emit-object -module-name Network build/NWProtocol.swift "$n/test-params.swift" \
+        -primary-file "$n/test-stack.swift" -o build/TestStack.o
+    "${objc[@]}" "$n/test-framer.m" -o build/test-framer.o
+    "${ldobjc[@]}" build/test-framer.o build/TestFramer.o build/TestStack.o "${deps[@]}" -lswiftNetwork -o build/test-framer
+}
+
 intents
 sink
 directory
@@ -281,3 +312,4 @@ desktop
 frame_rate
 logstore
 requirements
+network
