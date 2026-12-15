@@ -235,3 +235,41 @@ extension CMSampleBuffer {
         }
     }
 }
+
+import CoreAudio
+import Foundation
+
+extension CMSampleBuffer {
+    public func setDataBuffer(fromAudioBufferList list: UnsafePointer<AudioBufferList>,
+                              blockBufferMemoryAllocator: CFAllocator? = nil, flags: Flags = []) throws {
+        try requireStatus(CMSampleBufferSetDataBufferFromAudioBufferList(self, nil,
+                                                                         blockBufferMemoryAllocator,
+                                                                         flags.rawValue, list))
+    }
+    public func copyPCMData(fromRange range: Range<Int>, into list: UnsafeMutablePointer<AudioBufferList>) throws {
+        guard range.lowerBound >= 0, let start = Int32(exactly: range.lowerBound),
+              let count = Int32(exactly: range.count) else { throw BufferFailure(status: -12734) }
+        try requireStatus(CMSampleBufferCopyPCMDataIntoAudioBufferList(self, start, count, list))
+    }
+}
+
+extension CMFormatDescription {
+    public var magicCookie: Data? {
+        var size = 0
+        guard let bytes = CMAudioFormatDescriptionGetMagicCookie(self, &size), size > 0 else { return nil }
+        return Data(bytes: bytes, count: size)
+    }
+    public var audioChannelLayout: ManagedAudioChannelLayout? {
+        var size = 0
+        guard let layout = CMAudioFormatDescriptionGetChannelLayout(self, &size),
+              size >= 12 else { return nil }
+        let count = Int(layout.pointee.mNumberChannelDescriptions)
+        let bytes = 12 + count * MemoryLayout<AudioChannelDescription>.stride
+        guard bytes <= size else { return nil }
+        var copy = ManagedAudioChannelLayout(maximumDescriptions: max(1, count))
+        copy.withUnsafeMutablePointer {
+            UnsafeMutableRawPointer($0).copyMemory(from: layout, byteCount: bytes)
+        }
+        return copy
+    }
+}

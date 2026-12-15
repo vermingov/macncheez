@@ -108,6 +108,11 @@ CM_EXPORT Boolean CMSampleBufferHasDataFailed(CMSampleBufferRef sample, OSStatus
 CM_EXPORT OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampleBufferRef source,
     CMItemCount count, const CMSampleTimingInfo *timings, CF_RETURNS_RETAINED CMSampleBufferRef *out);
 
+CM_EXPORT OSStatus CMSampleBufferSetDataBufferFromAudioBufferList(CMSampleBufferRef sample, CFAllocatorRef allocator,
+    CFAllocatorRef blockAllocator, uint32_t flags, const AudioBufferList *buffers);
+CM_EXPORT OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef sample, int32_t offset,
+    int32_t count, AudioBufferList *buffers);
+
 CF_IMPLICIT_BRIDGING_DISABLED
 
 #endif

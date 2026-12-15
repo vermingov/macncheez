@@ -103,3 +103,31 @@ public func checkSamples(_ pixel: CVBuffer) -> Int32 {
         return 0
     } catch { return 39 }
 }
+
+import Foundation
+import CoreAudio
+
+@_cdecl("checkPCM")
+public func checkPCM(_ format: CMFormatDescription, _ input: UnsafePointer<AudioBufferList>,
+                     _ output: UnsafeMutablePointer<AudioBufferList>) -> Int32 {
+    guard let cookie = format.magicCookie,
+          cookie.withUnsafeBytes({ Array($0) == [0x12, 0x10, 0x34] }),
+          let layout = format.audioChannelLayout, layout.numberOfChannels == 2,
+          layout.tag == 0x650002 else { return 41 }
+    do {
+        let sample = try CMSampleBuffer(dataBuffer: nil, formatDescription: format, numSamples: 4,
+                                        sampleTimings: [], sampleSizes: []) { _ in -1 }
+        try sample.setDataBuffer(fromAudioBufferList: input)
+        try sample.setDataReadiness(.ready)
+        try sample.copyPCMData(fromRange: 1..<3, into: output)
+        do {
+            try sample.copyPCMData(fromRange: 2..<5, into: output)
+            return 42
+        } catch {}
+        do {
+            try sample.setDataBuffer(fromAudioBufferList: input)
+            return 43
+        } catch {}
+    } catch { return 44 }
+    return 0
+}

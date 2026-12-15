@@ -729,10 +729,6 @@ void* CMSampleBufferCallBlockForEachSample(void) {
     return NULL;
 }
 
-void* CMSampleBufferCopyPCMDataIntoAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopyPCMDataIntoAudioBufferList called");
-    return NULL;
-}
 
 void* CMSampleBufferCopySampleBufferForRange(void) {
     if (verbose) puts("STUB: CMSampleBufferCopySampleBufferForRange called");
@@ -804,10 +800,6 @@ void* CMSampleBufferGetTotalSampleSize(void) {
     return NULL;
 }
 
-void* CMSampleBufferSetDataBufferFromAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBufferFromAudioBufferList called");
-    return NULL;
-}
 
 void* CMSampleBufferSetInvalidateCallback(void) {
     if (verbose) puts("STUB: CMSampleBufferSetInvalidateCallback called");

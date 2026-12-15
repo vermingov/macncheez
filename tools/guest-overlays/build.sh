@@ -39,8 +39,15 @@ base_library() {
 sample() {
     local fw=$frameworks/CoreMedia.framework/Versions/A
     local lib=$swift/libswiftCoreMedia.dylib base=$swift/libCoreMediaBase.dylib
-    local media=(-framework CoreMedia -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore)
-    local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library)
+    local media=(-framework CoreMedia -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreAudio)
+    local model=build/media-modules
+    mkdir -p "$model"
+    local frontend=("$src/swift-darwin" -I "$src/modules" -I "$model")
+    for name in Foundation CoreAudio; do
+        "${frontend[@]}" -compile-module-from-interface -module-name "$name" \
+            "$src/interfaces/$name.swiftinterface" -o "$model/$name.swiftmodule"
+    done
+    frontend+=(-emit-object -parse-as-library)
     "${frontend[@]}" -module-name CoreMedia -emit-module-path build/CoreMedia.swiftmodule \
         "$src/Media.swift" -o build/Media.o
     "${frontend[@]}" -I build -module-name GuestTest "$src/test-format.swift" -o build/TestFormat.o
@@ -48,6 +55,7 @@ sample() {
     "${cc[@]}" -I"$src/modules" -DDARLING_STANDALONE_OVERLAY \
         "$src/../../src/frameworks/CoreMedia/src/CMBlockBufferReplace.c" -o build/Replace.o
     local d=$src/../../src/frameworks/CoreMedia
+    "${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src" "$d/src/CMSamplePCM.c" -o build/SamplePCM.o
     "${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src" "$d/src/CMSampleOperations.c" -o build/SampleOps.o
     "${objc[@]}" -I"$d/src" "$src/SampleMethods.m" -o build/SampleMethods.o
     "${cc[@]}" -I"$src/modules" -DDARLING_STANDALONE_OVERLAY "$d/src/CMBlockReference.c" -o build/BlockReference.o
@@ -56,7 +64,7 @@ sample() {
     "${cc[@]}" "${entry[@]}" "$src/test-description.c" -o build/test-description.o
     base_library "$fw/CoreMedia" "$fw/CoreMediaBase" CoreMedia
     "${ld[@]}" -dylib -install_name "$fw/CoreMedia" -compatibility_version 1.0 \
-        -current_version 1.0 build/Replace.o build/BlockReference.o build/Description.o build/SampleOps.o -framework CoreFoundation \
+        -current_version 1.0 build/Replace.o build/BlockReference.o build/Description.o build/SampleOps.o build/SamplePCM.o -framework CoreFoundation \
         -reexport_library "$root$fw/CoreMediaBase" -o build/CoreMedia
     install -m 644 build/CoreMedia "$root$fw/CoreMedia"
     "${ld[@]}" build/test-description.o -framework CoreMedia -framework CoreFoundation -o build/test-description

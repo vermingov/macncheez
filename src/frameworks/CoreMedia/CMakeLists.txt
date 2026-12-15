@@ -25,6 +25,7 @@ add_framework(CoreMedia
         src/CMSampleBuffer.c
         src/CMCore.c
         src/CMSampleOperations.c
+        src/CMSamplePCM.c
         src/CMBlockBufferReplace.c
         src/CMBlockReference.c
         src/CMFormatDescriptionBridge.c
