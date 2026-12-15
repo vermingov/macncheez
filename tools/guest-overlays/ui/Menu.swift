@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CoreGraphics
 import GuestPanels
+import GuestLifecycle
 import GuestPreferences
 import OpenAttributeGraph
 import SwiftUI
@@ -160,6 +161,9 @@ public struct MenuBarExtra<Label: View, Content: View>: Scene {
     public var body: Never { preconditionFailure("MenuBarExtra is a primitive scene") }
 
     public static func _makeScene(scene: _GraphValue<Self>, inputs: _SceneInputs) -> _SceneOutputs {
+        prepareMenuLifecycle(AppDelegate.self) {
+            AppGraph.shared?.rootSceneList?.items.isEmpty == false
+        }
         let value = scene.value.value
         let registration = value.registration
         if let graph = OAGSubgraphGetCurrent() {

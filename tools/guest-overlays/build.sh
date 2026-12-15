@@ -499,6 +499,7 @@ swiftui() {
     "${objc[@]}" "$u/Rows.m" -o build/Rows.o
     "${objc[@]}" "$u/Editor.m" -o build/Editor.o
     "${objc[@]}" "$u/Menus.m" -o build/Menus.o
+    "${objc[@]}" "$u/Lifecycle.m" -o build/Lifecycle.o
     "${objc[@]}" "$u/Playback.m" -o build/Playback.o
     "${objc[@]}" "$u/Hover.m" -o build/Hover.o
     "${objc[@]}" "$u/Drawing.m" -o build/Drawing.o
@@ -535,7 +536,7 @@ swiftui() {
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE7dismissAA13DismissActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV7dismissAA13DismissActionVvpMV' \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE10openWindowAA04OpenF6ActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV10openWindowAA04OpenF6ActionVvpMV' \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE18_buttonBorderShapeAA06ButtonfG0VvpMV' '_$s7SwiftUI17EnvironmentValuesV18_buttonBorderShapeAA06ButtonfG0VvpMV' \
-        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Accessibility.o build/Toolbar.o build/Toggle.o build/ModifierTables.o build/Presentation.o build/Image.o build/Shaders.o build/Commands.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Lifecycle.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Accessibility.o build/Toolbar.o build/Toggle.o build/ModifierTables.o build/Presentation.o build/Image.o build/Shaders.o build/Commands.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     # Compile a consumer that sees both designated initializers.
@@ -546,13 +547,17 @@ swiftui() {
         build/SwiftUI.swiftinterface -o "$model/SwiftUI.swiftmodule"
     local test
     local -a extras
-    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu buttons accessibility forms list toolbar toggle tasks picker unavailable anchors focus popover selection material groups glass layer commands defaults backdrop activation; do
+    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu lifecycle buttons accessibility forms list toolbar toggle tasks picker unavailable anchors focus popover selection material groups glass layer commands defaults backdrop activation; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()
         if [[ $test == tasks ]]; then
             "${cc[@]}" "$u/test-tasks.c" -o build/TaskCounters.o
             extras+=(build/TaskCounters.o)
+        fi
+        if [[ $test == lifecycle ]]; then
+            "${objc[@]}" "$u/test-lifecycle.m" -o build/test-lifecycle.o
+            extras+=(build/test-lifecycle.o)
         fi
         if [[ $test == scroll ]]; then extras+=(build/TestWheel.o); fi
         "${ldobjc[@]}" "build/Test${test^}.o" "${extras[@]}" build/SwiftUI "${deps[@]}" -o "build/test-$test"

@@ -909,7 +909,9 @@ public enum SceneID {
     case type(Any.Type, Swift.UInt8)
     public var description: Swift.String { get }
 }
-public struct SceneList {
+// OpenSwiftUI SceneList stores only the item array. Its optional getter
+// returns that layout directly on x86_64.
+@frozen public struct SceneList {
     public struct Item {
         public enum Value {
             case windowGroup(SwiftUI.WindowSceneConfiguration<SwiftUI.WindowGroupConfigurationAttributes>)
@@ -922,7 +924,7 @@ public struct SceneList {
         public var environment: SwiftUI.EnvironmentValues { get }
         public var defaultSize: CGSize? { get }
     }
-    public var items: [SwiftUI.SceneList.Item] { get }
+    public var items: [SwiftUI.SceneList.Item]
 }
 
 public struct ViewTraitCollection {
@@ -1197,4 +1199,23 @@ extension SwiftUI.Color.Resolved {
 }
 extension SwiftUI.Bindable where Value: AnyObject {
     public subscript<Subject>(dynamicMember keyPath: Swift.ReferenceWritableKeyPath<Value, Subject>) -> SwiftUI.Binding<Subject> { get }
+}
+
+// Type metadata for the AppKit delegate in the pinned OpenSwiftUI build.
+public class AppDelegate {}
+import _Concurrency
+import GuestLifecycle
+import GuestPanels
+@_Concurrency.MainActor @preconcurrency public protocol App {
+    associatedtype Body: SwiftUI.Scene
+    var body: Self.Body { get }
+    init()
+}
+extension SwiftUI.App {
+    public static func main()
+}
+@_Concurrency.MainActor @preconcurrency @propertyWrapper public struct NSApplicationDelegateAdaptor<DelegateType>: SwiftUI.DynamicProperty where DelegateType: NSObject, DelegateType: NSApplicationDelegate {
+    public var wrappedValue: DelegateType { get }
+    public init(_ delegateType: DelegateType.Type)
+    nonisolated public static func _makeProperty<Value>(in buffer: inout SwiftUI._DynamicPropertyBuffer, container: SwiftUI._GraphValue<Value>, fieldOffset: Swift.Int, inputs: inout SwiftUI._GraphInputs)
 }

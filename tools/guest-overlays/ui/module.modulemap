@@ -14,3 +14,5 @@ module GuestToolbar { header "Toolbar.h" export * }
 module GuestEffectTest { header "test-effects.h" export * }
 module GuestCommands { header "Commands.h" export * }
 module GuestCommandTest { header "test-commands.h" export * }
+module GuestLifecycle { header "Lifecycle.h" export * }
+module GuestLifecycleTest { header "test-lifecycle.h" export * }
