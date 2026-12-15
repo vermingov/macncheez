@@ -1157,3 +1157,17 @@ extension SwiftUI.Font {
     public var body: some SwiftUI.View { get }
     public func path(in rect: CGRect) -> SwiftUI.Path
 }
+// OpenSwiftUICore/Data/Environment/Environment.swift and
+// OpenSwiftUI/Modifier/SceneModifier/EnvironmentWritingModifier.swift.
+@frozen @propertyWrapper public struct Environment<Value>: SwiftUI.DynamicProperty {
+    @usableFromInline @frozen internal enum Content {
+        case keyPath(Swift.KeyPath<SwiftUI.EnvironmentValues, Value>)
+        case value(Value)
+    }
+    @usableFromInline internal var content: Content
+    public init(_ keyPath: Swift.KeyPath<SwiftUI.EnvironmentValues, Value>)
+    public var wrappedValue: Value { get }
+}
+extension SwiftUI.Scene {
+    public func environment<K: SwiftUI.EnvironmentKey>(key: K.Type, value: K.Value) -> some SwiftUI.Scene
+}

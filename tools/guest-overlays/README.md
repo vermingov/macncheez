@@ -351,3 +351,7 @@ Shader.compile validates the cached pipeline and argument shape. Drawing takes a
 ## Keyboard commands
 
 [onExitCommand](https://developer.apple.com/documentation/swiftui/view/onexitcommand(perform:)) registers a scoped responder for unmodified Escape. Descendants get the first chance to process key equivalents. [focused(_:equals:)](https://developer.apple.com/documentation/swiftui/view/focused(_:equals:)) and focusable connect the window's first responder to a graph-backed FocusState. The storage layout follows the pinned OpenSwiftUI Event/Focus/FocusState.swift with State providing the graph location. Run test-commands under Xvfb for focus switching, programmatic clearing, modified Escape, inactive scopes and cancelOperation. This covers the wrapper and its responder subtree. Native text field editor focus transfer and focus restoration across windows need separate coverage.
+
+## Preference inheritance
+
+[defaultAppStorage](https://developer.apple.com/documentation/swiftui/view/defaultappstorage(_:)) writes the same environment key for View and Scene. The declarations use the pinned OpenSwiftUI Environment and EnvironmentWritingSceneModifier implementations. AppStorage reads that key unless its initializer supplied a store. Run test-defaults to check nested stores, direct overrides and writes through projected bindings. The separate test-storage covers typed values and fallback behavior. Scene-level propagation through the complete application lifecycle remains unverified.

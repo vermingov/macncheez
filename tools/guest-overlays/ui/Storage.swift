@@ -16,27 +16,56 @@ extension AttributeScopes {
     }
 }
 
+private enum PreferenceStoreKey: EnvironmentKey {
+    static var defaultValue: NSUserDefaults { defaultPreferences() }
+}
+
+extension EnvironmentValues {
+    fileprivate var preferenceStore: NSUserDefaults {
+        get { self[PreferenceStoreKey.self] }
+        set { self[PreferenceStoreKey.self] = newValue }
+    }
+}
+
+extension View {
+    public func defaultAppStorage(_ store: NSUserDefaults) -> some View {
+        environment(\.preferenceStore, store)
+    }
+}
+
+extension Scene {
+    public func defaultAppStorage(_ store: NSUserDefaults) -> some Scene {
+        environment(key: PreferenceStoreKey.self, value: store)
+    }
+}
+
 @propertyWrapper
 public struct AppStorage<Value>: DynamicProperty {
-    private let read: () -> Value
-    private let write: (Value) -> Void
+    @Environment(\.preferenceStore) private var inherited
+    private let explicit: NSUserDefaults?
+    private let read: (NSUserDefaults) -> Value
+    private let write: (NSUserDefaults, Value) -> Void
 
+    private var defaults: NSUserDefaults { explicit ?? inherited }
     public var wrappedValue: Value {
-        get { read() }
-        nonmutating set { write(newValue) }
+        get { read(defaults) }
+        nonmutating set { write(defaults, newValue) }
     }
-    public var projectedValue: Binding<Value> { Binding(get: read, set: write) }
+    public var projectedValue: Binding<Value> {
+        let target = defaults
+        return Binding(get: { read(target) }, set: { write(target, $0) })
+    }
 
     private init(_ initial: Value, _ key: String, _ store: NSUserDefaults?,
                  get: @escaping (NSUserDefaults, NSString) -> Value?,
                  set: @escaping (NSUserDefaults, NSString, Value) -> Void) {
-        let defaults = store ?? defaultPreferences()
+        explicit = store
         let name = preferenceString(key)
-        read = {
+        read = { defaults in
             guard defaults.object(forKey: name) != nil else { return initial }
             return get(defaults, name) ?? initial
         }
-        write = { set(defaults, name, $0) }
+        write = { set($0, name, $1) }
     }
 
     public init(wrappedValue: Bool, _ key: String, store: NSUserDefaults? = nil) where Value == Bool {
