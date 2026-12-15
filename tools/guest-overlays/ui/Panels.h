@@ -190,3 +190,12 @@ void configurePopup(NSPopUpButton *, NSString *, NSMenu *);
 @end
 void configureStatus(DarlingStatusRegistration *, NSString *, NSMenu *, _Bool (^inserted)(void));
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@interface NSTimer : NSObject
+- (void)invalidate;
+@end
+typedef _Bool (^AnimationStep)(double);
+extern double CACurrentMediaTime(void);
+extern NSTimer *startAnimationTimer(AnimationStep);
+#pragma clang assume_nonnull end
