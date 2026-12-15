@@ -421,3 +421,16 @@ indistinguishable from an unchanged app. The list excludes native Linux apps.
 Run build/test-workspace in the same private Xvfb setup as build/test-indicator.
 The test starts a second guest application using NSTask and checks that the
 previous snapshots stay stable across observation of its launch and exit.
+
+## CoreGraphics packaging
+
+Keep the original x86-64 CoreGraphics image as the framework entry point.
+The [Mach-O image inspection APIs](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/dyld.3.html)
+allow clients to enumerate an image's own exports. Replacing the framework
+entry point with a small reexporting library made those exports disappear
+from the primary image despite successful static linkage. The pinned
+Darling library already reexports libswiftCoreGraphics. Link the extra C
+CoreGraphics desktop object into that overlay alongside Geometry, leaving
+the native image intact and the C object independent of Swift. Verify with
+llvm-lipo -thin x86_64 on build/CoreGraphics.original and cmp against the
+installed framework, then run test-geometry and both test-desktop modes.

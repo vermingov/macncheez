@@ -146,6 +146,17 @@ indicator() {
 }
 
 geometry() {
+    # Preserve the native image's export table. The pinned CoreGraphics
+    # already reexports libswiftCoreGraphics, which carries the additions.
+    local fw=$frameworks/CoreGraphics.framework/Versions/A
+    if [[ ! -e build/CoreGraphics.original ]]; then
+        [[ ! -e "$root$fw/GraphicsBase" ]] || { echo "Missing CoreGraphics backup" >&2; exit 1; }
+        cp "$root$fw/CoreGraphics" build/CoreGraphics.original
+    fi
+    llvm-lipo -thin x86_64 build/CoreGraphics.original -output build/CoreGraphics
+    install -m644 build/CoreGraphics "$root$fw/CoreGraphics"
+    "${cc[@]}" "$src/desktop/Desktop.c" -o build/Desktop.o
+    "${cc[@]}" "$src/desktop/test-desktop.c" -o build/test-desktop.o
     local lib=$swift/libswiftCoreGraphics.dylib base=$swift/libCGBase.dylib
     local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library
                     -module-name CoreGraphics "$src/CGFloat.swift")
@@ -156,10 +167,11 @@ geometry() {
     local graphics=(-framework CoreGraphics -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore -lswiftCoreFoundation)
     base_library "$lib" "$base" swiftCoreGraphics
     "${ld[@]}" -dylib -install_name "$lib" -compatibility_version 1 -current_version 1 \
-        build/Geometry.o build/RectKeys.o "${graphics[@]}" -reexport_library "$root$base" -o build/libswiftCoreGraphics.dylib
+        build/Geometry.o build/RectKeys.o build/Desktop.o "${graphics[@]}" -reexport_library "$root$base" -o build/libswiftCoreGraphics.dylib
     "${ld[@]}" build/test-geometry.o build/TestGeometry.o build/libswiftCoreGraphics.dylib \
         "${graphics[@]}" -o build/test-geometry
     install -m644 build/libswiftCoreGraphics.dylib "$root$lib"
+    "${ld[@]}" build/test-desktop.o -framework CoreGraphics -framework CoreFoundation -o build/test-desktop
 }
 
 frame_rate() {
@@ -174,18 +186,6 @@ frame_rate() {
         build/FrameRate.o "${quartz[@]}" -reexport_library "$root$base" -o build/libswiftQuartzCore.dylib
     "${ld[@]}" build/TestRate.o build/libswiftQuartzCore.dylib "${quartz[@]}" -o build/test-rate
     install -m644 build/libswiftQuartzCore.dylib "$root$lib"
-}
-
-desktop() {
-    local fw=$frameworks/CoreGraphics.framework/Versions/A
-    "${cc[@]}" "$src/desktop/Desktop.c" -o build/Desktop.o
-    "${cc[@]}" "$src/desktop/test-desktop.c" -o build/test-desktop.o
-    base_library "$fw/CoreGraphics" "$fw/GraphicsBase" CoreGraphics
-    "${ld[@]}" -dylib -install_name "$fw/CoreGraphics" -compatibility_version 64 -current_version 1070.22 \
-        build/Desktop.o -framework CoreFoundation -reexport_library "$root$fw/GraphicsBase" \
-        -reexport_library "$root$swift/libswiftCoreGraphics.dylib" -o build/CoreGraphics
-    install -m644 build/CoreGraphics "$root$fw/CoreGraphics"
-    "${ld[@]}" build/test-desktop.o -framework CoreGraphics -framework CoreFoundation -o build/test-desktop
 }
 
 directory() {
@@ -465,7 +465,6 @@ video_properties
 writer
 indicator
 geometry
-desktop
 frame_rate
 logstore
 requirements
