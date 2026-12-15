@@ -493,3 +493,16 @@ the class and metaclass symbols. This preserves a single class identity.
 The host LLD reports both options as unimplemented. The services test
 looks up both classes through the CFNetwork handle and compares them to
 Foundation. It never searches for services or publishes a name.
+
+## Core MIDI packet lists and local routing
+
+The packet adapter implements [event list construction](https://developer.apple.com/documentation/coremidi/midieventlistadd(_:_:_:_:_:_:))
+with the 65,536 byte bound, four-byte packet alignment and typed word buffers
+from the [public bindings](https://docs.rs/objc2-core-midi/latest/objc2_core_midi/struct.MIDIEventPacket.html).
+One append produces one packet. The MIDI test routes two UMP packets
+from a guest output port to a virtual destination and from a virtual
+source to an input port. It checks disconnect, invalid handles, disposal
+and the exact capacity boundary. Routing is synchronous, within one
+process, and requires matching protocols. There is no physical MIDI
+transport, time scheduling, endpoint enumeration, change notification
+delivery or MIDI protocol conversion.

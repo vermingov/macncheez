@@ -75,6 +75,17 @@ sample() {
     install -m 644 build/libswiftCoreMedia.dylib "$root$lib"
 }
 
+midi() {
+    local fw=$frameworks/CoreMIDI.framework/Versions/A
+    "${objc[@]}" "$src/midi/Events.m" -o build/MIDIEvents.o
+    "${objc[@]}" "$src/midi/test-events.m" -o build/test-midi.o
+    base_library "$fw/CoreMIDI" "$fw/CoreMIDIBase" CoreMIDI
+    "${ldobjc[@]}" -dylib -install_name "$fw/CoreMIDI" -compatibility_version 1.0 -current_version 69.0 \
+        build/MIDIEvents.o -reexport_library "$root$fw/CoreMIDIBase" -o build/CoreMIDI
+    install -m644 build/CoreMIDI "$root$fw/CoreMIDI"
+    "${ldobjc[@]}" build/test-midi.o -framework CoreMIDI -o build/test-midi
+}
+
 services() {
     local fw=$frameworks/CFNetwork.framework/Versions/A
     base_library "$fw/CFNetwork" "$fw/CFNetworkBase" CFNetwork
@@ -527,6 +538,7 @@ hardware() {
     "${ldobjc[@]}" build/TestHardware.o "${deps[@]}" build/libswiftCoreAudio.dylib -o build/test-hardware
 }
 
+midi
 services
 keys
 intents
