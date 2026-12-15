@@ -1,2 +1,4 @@
 module GuestPreferences { header "Preferences.h" export * }
 module GuestPanels { header "Panels.h" export * }
+module GuestMenuTest { header "test-menu.h" export * }
+module GuestObservers { header "Observers.h" export * }

@@ -215,10 +215,11 @@ directory() {
         "${objc[@]}" "$src/$test.m" -o "build/$test.o"
     done
     "${objc[@]}" "$src/Directory.m" -o build/Directory.o
+    "${objc[@]}" "$src/BundleStrings.m" -o build/BundleStrings.o
     "${cc[@]}" -fvisibility=hidden "$src/IDNA.c" -o build/IDNA.o
     "$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library "$src/Encoding.swift" -o build/Encoding.o
     "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 \
-        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/IDNA.o build/Encoding.o -licucore \
+        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
         -L"$root$swift" -lswiftCore -lswift_Concurrency -reexport_library "$root$base" -o build/libswiftFoundation.dylib
     install -m 644 build/libswiftFoundation.dylib "$root$lib"
     for part in Archive Session; do
@@ -301,29 +302,40 @@ network() {
     "${ldobjc[@]}" build/test-framer.o build/TestFramer.o build/TestStack.o "${deps[@]}" -lswiftNetwork -o build/test-framer
 }
 
+observers() {
+    local lib=/usr/lib/libOpenAttributeGraph.dylib base=/usr/lib/libOpenAttributeGraphBase.dylib
+    "$src/swift-darwin" -I "$src/ui" -emit-object -parse-as-library -module-name GraphObservers \
+        "$src/ui/Observers.swift" -o build/Observers.o
+    base_library "$lib" "$base" OpenAttributeGraph
+    "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 \
+        build/Observers.o -L"$root$swift" -lswiftCore -reexport_library "$root$base" -o build/libOpenAttributeGraph.dylib
+    install -m 644 build/libOpenAttributeGraph.dylib "$root$lib"
+}
+
 swiftui() {
     local u=$src/ui
     local model=build/ui-modules
     mkdir -p "$model"
     local frontend=("$src/swift-darwin" -I "$model" -I "$u" -I "$src/modules" -package-name GuestUI)
-    for name in Foundation CoreGraphics SwiftUI; do
+    for name in Foundation CoreGraphics OpenAttributeGraph SwiftUI; do
         "${frontend[@]}" -compile-module-from-interface -module-name "$name" \
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
-    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -framework AppKit)
+    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lOpenAttributeGraph -framework AppKit -framework CoreFoundation)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
     "${objc[@]}" "$u/test-storage.m" -o build/test-storage.o
     "${objc[@]}" "$u/Rows.m" -o build/Rows.o
     "${objc[@]}" "$u/Editor.m" -o build/Editor.o
+    "${objc[@]}" "$u/Menus.m" -o build/Menus.o
     base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
-        build/Storage.o build/Rows.o build/Editor.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        build/Storage.o build/Rows.o build/Editor.o build/Menus.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     local test
-    for test in grid gradient split scroll editor; do
+    for test in grid gradient split scroll editor menu; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         "${ldobjc[@]}" "build/Test${test^}.o" build/SwiftUI "${deps[@]}" -o "build/test-$test"
@@ -343,4 +355,5 @@ frame_rate
 logstore
 requirements
 network
+observers
 swiftui

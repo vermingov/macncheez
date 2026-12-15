@@ -1,0 +1,10 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Swift version 6.3.3
+// swift-module-flags: -target x86_64-apple-macosx26.0 -enable-objc-interop -enable-library-evolution -module-name OpenAttributeGraph
+// Attribute identifier layout from the pinned OpenAttributeGraph OAGGraph.h.
+import Swift
+@frozen public struct Attribute<Value> {
+    @usableFromInline internal var identifier: Swift.UInt32
+    public init(value: Value)
+    public var value: Value { get set }
+}

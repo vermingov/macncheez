@@ -117,3 +117,53 @@ static inline long childCount(NSView *_Nonnull parent) { return [[parent subview
 typedef void (^TextChange)(const unsigned short *_Nonnull, long);
 extern void setEditor(DarlingEditor *, const unsigned short *_Nullable, long, TextChange);
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@class NSMenu;
+@interface NSMenuItem : NSObject
++ (instancetype)separatorItem;
+- (instancetype)initWithTitle:(NSString *)title action:(SEL _Nullable)action keyEquivalent:(NSString *)key;
+- (void)setTarget:(id)target;
+- (void)setView:(NSView *)view;
+- (void)setEnabled:(signed char)value;
+- (void)setSubmenu:(NSMenu *)submenu;
+- (NSMenu *_Nullable)submenu;
+- (NSString *)title;
+@end
+@interface NSMenu : NSObject
+- (instancetype)initWithTitle:(NSString *)title;
+- (void)addItem:(NSMenuItem *)item;
+- (void)insertItem:(NSMenuItem *)item atIndex:(long)i;
+- (void)removeItem:(NSMenuItem *)item;
+- (long)indexOfItem:(NSMenuItem *)item;
+- (long)indexOfItemWithTitle:(NSString *)title;
+- (long)numberOfItems;
+- (void)setAutoenablesItems:(signed char)value;
+- (void)performActionForItemAtIndex:(long)i;
+- (NSMenuItem *)itemAtIndex:(long)i;
+@end
+@interface NSApplication (Commands)
+- (void)setMainMenu:(NSMenu *)menu;
+- (NSMenu *_Nullable)mainMenu;
+@end
+@interface NSPopUpButton : NSView
+- (instancetype)initWithFrame:(CGRect)frame pullsDown:(signed char)flag;
+- (void)setMenu:(NSMenu *)menu;
+- (NSMenu *)menu;
+@end
+extern void *_Nullable OAGSubgraphGetCurrent(void);
+@interface DarlingMenuRegistration : NSObject
+- (void)remove;
+- (instancetype)init;
+@end
+typedef void (^MenuAction)(void);
+void performMenuUpdate(MenuAction);
+NSMenu *createSubmenu(NSString *title);
+void addMenuButton(NSMenu *, NSString *, MenuAction);
+void addMenuText(NSMenu *, NSString *);
+void addMenuChild(NSMenu *, NSString *, NSMenu *);
+void addMenuView(NSMenu *, NSView *);
+void addMenuLine(NSMenu *);
+void installCommand(DarlingMenuRegistration *, NSString *, NSMenu *);
+void configurePopup(NSPopUpButton *, NSString *, NSMenu *);
+#pragma clang assume_nonnull end

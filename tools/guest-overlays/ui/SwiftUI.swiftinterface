@@ -333,3 +333,131 @@ public struct LinearGradient: SwiftUI.ShapeStyle {
     public func resolve(in environment: SwiftUI.EnvironmentValues) -> Swift.Never
     public func _apply(to shape: inout SwiftUI._ShapeStyle_Shape)
 }
+
+import OpenAttributeGraph
+import GuestPreferences
+@frozen public struct LocalizedStringKey {
+    public struct FormatArgument {}
+    public var key: Swift.String
+    @usableFromInline internal var hasFormatting: Swift.Bool
+    @usableFromInline internal var arguments: [SwiftUI.LocalizedStringKey.FormatArgument]
+    public init(stringLiteral: Swift.String)
+}
+@frozen public struct Text: SwiftUI.View {
+    @frozen public enum Storage {
+        case verbatim(Swift.String)
+        case anyTextStorage(Swift.AnyObject)
+    }
+    public enum Modifier {}
+    @usableFromInline internal var storage: SwiftUI.Text.Storage
+    @usableFromInline internal var modifiers: [SwiftUI.Text.Modifier]
+    public init(verbatim: Swift.String)
+    public init(_ key: SwiftUI.LocalizedStringKey, tableName: Swift.String?, bundle: NSBundle?, comment: Swift.StaticString?)
+    public func _resolveText(in environment: SwiftUI.EnvironmentValues) -> Swift.String
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+public struct Button<Label: SwiftUI.View>: SwiftUI.View {
+    public init(action: @escaping () -> Swift.Void, label: () -> Label)
+    public var body: some SwiftUI.View { get }
+    public var label: Label {
+        @_silgen_name("$s7SwiftUI6ButtonV5label33_D1842168B44384BD6B0BCFFB3F075327LLxvg") get
+    }
+    public var action: () -> Swift.Void {
+        @_silgen_name("$s7SwiftUI6ButtonV6action33_D1842168B44384BD6B0BCFFB3F075327LLyycvg") get
+    }
+}
+public struct Divider: SwiftUI.View {
+    public init()
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+@frozen public struct AnyView {
+    @usableFromInline internal var storage: Swift.AnyObject
+    public init<V: SwiftUI.View>(_ view: V)
+}
+extension SwiftUI._GraphValue {
+    public var value: OpenAttributeGraph.Attribute<Value> { get set }
+    public init(_ value: OpenAttributeGraph.Attribute<Value>)
+}
+extension SwiftUI._GraphInputs {
+    public static var invalid: SwiftUI._GraphInputs { get }
+}
+public struct PreferenceKeys { public init() }
+public struct PreferencesInputs {
+    public init(hostKeys: OpenAttributeGraph.Attribute<SwiftUI.PreferenceKeys>)
+}
+public struct PreferencesOutputs {
+    public init()
+    public var commandsList: OpenAttributeGraph.Attribute<SwiftUI.CommandsList>? { get set }
+}
+public struct _CommandsInputs {
+    public init(base: SwiftUI._GraphInputs, preferences: SwiftUI.PreferencesInputs)
+}
+public struct _CommandsOutputs {
+    public var preferences: SwiftUI.PreferencesOutputs { get set }
+    public init(preferences: SwiftUI.PreferencesOutputs)
+}
+public protocol Commands {
+    associatedtype Body: SwiftUI.Commands
+    var body: Self.Body { get }
+    static func _makeCommands(content: SwiftUI._GraphValue<Self>, inputs: SwiftUI._CommandsInputs) -> SwiftUI._CommandsOutputs
+    func _resolve(into resolved: inout SwiftUI._ResolvedCommands)
+}
+public struct CommandGroupPlacement {
+    public init(_ title: Swift.String)
+    public var name: SwiftUI.Text { get }
+}
+public struct CommandGroupPlacementBox: Swift.Hashable {
+    public init(placement: SwiftUI.CommandGroupPlacement)
+    public var placement: SwiftUI.CommandGroupPlacement { get set }
+    public static func == (lhs: Self, rhs: Self) -> Swift.Bool
+    public func hash(into hasher: inout Swift.Hasher)
+}
+@frozen public struct CommandFlag: Swift.Hashable {
+    @usableFromInline internal let id: Swift.Int
+    public static func == (lhs: Self, rhs: Self) -> Swift.Bool
+    public func hash(into hasher: inout Swift.Hasher)
+}
+@frozen public struct CommandAccumulator {
+    @usableFromInline internal var result: SwiftUI.CommandAccumulator.Result
+    @usableFromInline internal var updatedPlacements: Swift.Set<SwiftUI.CommandGroupPlacementBox>
+    @frozen public struct Result {
+        @usableFromInline internal var viewContent: SwiftUI.AnyView
+        public init(viewContent: SwiftUI.AnyView)
+    }
+    public init(result: SwiftUI.CommandAccumulator.Result, updatedPlacements: Swift.Set<SwiftUI.CommandGroupPlacementBox>)
+}
+public struct _ResolvedCommands {
+    public var topLevelCommands: [SwiftUI.CommandGroupPlacementBox] { get set }
+    public var storage: [SwiftUI.CommandGroupPlacementBox: SwiftUI.CommandAccumulator] { get set }
+    public init(topLevelCommands: [SwiftUI.CommandGroupPlacementBox], storage: [SwiftUI.CommandGroupPlacementBox: SwiftUI.CommandAccumulator], flags: Swift.Set<SwiftUI.CommandFlag>)
+}
+public struct CommandOperation {
+    @frozen public enum Mutation { case append, prepend, replace, topLevel, initialize }
+    public var placement: SwiftUI.CommandGroupPlacement { get set }
+    public var resolver: ((SwiftUI.CommandOperation, inout SwiftUI._ResolvedCommands) -> Swift.Void)? { get set }
+    public init<V: SwiftUI.View>(mutation: SwiftUI.CommandOperation.Mutation, placement: SwiftUI.CommandGroupPlacement, content: V)
+}
+public struct CommandGroup<Content: SwiftUI.View>: SwiftUI.Commands {
+    public init(after placement: SwiftUI.CommandGroupPlacement, addition: () -> Content)
+    public var change: SwiftUI.CommandOperation { get set }
+    public var body: some SwiftUI.Commands { get }
+    public static func _makeCommands(content: SwiftUI._GraphValue<Self>, inputs: SwiftUI._CommandsInputs) -> SwiftUI._CommandsOutputs
+    public func _resolve(into resolved: inout SwiftUI._ResolvedCommands)
+}
+public struct DisplayList {
+    public struct Version { public init(forUpdate: Swift.Void) }
+}
+@frozen public struct CommandsList {
+    @usableFromInline internal var items: [SwiftUI.CommandsList.Item]
+    public struct Item {
+        @frozen public enum Value {
+            case operation(SwiftUI.CommandOperation)
+            case flag(SwiftUI.CommandFlag)
+        }
+        public init(value: SwiftUI.CommandsList.Item.Value, version: SwiftUI.DisplayList.Version)
+    }
+    public init(items: [SwiftUI.CommandsList.Item])
+    public func resolveOperations(into resolved: inout SwiftUI._ResolvedCommands)
+}

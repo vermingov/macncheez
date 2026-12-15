@@ -23,3 +23,4 @@ static inline NSUserDefaults *defaultPreferences(void) { return [NSUserDefaults 
 static inline NSString *preferenceString(const char *text) { return [NSString stringWithUTF8String:text]; }
 static inline const char *preferenceUTF8(NSString *text) { return [text UTF8String]; }
 #pragma clang assume_nonnull end
+@interface NSBundle : NSObject @end
