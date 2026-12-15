@@ -355,7 +355,19 @@ import GuestPreferences
         case verbatim(Swift.String)
         case anyTextStorage(Swift.AnyObject)
     }
-    public enum Modifier {}
+    @frozen public enum Modifier {
+        case color(SwiftUI.Color?)
+        case font(SwiftUI.Font?)
+        case italic
+        case weight(SwiftUI.Font.Weight?)
+        case kerning(CoreGraphics.CGFloat)
+        case tracking(CoreGraphics.CGFloat)
+        case baseline(CoreGraphics.CGFloat)
+        case rounded
+        case anyTextModifier(SwiftUI.AnyTextModifier)
+    }
+    public func modified(with modifier: SwiftUI.Text.Modifier) -> SwiftUI.Text
+    public var storedAccessibilityLabel: SwiftUI.Text? { get }
     @usableFromInline internal var storage: SwiftUI.Text.Storage
     @usableFromInline internal var modifiers: [SwiftUI.Text.Modifier]
     public init(verbatim: Swift.String)
@@ -832,4 +844,22 @@ extension SwiftUI.Color {
 public enum RoundedCornerStyle { case circular, continuous }
 extension SwiftUI.Path {
     public init(roundedRect: CGRect, cornerRadius: CoreGraphics.CGFloat, style: SwiftUI.RoundedCornerStyle)
+}
+
+@frozen public struct Font {
+    @usableFromInline internal var provider: Swift.AnyObject
+    @frozen public struct Weight {
+        @usableFromInline internal var value: CoreGraphics.CGFloat
+    }
+}
+public class AnyTextModifier {}
+public struct AccessibilityTextContentType {}
+@frozen public enum AccessibilityHeadingLevel: Swift.UInt {
+    case unspecified, h1, h2, h3, h4, h5, h6
+}
+public struct AccessibilityTextAttributes {
+    public init(contentType: SwiftUI.AccessibilityTextContentType?, headingLevel: SwiftUI.AccessibilityHeadingLevel?, durationTimeMMSS: Swift.Bool?, label: SwiftUI.Text?)
+}
+final public class AccessibilityTextModifier: SwiftUI.AnyTextModifier {
+    public init(_ value: SwiftUI.AccessibilityTextAttributes)
 }
