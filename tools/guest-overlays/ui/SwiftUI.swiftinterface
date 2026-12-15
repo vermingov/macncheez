@@ -346,7 +346,7 @@ import GuestPreferences
     @usableFromInline internal var arguments: [SwiftUI.LocalizedStringKey.FormatArgument]
     public init(stringLiteral: Swift.String)
 }
-@frozen public struct Text: SwiftUI.View {
+@frozen public struct Text {
     @frozen public enum Storage {
         case verbatim(Swift.String)
         case anyTextStorage(Swift.AnyObject)
@@ -358,7 +358,6 @@ import GuestPreferences
     public init(_ key: SwiftUI.LocalizedStringKey, tableName: Swift.String?, bundle: NSBundle?, comment: Swift.StaticString?)
     public func _resolveText(in environment: SwiftUI.EnvironmentValues) -> Swift.String
     public typealias Body = Swift.Never
-    public var body: Swift.Never { get }
 }
 public struct Button<Label: SwiftUI.View>: SwiftUI.View {
     public init(action: @escaping () -> Swift.Void, label: () -> Label)
@@ -597,4 +596,121 @@ extension SwiftUI.CoordinateSpaceProtocol where Self == SwiftUI.GlobalCoordinate
 }
 extension SwiftUI.CoordinateSpaceProtocol where Self == SwiftUI.NamedCoordinateSpace {
     public static func named<Name: Swift.Hashable>(_ name: Name) -> Self
+}
+import GuestDrawing
+extension SwiftUI._ViewInputs {
+    public var environment: OpenAttributeGraph.Attribute<SwiftUI.EnvironmentValues> { get set }
+}
+extension SwiftUI._GraphValue {
+    public func unsafeBitCast<T>(to: T.Type) -> SwiftUI._GraphValue<T>
+}
+public protocol UnaryView: SwiftUI.View {}
+extension SwiftUI.UnaryView {
+    public static func _makeViewList(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs) -> Swift.Int?
+}
+public struct AnyInterfaceIdiom {}
+public struct ArchivedViewInput {
+    public struct Value {}
+    public static var defaultValue: SwiftUI.ArchivedViewInput.Value { get }
+}
+public struct TextLayoutProperties {
+    public init(_ environment: SwiftUI.EnvironmentValues)
+}
+public enum ResolvedTextSuffix { case none }
+public struct _ShapeStyle_Pack {
+    public struct Style {}
+}
+extension SwiftUI.Text {
+    @_silgen_name("$s7SwiftUI4TextV9_makeView4view6inputsAA01_E7OutputsVAA11_GraphValueVyACG_AA01_E6InputsVtFZ")
+    public static func baseView(view: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs
+    public struct ResolveOptions {
+        public init(rawValue: Swift.Int)
+    }
+    public struct ResolvedProperties {
+        public struct Features {
+            public init(rawValue: Swift.UInt16)
+        }
+        public struct CustomAttachments {
+            public init(characterIndices: [Swift.Int])
+        }
+        public struct Transition {}
+    }
+    public func resolveAttributedString(in environment: SwiftUI.EnvironmentValues, includeDefaultAttributes: Swift.Bool, options: SwiftUI.Text.ResolveOptions, idiom: SwiftUI.AnyInterfaceIdiom?) -> NSAttributedString?
+    public struct Layout {
+        @frozen public struct DrawingOptions: Swift.OptionSet {
+            public let rawValue: Swift.UInt32
+            @inlinable public init(rawValue: Swift.UInt32) { self.rawValue = rawValue }
+            @inlinable public static var disablesSubpixelQuantization: Self { Self(rawValue: 1) }
+        }
+        public struct Line {
+            // Payload of the two cases in the pinned Text+Renderer.swift.
+            @frozen public enum Source {
+                case ctLine(Swift.AnyObject, Swift.AnyObject?)
+                case nsLine(Swift.AnyObject)
+            }
+            @_silgen_name("$s7SwiftUI4TextV6LayoutV4LineV5_line6origin14drawingOptionsA2gF33_447E6F0E6658E1F519C7957046696EDBLLO_So7CGPointVAE07DrawingI0VtcAKLlfC")
+            public init(source: SwiftUI.Text.Layout.Line.Source, origin: CGPoint, drawingOptions: SwiftUI.Text.Layout.DrawingOptions)
+            public var source: SwiftUI.Text.Layout.Line.Source {
+                @_silgen_name("$s7SwiftUI4TextV6LayoutV4LineV5_line33_447E6F0E6658E1F519C7957046696EDBLLAgfILLOvg") get
+            }
+            public var origin: CGPoint { get set }
+            public var attributedString: NSAttributedString? { get }
+        }
+        @_silgen_name("$s7SwiftUI4TextV6LayoutV5lines11isTruncated13numberOfLinesAESayAE4LineVG_SbSitc33_447E6F0E6658E1F519C7957046696EDBLlfC")
+        public init(lines: [SwiftUI.Text.Layout.Line], isTruncated: Swift.Bool, numberOfLines: Swift.Int)
+        public var isTruncated: Swift.Bool { get }
+        @inlinable public var startIndex: Swift.Int { 0 }
+        public var endIndex: Swift.Int { get }
+        public subscript(index: Swift.Int) -> SwiftUI.Text.Layout.Line { get }
+    }
+}
+public class ResolvedStyledText {
+    public final var storage: NSAttributedString? { get }
+    public static func styledText(storage: NSAttributedString?, stylePadding: SwiftUI.EdgeInsets, layoutProperties: SwiftUI.TextLayoutProperties, archiveOptions: SwiftUI.ArchivedViewInput.Value, isCollapsible: Swift.Bool, features: SwiftUI.Text.ResolvedProperties.Features, suffix: SwiftUI.ResolvedTextSuffix, attachments: SwiftUI.Text.ResolvedProperties.CustomAttachments, styles: [SwiftUI._ShapeStyle_Pack.Style], transitions: [SwiftUI.Text.ResolvedProperties.Transition]) -> SwiftUI.ResolvedStyledText
+}
+public struct TextProxy {
+    public init(text: SwiftUI.ResolvedStyledText)
+    public var text: SwiftUI.ResolvedStyledText { get }
+    public func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize) -> CGSize
+}
+@frozen public struct GraphicsContext {
+    public var storage: Swift.AnyObject
+    @inlinable public init(guestStorage: Swift.AnyObject) { self.storage = guestStorage }
+}
+// Display list modifier interfaces from OpenSwiftUICore/Render/RendererEffect.
+public struct GeometryProxy {
+    public static var current: SwiftUI.GeometryProxy? { get }
+    public var size: CGSize { get }
+}
+extension SwiftUI.DisplayList {
+    public enum Effect { case identity, opacity(Swift.Float) }
+}
+public struct ScrapeableContent {
+    public enum Content {}
+}
+public protocol PrimitiveViewModifier: SwiftUI.ViewModifier where Self.Body == Swift.Never {}
+public protocol MultiViewModifier: SwiftUI.ViewModifier {}
+extension SwiftUI.MultiViewModifier {
+    public static func _makeViewList(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewListInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewListInputs) -> SwiftUI._ViewListOutputs) -> SwiftUI._ViewListOutputs
+}
+public protocol _RendererEffect: SwiftUI.MultiViewModifier, SwiftUI.PrimitiveViewModifier {
+    func effectValue(size: CGSize) -> SwiftUI.DisplayList.Effect
+    static var isolatesChildPosition: Swift.Bool { get }
+    static var disabledForFlattenedContent: Swift.Bool { get }
+    static var preservesEmptyContent: Swift.Bool { get }
+    static var isScrapeable: Swift.Bool { get }
+    var scrapeableContent: SwiftUI.ScrapeableContent.Content? { get }
+}
+extension SwiftUI._RendererEffect {
+    public static var isolatesChildPosition: Swift.Bool { get }
+    public static var disabledForFlattenedContent: Swift.Bool { get }
+    public static var preservesEmptyContent: Swift.Bool { get }
+    public static var isScrapeable: Swift.Bool { get }
+    public var scrapeableContent: SwiftUI.ScrapeableContent.Content? { get }
+}
+public protocol RendererEffect: SwiftUI.Animatable, SwiftUI._RendererEffect {}
+extension SwiftUI.RendererEffect {
+    public static func _makeView(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs) -> SwiftUI._ViewOutputs
+    public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
 }

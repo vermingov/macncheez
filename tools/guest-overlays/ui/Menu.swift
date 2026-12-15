@@ -111,6 +111,7 @@ public struct CommandMenu<Content: View>: Commands {
 public struct Menu<Label: View, Content: View>: View, MenuEntry {
     private let title: String
     private let content: Content
+    @_silgen_name("$s7SwiftUI4MenuV_7contentACyAA4TextVq_Gqd___q_yXEtcAFRszSyRd__lufC")
     public init<S: StringProtocol>(_ title: S, content: () -> Content) where Label == Text {
         self.title = String(title)
         self.content = content()
@@ -175,6 +176,7 @@ public struct MenuBarExtra<Label: View, Content: View>: Scene {
 }
 
 extension MenuBarExtra where Label == Text {
+    @_silgen_name("$s7SwiftUI12MenuBarExtraVA2A4TextVRszrlE_10isInserted7contentACyAEq_GAA18LocalizedStringKeyV_AA7BindingVySbGq_yXEtcfC")
     public init(_ titleKey: LocalizedStringKey, isInserted: Binding<Bool>, content: () -> Content) {
         let label = Text(titleKey, tableName: nil, bundle: nil, comment: nil)
         title = label._resolveText(in: EnvironmentValues())

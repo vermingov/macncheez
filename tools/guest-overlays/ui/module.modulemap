@@ -4,3 +4,5 @@ module GuestMenuTest { header "test-menu.h" export * }
 module GuestObservers { header "Observers.h" export * }
 module GuestPlaybackTest { header "test-playback.h" export * }
 module GuestPointerTest { header "test-pointer.h" export * }
+module GuestDrawing { header "Drawing.h" export * }
+module GuestRendererTest { header "test-renderer.h" export * }

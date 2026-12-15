@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#import "Panels.h"
+extern NSString *NSApplicationDidUpdateNotification;
+@interface NSNotificationCenter : NSObject
++ (instancetype)defaultCenter;
+- (void)addObserver:(id)obj selector:(SEL)action name:(NSString *)name object:(id)sender;
+- (void)removeObserver:(id)obj;
+@end
+@interface NSObject (Scheduling)
+- (void)performSelector:(SEL)selector withObject:(id)object afterDelay:(double)seconds;
+@end
+@interface NSWindow (PresentationSetup)
+- (void)setContentView:(NSView *)content;
+- (void)setReleasedWhenClosed:(signed char)value;
+- (void)beginSheet:(NSWindow *)sheet completionHandler:(void (^)(long))handler;
+@end
+
+// Hosting another view while the parent graph is still being built can
+// reenter layout. Coalesce changes until the run loop regains control.
+@implementation DarlingPresentationAnchor {
+    PresentationUpdate _update;
+    _Bool _pending;
+    _Bool _changed;
+}
+- (NSView *)hitTest:(CGPoint)point { return 0; }
+- (void)configure:(PresentationUpdate)update {
+    if (!_update && update)
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh:)
+            name:NSApplicationDidUpdateNotification object:[NSApplication sharedApplication]];
+    if (!update) [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _update = update;
+    _changed = 1;
+    [self refresh:0];
+}
+- (void)refresh:(id)sender {
+    if (!_update || _pending) return;
+    _pending = 1;
+    [self performSelector:@selector(reconcile:) withObject:0 afterDelay:0];
+}
+- (void)reconcile:(id)sender {
+    _Bool changed = _changed;
+    _changed = _pending = 0;
+    if (_update) _update([self window], changed);
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self refresh:0];
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+@end
+
+NSWindow *createSheet(NSView *host) {
+    CGSize size = [host intrinsicContentSize];
+    if (!(size.width > 0 && size.width < 1e6)) size.width = 400;
+    if (!(size.height > 0 && size.height < 1e6)) size.height = 240;
+    NSWindow *sheet = [[NSWindow alloc] initWithContentRect:(CGRect){{0,0}, size}
+        styleMask:64 backing:2 defer:0];
+    [sheet setReleasedWhenClosed:0];
+    [sheet setContentView:host];
+    return sheet;
+}
+void showSheet(NSWindow *parent, NSWindow *sheet, void (^completion)(void)) {
+    [parent beginSheet:sheet completionHandler:^(long result) { completion(); }];
+}

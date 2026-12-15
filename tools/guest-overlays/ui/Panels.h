@@ -240,3 +240,19 @@ typedef void (^HoverUpdate)(_Bool inside, CGPoint windowPoint);
 @end
 extern CGPoint hoverPosition(NSView *view, CGPoint windowPoint, NSView *_Nullable origin, _Bool global);
 #pragma clang assume_nonnull end
+@interface NSView (Opacity)
+- (double)alphaValue;
+@end
+#pragma clang assume_nonnull begin
+@interface NSWindow (Presentation)
+- (NSWindow *_Nullable)attachedSheet;
+- (void)endSheet:(NSWindow *)window;
+- (void)close;
+@end
+typedef void (^PresentationUpdate)(NSWindow *_Nullable, _Bool);
+@interface DarlingPresentationAnchor : NSView
+- (void)configure:(PresentationUpdate _Nullable)update;
+@end
+extern NSWindow *createSheet(NSView *host);
+extern void showSheet(NSWindow *parent, NSWindow *sheet, void (^completion)(void));
+#pragma clang assume_nonnull end

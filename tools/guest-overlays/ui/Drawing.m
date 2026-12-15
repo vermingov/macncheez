@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#import "Drawing.h"
+
+typedef struct { long location, length; } Range;
+extern void CFRelease(const void *);
+extern const void *CTTypesetterCreateWithAttributedString(NSAttributedString *);
+extern long CTTypesetterSuggestLineBreak(const void *, long, double);
+extern long CTTypesetterSuggestClusterBreak(const void *, long, double);
+extern const void *CTTypesetterCreateLine(const void *, Range);
+extern double CTLineGetTypographicBounds(const void *, double *, double *, double *);
+extern void CTLineDraw(const void *, void *);
+extern void CGContextSaveGState(void *);
+extern void CGContextRestoreGState(void *);
+extern void CGContextConcatCTM(void *, CGAffineTransform);
+extern void CGContextScaleCTM(void *, double, double);
+extern void CGContextTranslateCTM(void *, double, double);
+extern void CGContextSetAlpha(void *, double);
+extern void CGContextSetTextPosition(void *, double, double);
+extern void CGContextSetTextMatrix(void *, CGAffineTransform);
+extern CGAffineTransform CGContextGetTextMatrix(void *);
+extern CGPoint CGContextGetTextPosition(void *);
+extern void CGContextSetShouldSubpixelQuantizeFonts(void *, signed char);
+extern void *NSCurrentGraphicsPort(void);
+
+CGSize layoutLines(NSAttributedString *text, CGSize limit, LineHandler handler, _Bool *truncated) {
+    long count = [text length], start = 0;
+    CGSize result = {0, 0};
+    if (truncated) *truncated = 0;
+    if (!count) return result;
+    const void *typesetter = CTTypesetterCreateWithAttributedString(text);
+    if (!typesetter) return result;
+    while (start < count && limit.width > 0) {
+        long length = CTTypesetterSuggestLineBreak(typesetter, start, limit.width);
+        if (length <= 0) length = CTTypesetterSuggestClusterBreak(typesetter, start, limit.width);
+        if (length <= 0 || length > count - start) break;
+        const void *line = CTTypesetterCreateLine(typesetter, (Range){start, length});
+        if (!line) break;
+        double ascent = 0, descent = 0, leading = 0;
+        double width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+        double height = ascent + descent + leading;
+        if (result.height + height > limit.height) {
+            CFRelease(line);
+            break;
+        }
+        if (handler) handler((__bridge id)line, (CGPoint){0, result.height + ascent});
+        result.height += height;
+        if (width > result.width) result.width = width;
+        CFRelease(line);
+        start += length;
+    }
+    CFRelease(typesetter);
+    if (truncated) *truncated = start < count;
+    return result;
+}
+
+void paintTextLine(void *ctx, id line, CGPoint origin, _Bool precise,
+                   CGAffineTransform transform, double opacity) {
+    CGAffineTransform original = CGContextGetTextMatrix(ctx);
+    CGPoint position = CGContextGetTextPosition(ctx);
+    CGContextSaveGState(ctx);
+    CGContextConcatCTM(ctx, transform);
+    CGContextSetAlpha(ctx, opacity);
+    if (precise) CGContextSetShouldSubpixelQuantizeFonts(ctx, 0);
+    // AppKit and SwiftUI have a downward-pointing y axis here. Core Text
+    // draws glyphs upward from a baseline in the local drawing space.
+    CGContextTranslateCTM(ctx, origin.x, origin.y);
+    CGContextScaleCTM(ctx, 1, -1);
+    CGContextSetTextMatrix(ctx, (CGAffineTransform){1,0,0,1,0,0});
+    CGContextSetTextPosition(ctx, 0, 0);
+    CTLineDraw((__bridge const void *)line, ctx);
+    CGContextRestoreGState(ctx);
+    CGContextSetTextMatrix(ctx, original);
+    CGContextSetTextPosition(ctx, position.x, position.y);
+}
+
+@interface NSView (Drawing)
+- (void)setNeedsDisplay:(signed char)value;
+@end
+@implementation DarlingDrawingSurface {
+    PaintHandler _paint;
+}
+- (signed char)isFlipped { return 1; }
+- (void)setPaint:(PaintHandler)paint {
+    _paint = paint;
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsDisplay:1];
+}
+- (void)drawRect:(CGRect)dirty {
+    void *context = NSCurrentGraphicsPort();
+    if (context && _paint) _paint(context, [self bounds].size);
+}
+@end

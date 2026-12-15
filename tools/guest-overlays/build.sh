@@ -322,9 +322,9 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Presentation.swift" "$u/Image.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
-    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lOpenAttributeGraph -framework QuartzCore -framework AppKit -framework CoreFoundation)
+    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lOpenAttributeGraph -framework CoreText -framework CoreGraphics -framework QuartzCore -framework AppKit -framework CoreFoundation)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
     "${objc[@]}" "$u/test-storage.m" -o build/test-storage.o
     "${objc[@]}" "$u/Rows.m" -o build/Rows.o
@@ -332,20 +332,26 @@ swiftui() {
     "${objc[@]}" "$u/Menus.m" -o build/Menus.o
     "${objc[@]}" "$u/Playback.m" -o build/Playback.o
     "${objc[@]}" "$u/Hover.m" -o build/Hover.o
+    "${objc[@]}" "$u/Drawing.m" -o build/Drawing.o
+    "${objc[@]}" "$u/Presentation.m" -o build/Presentation.o
+    "${objc[@]}" "$u/Image.m" -o build/Image.o
     base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
-        build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        -alias '_$s7SwiftUI17EnvironmentValuesVAAE7dismissAA13DismissActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV7dismissAA13DismissActionVvpMV' \
+        build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Presentation.o build/Image.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     local test
     local -a extras
-    for test in grid gradient keyframes playback pointer split scroll editor menu; do
+    for test in grid gradient keyframes playback pointer renderer effects presentation image split scroll editor menu; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()
         if [[ $test == scroll ]]; then extras+=(build/TestWheel.o); fi
         "${ldobjc[@]}" "build/Test${test^}.o" "${extras[@]}" build/SwiftUI "${deps[@]}" -o "build/test-$test"
     done
+    python3 -I "$u/select-conformances.py"
+    install -m 644 build/SwiftUIBase-selected "$root$fw/SwiftUIBase"
     install -m 644 build/SwiftUI "$root$fw/SwiftUI"
 }
 

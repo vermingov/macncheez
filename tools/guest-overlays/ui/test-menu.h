@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "Panels.h"
+#import "Drawing.h"
 #import "Preferences.h"
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 extern void *OAGGraphCreate(void);
@@ -48,9 +49,6 @@ static inline long commandCount(NSMenu *_Nonnull menu) { return [menu numberOfIt
 @end
 @interface NSString (TestStrings)
 - (signed char)isEqualToString:(NSString *)other;
-@end
-@interface NSAttributedString : NSObject
-- (NSString *)string;
 @end
 static inline _Bool checkStringFallback(void) {
     NSBundle *bundle = [NSBundle mainBundle];
