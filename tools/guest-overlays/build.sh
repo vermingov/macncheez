@@ -125,6 +125,23 @@ indicator() {
     "${ldobjc[@]}" -framework AppKit build/test-indicator.o -o build/test-indicator
 }
 
+geometry() {
+    local lib=$swift/libswiftCoreGraphics.dylib base=$swift/libCGBase.dylib
+    local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library
+                    -module-name CoreGraphics "$src/CGFloat.swift")
+    "${frontend[@]}" -primary-file "$src/Geometry.swift" -o build/Geometry.o
+    "${frontend[@]}" "$src/Geometry.swift" -primary-file "$src/test-geometry.swift" -o build/TestGeometry.o
+    "${cc[@]}" "$src/test-geometry.c" -o build/test-geometry.o
+    "${cc[@]}" -fvisibility=hidden "$src/RectKeys.c" -o build/RectKeys.o
+    local graphics=(-framework CoreGraphics -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore -lswiftCoreFoundation)
+    base_library "$lib" "$base" swiftCoreGraphics
+    "${ld[@]}" -dylib -install_name "$lib" -compatibility_version 1 -current_version 1 \
+        build/Geometry.o build/RectKeys.o "${graphics[@]}" -reexport_library "$root$base" -o build/libswiftCoreGraphics.dylib
+    "${ld[@]}" build/test-geometry.o build/TestGeometry.o build/libswiftCoreGraphics.dylib \
+        "${graphics[@]}" -o build/test-geometry
+    install -m644 build/libswiftCoreGraphics.dylib "$root$lib"
+}
+
 directory() {
     local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
     base_library "$lib" "$base" swiftFoundation
@@ -217,5 +234,6 @@ directory
 sample
 writer
 indicator
+geometry
 logstore
 requirements
