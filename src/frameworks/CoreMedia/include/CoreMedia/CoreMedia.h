@@ -83,7 +83,6 @@ void* CMBlockBufferAppendMemoryBlock(void);
 void* CMBlockBufferCreateContiguous(void);
 void* CMBlockBufferCreateEmpty(void);
 void* CMBlockBufferCreateWithBufferReference(void);
-void* CMBlockBufferReplaceDataBytes(void);
 void* CMBufferQueueCallForEachBuffer(void);
 void* CMBufferQueueContainsEndOfData(void);
 void* CMBufferQueueCreate(void);

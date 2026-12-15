@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+src=$(cd "$(dirname "$0")" && pwd)
+tool=$PWD/build/swift633/usr
+interfaces=$src/../../src/external/swift/stdlib-modules
+resources=$PWD/build/darwin-resources
+if [[ ! -x "$tool/bin/swift-frontend" || ! -d "$tool/lib/swift/shims" ]]; then
+    echo 'Install the Swift 6.3.3 toolchain under build/swift633 (see README.md).' >&2
+    exit 1
+fi
+if [[ ! -f $interfaces/Swift.swiftmodule/x86_64-apple-macos.swiftinterface ]]; then
+    echo 'Initialize the pinned src/external/swift submodule first.' >&2
+    exit 1
+fi
+# Use Darling's runtime interfaces and only the compiler shims from Linux.
+mkdir -p "$resources"
+ln -sfn "$interfaces" "$resources/macosx"
+ln -sfn "$tool/lib/swift/shims" "$resources/shims"
+exec "$tool/bin/swift-frontend" -target x86_64-apple-macosx26.0 \
+    -resource-dir "$resources" -module-cache-path "$PWD/build/darwin-module-cache" \
+    -Xcc -isystem -Xcc "$(clang -print-resource-dir)/include" \
+    -O -enable-library-evolution -disable-implicit-concurrency-module-import \
+    -disable-implicit-string-processing-module-import "$@"

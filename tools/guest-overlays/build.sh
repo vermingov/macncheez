@@ -1,0 +1,139 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build against a private, stopped x86-64 Darling prefix. Run from the
+# directory containing the runtime, guest launcher and persistent build cache.
+set -euo pipefail
+src=$(cd "$(dirname "$0")" && pwd)
+root="$PWD/runtime/opt/darling/libexec/darling"
+swift=/usr/lib/swift
+frameworks=/System/Library/Frameworks
+[[ -d "$root$swift" && -x ./darling && -x ./stop ]] || {
+    echo 'Expected private runtime, darling and stop in the current directory.' >&2
+    exit 1
+}
+mkdir -p build
+./stop
+trap './stop' EXIT
+cc=(clang -target x86_64-apple-macos26.4 -Wall -Werror -c)
+objc=("${cc[@]}" -fblocks -fobjc-arc)
+ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains
+    -platform_version macos 26.4 26.4 -syslibroot "$root"
+    -L"$root/usr/lib" -F"$root$frameworks" -lSystem)
+ldobjc=("${ld[@]}" -lobjc -framework Foundation)
+
+# Keep the nightly as the base for every rebuild. Give its slice a unique
+# install name so the new library can reexport it without a dependency cycle.
+base_library() {
+    local original=$1 base=$2 backup=build/$3.original
+    if [[ ! -e $backup ]]; then
+        [[ ! -e "$root$base" ]] || { echo "Missing backup $backup" >&2; exit 1; }
+        cp "$root$original" "$backup"
+    fi
+    local slice=build/${base##*/}
+    llvm-lipo -thin x86_64 "$backup" -output "$slice"
+    timeout -s KILL 30 ./darling shell /usr/bin/install_name_tool -id "$base" "$slice" </dev/null
+    ./stop
+    install -m 644 "$slice" "$root$base"
+}
+
+sample() {
+    local fw=$frameworks/CoreMedia.framework/Versions/A
+    local lib=$swift/libswiftCoreMedia.dylib base=$swift/libCoreMediaBase.dylib
+    local media=(-framework CoreMedia -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore)
+    local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library)
+    "${frontend[@]}" -module-name CoreMedia -emit-module-path build/CoreMedia.swiftmodule \
+        "$src/Media.swift" -o build/Media.o
+    "${frontend[@]}" -I build -module-name GuestTest "$src/test-format.swift" -o build/TestFormat.o
+    "${cc[@]}" "$src/test-sample.c" -o build/test-sample.o
+    "${cc[@]}" -I"$src/modules" -DDARLING_STANDALONE_OVERLAY \
+        "$src/../../src/frameworks/CoreMedia/src/CMBlockBufferReplace.c" -o build/Replace.o
+    base_library "$fw/CoreMedia" "$fw/CoreMediaBase" CoreMedia
+    "${ld[@]}" -dylib -install_name "$fw/CoreMedia" -compatibility_version 1.0 \
+        -current_version 1.0 build/Replace.o -reexport_library "$root$fw/CoreMediaBase" -o build/CoreMedia
+    install -m 644 build/CoreMedia "$root$fw/CoreMedia"
+    base_library "$lib" "$base" swiftCoreMedia
+    "${ld[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 \
+        build/Media.o "${media[@]}" -reexport_library "$root$base" -o build/libswiftCoreMedia.dylib
+    "${ld[@]}" build/test-sample.o build/TestFormat.o "${media[@]}" build/libswiftCoreMedia.dylib -o build/test-sample
+    install -m 644 build/libswiftCoreMedia.dylib "$root$lib"
+}
+
+intents() {
+    local fw=$frameworks/Intents.framework
+    mkdir -p "$root$fw/Versions/A"
+    "${objc[@]}" "$src/Intents.m" -o build/Intents.o
+    "${ldobjc[@]}" -dylib -install_name "$fw/Versions/A/Intents" \
+        -compatibility_version 1.0 -current_version 1.0 build/Intents.o -o build/Intents
+    install -m 644 build/Intents "$root$fw/Versions/A/Intents"
+    ln -sfn A "$root$fw/Versions/Current"
+    ln -sfn Versions/Current/Intents "$root$fw/Intents"
+    "${objc[@]}" "$src/test-intents.m" -o build/test-intents.o
+    "${ldobjc[@]}" build/test-intents.o -framework Intents -o build/test-intents
+}
+
+sink() {
+    local fw=$frameworks/AVFAudio.framework/Versions/A
+    base_library "$fw/AVFAudio" "$fw/AVFAudioBase" AVFAudio
+    "${objc[@]}" -I"$src" -DDARLING_STANDALONE_OVERLAY \
+        "$src/../../src/frameworks/AVFAudio/src/AVAudioSinkNode.m" -o build/Sink.o
+    "${ldobjc[@]}" -dylib -install_name "$fw/AVFAudio" -compatibility_version 1.0 \
+        -current_version 2.0 build/Sink.o -reexport_library "$root$fw/AVFAudioBase" -o build/AVFAudio
+    install -m 644 build/AVFAudio "$root$fw/AVFAudio"
+    "${objc[@]}" "$src/test-sink.m" -o build/test-sink.o
+    "${ldobjc[@]}" build/test-sink.o -framework AVFAudio -o build/test-sink
+}
+
+directory() {
+    local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
+    base_library "$lib" "$base" swiftFoundation
+    mkdir -p build/sort
+    local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library)
+    "${frontend[@]}" -module-name Foundation -emit-module-path build/sort/Foundation.swiftmodule \
+        "$src/Comparator.swift" -o build/Comparator.o
+    "${frontend[@]}" -I build/sort -module-name SortTest "$src/test-sort.swift" -o build/TestSort.o
+    "${objc[@]}" "$src/Directory.m" -o build/Directory.o
+    "${cc[@]}" -fvisibility=hidden "$src/IDNA.c" -o build/IDNA.o
+    "$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library "$src/Encoding.swift" -o build/Encoding.o
+    "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 \
+        -current_version 1349.0 build/Comparator.o build/Directory.o build/IDNA.o build/Encoding.o -licucore \
+        -L"$root$swift" -lswiftCore -reexport_library "$root$base" -o build/libswiftFoundation.dylib
+    install -m 644 build/libswiftFoundation.dylib "$root$lib"
+    "${objc[@]}" "$src/test-url.m" -o build/test-url.o
+    "${ldobjc[@]}" build/test-url.o build/TestSort.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-url
+}
+
+logstore() {
+    local lib=$swift/libswiftOSLog.dylib
+    local logs=(-framework OSLog "$root$swift/libswiftCore.dylib" "$root$swift/libswiftFoundation.dylib")
+    "${objc[@]}" "$src/LogStore.m" -o build/LogStore.o
+    "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 \
+        -current_version 1.0 build/LogStore.o "${logs[@]}" -o build/libswiftOSLog.dylib
+    "${objc[@]}" "$src/test-log.m" -o build/test-log.o
+    "${ldobjc[@]}" build/test-log.o build/libswiftOSLog.dylib "${logs[@]}" -o build/test-log
+    install -m 644 build/libswiftOSLog.dylib "$root$lib"
+}
+
+requirements() {
+    local name=LightweightCodeRequirements
+    local fw=$frameworks/$name.framework
+    local signing=(-framework Security -framework CoreFoundation -lobjc -L"$root$swift" -lswiftCore)
+    local frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library)
+    "${frontend[@]}" -module-name "$name" -emit-module-path "build/$name.swiftmodule" \
+        "$src/Requirements.swift" -o build/Requirements.o
+    "${cc[@]}" -fvisibility=hidden "$src/Signing.c" -o build/Signing.o
+    "${ld[@]}" -dylib -install_name "$fw/Versions/A/$name" -compatibility_version 1.0 \
+        -current_version 1.0 build/Requirements.o build/Signing.o "${signing[@]}" -o "build/$name"
+    "${frontend[@]}" -I build -module-name SigningTest "$src/test-requirements.swift" -o build/TestSigning.o
+    "${cc[@]}" "$src/test-signing.c" -o build/test-signing.o
+    "${ld[@]}" build/test-signing.o build/TestSigning.o "build/$name" "${signing[@]}" -o build/test-signing
+    install -Dm644 "build/$name" "$root$fw/Versions/A/$name"
+    ln -sfn A "$root$fw/Versions/Current"
+    ln -sfn "Versions/Current/$name" "$root$fw/$name"
+}
+
+intents
+sink
+directory
+sample
+logstore
+requirements

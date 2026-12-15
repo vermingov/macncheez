@@ -1,0 +1,3 @@
+module GuestMedia { header "Media.h" export * }
+module GuestSigning { header "Signing.h" export * }
+module GuestIDNA { header "IDNA.h" export * }

@@ -323,11 +323,6 @@ void* CMBlockBufferCreateWithBufferReference(void) {
     return NULL;
 }
 
-void* CMBlockBufferReplaceDataBytes(void) {
-    if (verbose) puts("STUB: CMBlockBufferReplaceDataBytes called");
-    return NULL;
-}
-
 void* CMBufferQueueCallForEachBuffer(void) {
     if (verbose) puts("STUB: CMBufferQueueCallForEachBuffer called");
     return NULL;
