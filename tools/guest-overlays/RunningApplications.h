@@ -17,3 +17,11 @@
 + (instancetype)sharedWorkspace;
 - (NSArray *)runningApplications;
 @end
+@class NSURL;
+@interface UTType : NSObject
+- (NSString *)identifier;
+@end
+@interface NSWorkspace (ContentTypes)
+- (NSURL *)URLForApplicationWithBundleIdentifier:(NSString *)identifier;
+- (NSURL *)URLForApplicationToOpenContentType:(UTType *)type;
+@end

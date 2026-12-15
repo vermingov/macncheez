@@ -514,3 +514,9 @@ for a steady caret. The change notification is delivered when the effective
 guest preference changes. AppKit restarts its timer on the main thread.
 The content test toggles and restores the guest preference, waiting for both
 asynchronous notifications. The indicator test uses blinking defaults.
+
+The [workspace content type lookup](https://developer.apple.com/documentation/appkit/nsworkspace)
+passes UTType identifiers to Launch Services. A user-selected role handler
+takes precedence over the registered application for the type. The workspace
+test checks missing input and a real folder type without opening any URL.
+The multiple-handler enumeration API remains incomplete in Launch Services.

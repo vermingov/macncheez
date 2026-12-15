@@ -2,6 +2,10 @@
 #import "RunningApplications.h"
 extern int puts(const char *);
 extern int getpid(void);
+extern UTType *const UTTypeFolder;
+@interface NSURL : NSObject
+- (signed char)isFileURL;
+@end
 @interface NSApplication : NSObject
 + (instancetype)sharedApplication;
 @end
@@ -56,6 +60,10 @@ int main(int argc, char **argv) {
             return 0;
         }
         NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+        if ([workspace URLForApplicationToOpenContentType:0]) return 9;
+        NSURL *folderApp = [workspace URLForApplicationToOpenContentType:UTTypeFolder];
+        if (!UTTypeFolder || (folderApp && !folderApp.isFileURL)) return 10;
+        if (folderApp) puts("AppKit resolved a folder handler through Launch Services");
         NSArray *before = workspace.runningApplications;
         if (occurrences(before, getpid()) != 1) return 1;
         if (![before isEqualToArray:workspace.runningApplications]) return 2;

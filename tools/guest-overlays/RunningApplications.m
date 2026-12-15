@@ -82,3 +82,19 @@ static NSArray *applications;
     }
 }
 @end
+
+extern const void *LSCopyDefaultRoleHandlerForContentType(const void *, unsigned);
+extern const void *LSCopyDefaultApplicationURLForContentType(const void *, unsigned, void *);
+
+@implementation MacWorkspace (ContentTypes)
+- (NSURL *)URLForApplicationToOpenContentType:(UTType *)type {
+    NSString *identifier = type.identifier;
+    if (!identifier) return 0;
+    // The guest role handler checks user overrides before declared types.
+    // A stale association can refer to an application no longer present.
+    const void *uti = (__bridge const void *)identifier;
+    NSString *handler = (__bridge_transfer NSString *)LSCopyDefaultRoleHandlerForContentType(uti, UINT_MAX);
+    NSURL *url = handler ? [self URLForApplicationWithBundleIdentifier:handler] : 0;
+    return url ?: (__bridge_transfer NSURL *)LSCopyDefaultApplicationURLForContentType(uti, UINT_MAX, 0);
+}
+@end

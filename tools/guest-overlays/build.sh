@@ -207,12 +207,12 @@ indicator() {
     "${objc[@]}" "$src/RunningApplications.m" -o build/RunningApplications.o
     "${ldobjc[@]}" -dylib -install_name "$fw/AppKit" -current_version 1499.11 \
         -compatibility_version 45 -reexport_library "$root$fw/AppKitBase" \
-        build/InsertionIndicator.o build/RunningApplications.o -framework Accessibility -o build/AppKit
+        build/InsertionIndicator.o build/RunningApplications.o -framework CoreServices -framework Accessibility -o build/AppKit
     install -m644 build/AppKit "$root$fw/AppKit"
     "${objc[@]}" "$src/test-indicator.m" -o build/test-indicator.o
     "${ldobjc[@]}" -framework AppKit build/test-indicator.o -o build/test-indicator
     "${objc[@]}" "$src/test-workspace.m" -o build/test-workspace.o
-    "${ldobjc[@]}" -framework AppKit build/test-workspace.o -o build/test-workspace
+    "${ldobjc[@]}" -framework AppKit -framework UniformTypeIdentifiers build/test-workspace.o -o build/test-workspace
 }
 
 geometry() {
