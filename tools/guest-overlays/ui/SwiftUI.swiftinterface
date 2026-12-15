@@ -363,16 +363,6 @@ import GuestPreferences
     public func _resolveText(in environment: SwiftUI.EnvironmentValues) -> Swift.String
     public typealias Body = Swift.Never
 }
-public struct Button<Label: SwiftUI.View>: SwiftUI.View {
-    public init(action: @escaping () -> Swift.Void, label: () -> Label)
-    public var body: some SwiftUI.View { get }
-    public var label: Label {
-        @_silgen_name("$s7SwiftUI6ButtonV5label33_D1842168B44384BD6B0BCFFB3F075327LLxvg") get
-    }
-    public var action: () -> Swift.Void {
-        @_silgen_name("$s7SwiftUI6ButtonV6action33_D1842168B44384BD6B0BCFFB3F075327LLyycvg") get
-    }
-}
 public struct Divider: SwiftUI.View {
     public init()
     public typealias Body = Swift.Never
@@ -782,4 +772,64 @@ public struct GraphicsImage {
         public var baselineOffset: CoreGraphics.CGFloat { get }
     }
     public func resolve(in context: SwiftUI.ImageResolutionContext) -> SwiftUI.Image.Resolved
+}
+
+public struct EnvironmentReader<Content: SwiftUI.View>: SwiftUI.View {
+    public init(_ content: @escaping (SwiftUI.EnvironmentValues) -> Content)
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+public protocol PrimitiveView: SwiftUI.View where Self.Body == Swift.Never {}
+public protocol ViewAlias: SwiftUI.PrimitiveView { init() }
+public struct ButtonRole: Swift.Equatable {
+    public static let destructive: SwiftUI.ButtonRole
+    public static let cancel: SwiftUI.ButtonRole
+    public static func == (lhs: Self, rhs: Self) -> Swift.Bool
+}
+public struct PrimitiveButtonStyleConfiguration {
+    public struct Label: SwiftUI.ViewAlias {
+        public init()
+        public typealias Body = Swift.Never
+        public var body: Swift.Never { get }
+    }
+    public init(role: SwiftUI.ButtonRole?, action: @escaping () -> Swift.Void)
+    public var label: SwiftUI.PrimitiveButtonStyleConfiguration.Label { get }
+    public var role: SwiftUI.ButtonRole? { get }
+    public func trigger()
+}
+public protocol PrimitiveButtonStyle {
+    associatedtype Body: SwiftUI.View
+    func makeBody(configuration: SwiftUI.PrimitiveButtonStyleConfiguration) -> Self.Body
+    typealias Configuration = SwiftUI.PrimitiveButtonStyleConfiguration
+}
+public struct PlainButtonStyle: SwiftUI.PrimitiveButtonStyle {
+    public init()
+    public func makeBody(configuration: SwiftUI.PrimitiveButtonStyleConfiguration) -> some SwiftUI.View
+}
+public struct BorderlessButtonStyle: SwiftUI.PrimitiveButtonStyle {
+    public init()
+    public func makeBody(configuration: SwiftUI.PrimitiveButtonStyleConfiguration) -> some SwiftUI.View
+}
+public struct BorderedProminentButtonStyle: SwiftUI.PrimitiveButtonStyle {
+    public init()
+    public func makeBody(configuration: SwiftUI.PrimitiveButtonStyleConfiguration) -> some SwiftUI.View
+}
+extension SwiftUI.View {
+    public func viewAlias<A: SwiftUI.ViewAlias, V: SwiftUI.View>(_ alias: A.Type, _ source: () -> V) -> some SwiftUI.View
+    public func onTapGesture(count: Swift.Int, perform action: @escaping () -> Swift.Void) -> some SwiftUI.View
+    public func foregroundColor(_ color: SwiftUI.Color?) -> some SwiftUI.View
+    public func padding(_ length: CoreGraphics.CGFloat) -> some SwiftUI.View
+    public func background<V: SwiftUI.View>(_ view: V, alignment: SwiftUI.Alignment) -> some SwiftUI.View
+}
+extension SwiftUI.EnvironmentValues {
+    public var isEnabled: Swift.Bool { get set }
+    public var accentColor: SwiftUI.Color? { get set }
+    public var tintColor: SwiftUI.Color? { get set }
+}
+extension SwiftUI.Color {
+    public func opacity(_ opacity: Swift.Double) -> SwiftUI.Color
+}
+public enum RoundedCornerStyle { case circular, continuous }
+extension SwiftUI.Path {
+    public init(roundedRect: CGRect, cornerRadius: CoreGraphics.CGFloat, style: SwiftUI.RoundedCornerStyle)
 }

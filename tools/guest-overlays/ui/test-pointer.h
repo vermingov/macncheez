@@ -42,3 +42,30 @@ static inline int checkTracking(NSView *view, int step, CGPoint point) {
         count += checkTracking([children objectAtIndex:i], step, point);
     return count;
 }
+
+@interface NSView (FixtureGestures)
+- (NSArray *)gestureRecognizers;
+@end
+@interface NSEvent (FixtureTap)
++ (instancetype)mouseEventWithType:(unsigned long)type location:(CGPoint)point
+    modifierFlags:(unsigned long)flags window:(NSWindow *)window clickCount:(long)count
+    deltaX:(double)x deltaY:(double)y;
+@end
+@interface NSObject (FixtureTap)
+- (void)mouseDown:(NSEvent *)event;
+- (void)mouseUp:(NSEvent *)event;
+@end
+static inline long tapHostedView(NSView *view, CGPoint point) {
+    CGPoint location = [view convertPoint:point toView:0];
+    NSArray *recognizers = [view gestureRecognizers];
+    for (long type = 1; type <= 2; type++) {
+        NSEvent *event = [NSEvent mouseEventWithType:type location:location modifierFlags:0
+                                    window:[view window] clickCount:1 deltaX:0 deltaY:0];
+        for (long i = 0; i < [recognizers count]; i++) {
+            id recognizer = [recognizers objectAtIndex:i];
+            if (type == 1) [recognizer mouseDown:event];
+            else [recognizer mouseUp:event];
+        }
+    }
+    return [recognizers count];
+}
