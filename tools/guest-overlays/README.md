@@ -241,3 +241,9 @@ Run build/test-scroll under Xvfb. It starts at the bottom of 100 rows, scrolls m
 [List(selection:content:)](https://developer.apple.com/documentation/swiftui/list/init(selection:content:)) uses the lazy scroll row host with full-width rows and native AppKit selection fills. The pinned _VariadicView_Children.Element traits supply explicit tags, falling back to typed element IDs. Sidebar style adds spacing and padding. A rectangular content shape makes the entire row selectable. Visible selection backgrounds check the binding on application updates and release callbacks when dismantled.
 
 Run build/test-list under Xvfb. It checks mounted row count, selection and highlight changes with a tap far from the label, clearing the binding, explicit tags that differ from IDs, and a second list using ForEach IDs. One development run exited with status 139 without a backtrace. Four immediate reruns of the unchanged test passed. Multi-selection, keyboard navigation and reordering are incomplete.
+
+## Primary toolbar groups
+
+[ToolbarItemGroup](https://developer.apple.com/documentation/swiftui/toolbaritemgroup) lays out SwiftUI content horizontally inside an NSHostingView. A coordinator installs the view as the leading custom item of a native [NSToolbar](https://developer.apple.com/documentation/appkit/nstoolbar) and restores the previous toolbar on detachment. The mounted item uses the source environment. The builder currently supports one primary action group. Other placements, multiple simultaneous toolbar modifiers and user customization are incomplete.
+
+Run build/test-toolbar under Xvfb. It checks the custom item's window and size, sends a local click to the hosting view's recognizer, checks for one action and removes the modifier.

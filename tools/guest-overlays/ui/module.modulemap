@@ -10,3 +10,4 @@ module GuestHosting { header "Hosting.h" export * }
 module GuestHostingTest { header "test-hosting.h" export * }
 module GuestShaders { header "Shaders.h" export * }
 module GuestAccessibility { header "Accessibility.h" export * }
+module GuestToolbar { header "Toolbar.h" export * }
