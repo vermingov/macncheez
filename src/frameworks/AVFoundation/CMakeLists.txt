@@ -128,6 +128,7 @@ add_framework(AVFoundation
         src/AVAssetWriterInternal.m
         src/AVAssetWriter.m
         src/AVAssetWriterMux.c
+        src/AVAssetExportMux.c
         src/AVAssetWriterInterleaving.m
         src/AVAssetWriterPrivate.m
         src/AVAssetWriterUnknownHelper.m

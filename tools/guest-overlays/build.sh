@@ -410,6 +410,23 @@ video_properties() {
     "${ld[@]}" build/test-vtrate.o -framework VideoToolbox -framework CoreFoundation -o build/test-vtrate
 }
 
+asset_export() {
+    local lib=$swift/libswiftAVFoundation.dylib base=$swift/libAVFoundationBase.dylib
+    local d=$src/../../src/frameworks/AVFoundation
+    local frontend=("$src/swift-darwin" -I build/ui-modules -I "$src/ui" -I "$src/modules" -emit-object -parse-as-library)
+    local deps=(-framework AVFoundation -framework CoreMedia -L"$root$swift" -lswiftCore -lswiftFoundation -lswift_Concurrency)
+    "${objc[@]}" "$src/Export.m" -o build/Export.o
+    "${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src" -Ibuild "$d/src/AVAssetExportMux.c" -o build/ExportMux.o
+    "${frontend[@]}" -module-name AVFoundation -emit-module-path build/AVFoundation.swiftmodule "$src/Asset.swift" -o build/Asset.o
+    "${frontend[@]}" -I build -module-name GuestAssetTest "$src/test-asset.swift" -o build/TestAsset.o
+    base_library "$lib" "$base" swiftAVFoundation
+    "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 1.0 -current_version 1.0 \
+        build/{Asset,Export,ExportMux}.o "${deps[@]}" "$root/usr/lib/native/"lib{avformat,avcodec,avutil}.dylib \
+        -reexport_library "$root$base" -o build/libswiftAVFoundation.dylib
+    install -m 644 build/libswiftAVFoundation.dylib "$root$lib"
+    "${ldobjc[@]}" build/TestAsset.o "${deps[@]}" build/libswiftAVFoundation.dylib -o build/test-asset
+}
+
 intents
 sink
 directory
@@ -425,3 +442,4 @@ requirements
 network
 observers
 swiftui
+asset_export

@@ -11,5 +11,19 @@
 
 int main(void) {
     printf("#define AVAW_METADATA_OFFSET %zu\n", offsetof(AVFormatContext, metadata));
+#define OFFSET(type, field) printf("#define OFFSET_" #type "_" #field " %zu\n", offsetof(type, field))
+    OFFSET(AVFormatContext, pb);
+    OFFSET(AVFormatContext, nb_streams);
+    OFFSET(AVFormatContext, streams);
+    OFFSET(AVFormatContext, metadata);
+    OFFSET(AVStream, codecpar);
+    OFFSET(AVStream, time_base);
+    OFFSET(AVStream, avg_frame_rate);
+    OFFSET(AVStream, metadata);
+    OFFSET(AVCodecParameters, codec_tag);
+    OFFSET(AVPacket, stream_index);
+    OFFSET(AVPacket, pos);
+    OFFSET(AVIOContext, buffer);
+    OFFSET(AVIOContext, error);
     return 0;
 }
