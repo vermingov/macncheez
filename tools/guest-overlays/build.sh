@@ -156,6 +156,18 @@ frame_rate() {
     install -m644 build/libswiftQuartzCore.dylib "$root$lib"
 }
 
+desktop() {
+    local fw=$frameworks/CoreGraphics.framework/Versions/A
+    "${cc[@]}" "$src/desktop/Desktop.c" -o build/Desktop.o
+    "${cc[@]}" "$src/desktop/test-desktop.c" -o build/test-desktop.o
+    base_library "$fw/CoreGraphics" "$fw/GraphicsBase" CoreGraphics
+    "${ld[@]}" -dylib -install_name "$fw/CoreGraphics" -compatibility_version 64 -current_version 1070.22 \
+        build/Desktop.o -framework CoreFoundation -reexport_library "$root$fw/GraphicsBase" \
+        -reexport_library "$root$swift/libswiftCoreGraphics.dylib" -o build/CoreGraphics
+    install -m644 build/CoreGraphics "$root$fw/CoreGraphics"
+    "${ld[@]}" build/test-desktop.o -framework CoreGraphics -framework CoreFoundation -o build/test-desktop
+}
+
 directory() {
     local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
     base_library "$lib" "$base" swiftFoundation
@@ -249,6 +261,7 @@ sample
 writer
 indicator
 geometry
+desktop
 frame_rate
 logstore
 requirements
