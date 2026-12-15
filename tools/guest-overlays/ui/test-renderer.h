@@ -50,3 +50,24 @@ static inline unsigned int sampleImage(CGImageRef image) {
     CGContextRelease(context);
     return ((unsigned)data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
 }
+static inline _Bool renderPixels(NSView *view, CGImageRef image, unsigned int *pixels) {
+    void *rgb = CGColorSpaceCreateDeviceRGB();
+    void *ctx = CGBitmapContextCreate(0, 64, 64, 8, 256, rgb, 1);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return 0;
+    if (image) {
+        CGContextDrawImage(ctx, (CGRect){{0,0},{64,64}}, image);
+    } else {
+        NSGraphicsContext *previous = [NSGraphicsContext currentContext];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:1]];
+        CGContextTranslateCTM(ctx, 0, 64);
+        CGContextScaleCTM(ctx, 1, -1);
+        [view drawRect:[view bounds]];
+        [NSGraphicsContext setCurrentContext:previous];
+    }
+    const unsigned char *p = CGBitmapContextGetData(ctx);
+    for (long i = 0; i < 4096; ++i, p += 4)
+        pixels[i] = ((unsigned)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
+    CGContextRelease(ctx);
+    return 1;
+}

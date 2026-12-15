@@ -10,11 +10,12 @@
 @end
 typedef void (^LineHandler)(id line, CGPoint origin);
 CGSize layoutLines(NSAttributedString *, CGSize, LineHandler _Nullable, _Bool *_Nullable);
-typedef struct { double a, b, c, d, tx, ty; } CGAffineTransform;
-void paintTextLine(void *, id, CGPoint, _Bool, CGAffineTransform, double);
+typedef struct CGAffineTransform { double a, b, c, d, tx, ty; } CGAffineTransform;
+void paintTextLine(void *, id, CGPoint, _Bool);
 typedef void (^PaintHandler)(void *, CGSize);
 @interface DarlingDrawingSurface : NSView
 - (void)setPaint:(PaintHandler _Nullable)paint;
+- (void)paintInPort:(void *)port;
 @end
 #pragma clang assume_nonnull end
 extern CGAffineTransform CGAffineTransformConcat(CGAffineTransform, CGAffineTransform);
@@ -26,4 +27,16 @@ typedef struct __attribute__((objc_bridge(id))) CGImage *CGImageRef;
 @end
 CGImageRef _Nullable copyViewImage(NSView *view, CGSize points, double scale)
     __attribute__((cf_returns_retained));
+#pragma clang assume_nonnull end
+#pragma clang assume_nonnull begin
+void canvasClip(void *, CGPathRef, CGAffineTransform, _Bool evenOdd, _Bool inverse, _Bool antialias);
+void canvasFill(void *, CGPathRef, _Bool evenOdd, _Bool antialias, const double *rgba);
+void canvasGradient(void *, CGPathRef, _Bool evenOdd, _Bool antialias,
+                    const double *colors, const double *locations, unsigned long count,
+                    CGPoint start, CGPoint end, double r0, double r1, _Bool radial);
+void canvasImage(void *, CGImageRef, CGRect, _Bool antialias);
+void canvasDraw(void *, CGAffineTransform, double alpha, const float *_Nullable matrices, unsigned long count,
+                void (^operation)(void *) __attribute__((noescape)));
+void canvasSave(void *);
+void canvasRestore(void *);
 #pragma clang assume_nonnull end

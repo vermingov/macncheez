@@ -678,10 +678,6 @@ public struct TextProxy {
     public var text: SwiftUI.ResolvedStyledText { get }
     public func sizeThatFits(_ proposal: SwiftUI.ProposedViewSize) -> CGSize
 }
-@frozen public struct GraphicsContext {
-    public var storage: Swift.AnyObject
-    @inlinable public init(guestStorage: Swift.AnyObject) { self.storage = guestStorage }
-}
 // Display list modifier interfaces from OpenSwiftUICore/Render/RendererEffect.
 public struct GeometryProxy {
     public static var current: SwiftUI.GeometryProxy? { get }
@@ -725,3 +721,65 @@ extension SwiftUI.LabeledContent: SwiftUI.View where Label: SwiftUI.View, Conten
     public init(content: () -> Content, label: () -> Label)
 }
 @frozen public enum Edge: Swift.Int8 { case top, leading, bottom, trailing }
+// The pinned OpenSwiftUICore/Shape and View/Image graph types. Keep the
+// indirect Path payloads boxed. Their contents are read only by the base.
+@frozen public struct Path {
+    @frozen public enum Storage {
+        case empty
+        case rect(CGRect)
+        case ellipse(CGRect)
+        indirect case roundedRect(Swift.AnyObject)
+        indirect case stroked(Swift.AnyObject)
+        indirect case trimmed(Swift.AnyObject)
+        case path(Swift.AnyObject)
+    }
+    @usableFromInline internal var storage: SwiftUI.Path.Storage
+    public init(_ rect: CGRect)
+    public init(ellipseIn rect: CGRect)
+    public var cgPath: CGPath { get }
+}
+@frozen public struct FillStyle {
+    public var isEOFilled: Swift.Bool
+    public var isAntialiased: Swift.Bool
+    public init(eoFill: Swift.Bool = false, antialiased: Swift.Bool = true)
+}
+public enum ColorRenderingMode { case nonLinear, linear, extendedLinear }
+@frozen public struct ColorMatrix {
+    public var r1, r2, r3, r4, r5: Swift.Float
+    public var g1, g2, g3, g4, g5: Swift.Float
+    public var b1, b2, b3, b4, b5: Swift.Float
+    public var a1, a2, a3, a4, a5: Swift.Float
+    public init()
+}
+extension SwiftUI.Color {
+    @frozen public struct Resolved {
+        public var linearRed, linearGreen, linearBlue, opacity: Swift.Float
+        public var red: Swift.Float { get }
+        public var green: Swift.Float { get }
+        public var blue: Swift.Float { get }
+    }
+    public func resolve(in environment: SwiftUI.EnvironmentValues) -> SwiftUI.Color.Resolved
+}
+extension SwiftUI.Text {
+    public struct Style {}
+}
+public struct Transaction {}
+public struct ImageResolutionContext {
+    public init(environment: SwiftUI.EnvironmentValues, textStyle: SwiftUI.Text.Style?, transaction: OpenAttributeGraph.OptionalAttribute<SwiftUI.Transaction>)
+}
+public struct GraphicsImage {
+    public func render(at size: CGSize, prefersMask: Swift.Bool) -> CGImage?
+}
+@frozen public struct Image {
+    @usableFromInline internal var provider: Swift.AnyObject
+    @frozen public enum Orientation: Swift.UInt8 {
+        case up = 0, upMirrored = 2, down = 6, downMirrored = 4, left = 1, leftMirrored = 3, right = 7, rightMirrored = 5
+    }
+    public init(decorative: CGImage, scale: CoreGraphics.CGFloat, orientation: SwiftUI.Image.Orientation)
+    public struct Resolved {
+        public var image: SwiftUI.GraphicsImage { get }
+        public var size: CGSize { get }
+        public var baselineOffset: CoreGraphics.CGFloat { get }
+    }
+    public func resolve(in context: SwiftUI.ImageResolutionContext) -> SwiftUI.Image.Resolved
+}

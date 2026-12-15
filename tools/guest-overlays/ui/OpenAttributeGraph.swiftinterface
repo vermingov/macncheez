@@ -12,3 +12,7 @@ extension Swift.UnsafeRawPointer {
     @_silgen_name("$sSo11OAGGraphRefa18OpenAttributeGraphE21withMainThreadHandler_2doyyyyXEXE_yyXEtF")
     public func withMainThreadHandler(_ handler: (() -> Swift.Void) -> Swift.Void, do update: () -> Swift.Void)
 }
+@frozen public struct OptionalAttribute<Value> {
+    @usableFromInline internal var identifier: Swift.UInt32
+    public init()
+}

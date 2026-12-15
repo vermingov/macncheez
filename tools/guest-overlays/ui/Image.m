@@ -30,6 +30,7 @@ extern int pthread_main_np(void);
 - (float)opacity;
 - (const void *)backgroundColor;
 - (id)contents;
+- (id)delegate;
 - (void)layoutIfNeeded;
 - (void)displayIfNeeded;
 - (NSArray *)sublayers;
@@ -61,7 +62,17 @@ static void drawLayer(CALayer *layer, void *ctx) {
         CGContextFillRect(ctx, rect);
     }
     id contents = [layer contents];
-    if (contents && CFGetTypeID((__bridge const void *)contents) == CGImageGetTypeID())
+    id delegate = [layer delegate];
+    if ([delegate isKindOfClass:[DarlingDrawingSurface class]]) {
+        // AppKit draws these flipped surfaces into the window backing store.
+        // Replay the drawing handler at the requested image scale.
+        CGContextSaveGState(ctx);
+        CGContextClipToRect(ctx, rect);
+        CGContextTranslateCTM(ctx, rect.origin.x, rect.origin.y + rect.size.height);
+        CGContextScaleCTM(ctx, 1, -1);
+        [delegate paintInPort:ctx];
+        CGContextRestoreGState(ctx);
+    } else if (contents && CFGetTypeID((__bridge const void *)contents) == CGImageGetTypeID())
         CGContextDrawImage(ctx, rect, (__bridge CGImageRef)contents);
     NSArray *children = [layer sublayers];
     for (unsigned long i = 0; i < [children count]; ++i) {

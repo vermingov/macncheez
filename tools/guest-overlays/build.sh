@@ -322,7 +322,7 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Presentation.swift" "$u/Image.swift" "$u/Shaders.swift" "$u/LabeledContent.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Presentation.swift" "$u/Image.swift" "$u/Shaders.swift" "$u/LabeledContent.swift" "$u/Canvas.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
     local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lswift_Concurrency -framework Metal -lOpenAttributeGraph -framework CoreText -framework CoreGraphics -framework QuartzCore -framework AppKit -framework CoreFoundation)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
@@ -333,6 +333,7 @@ swiftui() {
     "${objc[@]}" "$u/Playback.m" -o build/Playback.o
     "${objc[@]}" "$u/Hover.m" -o build/Hover.o
     "${objc[@]}" "$u/Drawing.m" -o build/Drawing.o
+    "${objc[@]}" "$u/Canvas.m" -o build/Canvas.o
     "${objc[@]}" "$u/Presentation.m" -o build/Presentation.o
     "${objc[@]}" "$u/Image.m" -o build/Image.o
     "${objc[@]}" "$u/Shaders.m" -o build/Shaders.o
@@ -357,7 +358,7 @@ swiftui() {
     done
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE7dismissAA13DismissActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV7dismissAA13DismissActionVvpMV' \
-        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Presentation.o build/Image.o build/Shaders.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Canvas.o build/Presentation.o build/Image.o build/Shaders.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     # Compile a consumer that sees both designated initializers.
@@ -368,7 +369,7 @@ swiftui() {
         build/SwiftUI.swiftinterface -o "$model/SwiftUI.swiftmodule"
     local test
     local -a extras
-    for test in grid gradient keyframes playback pointer renderer effects presentation image hosting shader split scroll editor menu; do
+    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()

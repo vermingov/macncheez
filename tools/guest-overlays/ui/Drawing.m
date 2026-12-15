@@ -11,10 +11,8 @@ extern double CTLineGetTypographicBounds(const void *, double *, double *, doubl
 extern void CTLineDraw(const void *, void *);
 extern void CGContextSaveGState(void *);
 extern void CGContextRestoreGState(void *);
-extern void CGContextConcatCTM(void *, CGAffineTransform);
 extern void CGContextScaleCTM(void *, double, double);
 extern void CGContextTranslateCTM(void *, double, double);
-extern void CGContextSetAlpha(void *, double);
 extern void CGContextSetTextPosition(void *, double, double);
 extern void CGContextSetTextMatrix(void *, CGAffineTransform);
 extern CGAffineTransform CGContextGetTextMatrix(void *);
@@ -53,13 +51,10 @@ CGSize layoutLines(NSAttributedString *text, CGSize limit, LineHandler handler, 
     return result;
 }
 
-void paintTextLine(void *ctx, id line, CGPoint origin, _Bool precise,
-                   CGAffineTransform transform, double opacity) {
+void paintTextLine(void *ctx, id line, CGPoint origin, _Bool precise) {
     CGAffineTransform original = CGContextGetTextMatrix(ctx);
     CGPoint position = CGContextGetTextPosition(ctx);
     CGContextSaveGState(ctx);
-    CGContextConcatCTM(ctx, transform);
-    CGContextSetAlpha(ctx, opacity);
     if (precise) CGContextSetShouldSubpixelQuantizeFonts(ctx, 0);
     // AppKit and SwiftUI have a downward-pointing y axis here. Core Text
     // draws glyphs upward from a baseline in the local drawing space.
@@ -86,7 +81,9 @@ void paintTextLine(void *ctx, id line, CGPoint origin, _Bool precise,
     [self setNeedsDisplay:1];
 }
 - (void)drawRect:(CGRect)dirty {
-    void *context = NSCurrentGraphicsPort();
+    [self paintInPort:NSCurrentGraphicsPort()];
+}
+- (void)paintInPort:(void *)context {
     if (context && _paint) _paint(context, [self bounds].size);
 }
 @end
