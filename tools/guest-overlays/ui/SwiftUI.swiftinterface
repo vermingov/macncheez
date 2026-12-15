@@ -62,6 +62,7 @@ import CoreGraphics
     public var x: CoreGraphics.CGFloat
     public var y: CoreGraphics.CGFloat
     public static let topLeading: SwiftUI.UnitPoint
+    public static let center: SwiftUI.UnitPoint
 }
 @frozen public enum Axis { case horizontal, vertical }
 @frozen public struct ProposedViewSize {
@@ -186,6 +187,8 @@ public struct _VariadicView_Children {
     public var endIndex: Swift.Int { get }
     public subscript(index: Swift.Int) -> SwiftUI._VariadicView_Children.Element { get }
     public struct Element: SwiftUI.View {
+        public func id<ID: Swift.Hashable>(as type: ID.Type) -> ID?
+        public var id: Swift.AnyHashable { get }
         public typealias Body = Swift.Never
         public var body: Swift.Never { get }
     }
@@ -274,6 +277,7 @@ extension SwiftUI.Axis {
 }
 public struct ForEach<Data: Swift.RandomAccessCollection, ID: Swift.Hashable, Content> {}
 extension SwiftUI.ForEach: SwiftUI.View where Content: SwiftUI.View {
+    public init(_ data: Data, id: Swift.KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content)
     public typealias Body = Swift.Never
     public var body: Swift.Never { get }
 }
@@ -714,3 +718,10 @@ extension SwiftUI.RendererEffect {
     public static func _makeView(modifier: SwiftUI._GraphValue<Self>, inputs: SwiftUI._ViewInputs, body: @escaping (SwiftUI._Graph, SwiftUI._ViewInputs) -> SwiftUI._ViewOutputs) -> SwiftUI._ViewOutputs
     public static func _viewListCount(inputs: SwiftUI._ViewListCountInputs, body: (SwiftUI._ViewListCountInputs) -> Swift.Int?) -> Swift.Int?
 }
+public struct LabeledContent<Label, Content> {}
+extension SwiftUI.LabeledContent: SwiftUI.View where Label: SwiftUI.View, Content: SwiftUI.View {
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+    public init(content: () -> Content, label: () -> Label)
+}
+@frozen public enum Edge: Swift.Int8 { case top, leading, bottom, trailing }

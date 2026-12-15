@@ -322,7 +322,7 @@ swiftui() {
             "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
     done
     "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
-        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Presentation.swift" "$u/Image.swift" "$u/Shaders.swift" -o build/Storage.o
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" "$u/Grid.swift" "$u/Split.swift" "$u/Scroll.swift" "$u/Editor.swift" "$u/Gradient.swift" "$u/Menu.swift" "$u/ButtonSizing.swift" "$u/Keyframes.swift" "$u/Animator.swift" "$u/Pointer.swift" "$u/Renderer.swift" "$u/Effects.swift" "$u/Presentation.swift" "$u/Image.swift" "$u/Shaders.swift" "$u/LabeledContent.swift" -o build/Storage.o
     local fw=$frameworks/SwiftUI.framework/Versions/A
     local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation -lswift_Concurrency -framework Metal -lOpenAttributeGraph -framework CoreText -framework CoreGraphics -framework QuartzCore -framework AppKit -framework CoreFoundation)
     "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o

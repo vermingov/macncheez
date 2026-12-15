@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CoreGraphics
 import GuestPanels
+import GuestMenuTest
 import SwiftUI
 import UIAdditions
 
@@ -26,6 +27,47 @@ private struct Line: NSViewRepresentable {
         initializeApp()
         check(alternate: false)
         check(alternate: true)
+        checkReader()
+    }
+    static func checkReader() {
+        Line.alternate = false
+        Line.seen.removeAll()
+        var proxy: ScrollViewProxy?
+        var target = ScrollPosition(idType: Int.self)
+        let binding = Binding(get: { target }, set: { target = $0 })
+        let reader = ScrollViewReader { handle in
+            proxy = handle
+            return ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(alignment: .leading, spacing: CGFloat(2)) {
+                    ForEach(10..<110, id: \.self) { index in Line(index: index) }
+                }
+            }.scrollIndicators(.visible, axes: .vertical)
+                .scrollIndicators(.never, axes: .vertical)
+                .scrollPosition(binding, anchor: .center)
+        }
+        let host = NSHostingView(rootView: reader)
+        host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: 130))
+        let window = attachPanel(host)
+        defer { withExtendedLifetime(window) {} }
+        host.layout()
+        let scroll = findChild(host, DarlingScroll.self) as! DarlingScroll
+        let clip = scroll.contentView()
+        precondition(scroll.hasVerticalScroller() == 0)
+        proxy!.scrollTo(60, anchor: .topLeading)
+        precondition(clip.bounds.origin.y == 1300 && Line.seen.contains(60))
+        proxy!.scrollTo(61)
+        precondition(clip.bounds.origin.y == 1300)
+        proxy!.scrollTo(85, anchor: .center)
+        precondition(clip.bounds.origin.y == 1897)
+        proxy!.scrollTo(1001)
+        precondition(clip.bounds.origin.y == 1897 && Line.seen.count < 25)
+        target.scrollTo(id: 30)
+        refreshApplication()
+        precondition(clip.bounds.origin.y == 467 && target.viewID(type: Int.self) == 30)
+        target.scrollTo(id: 40, anchor: .topLeading)
+        refreshApplication()
+        precondition(clip.bounds.origin.y == 780 && target.viewID(type: String.self) == nil)
+        print("ScrollViewReader reached off-screen IDs and preserved offsets for visible and absent IDs")
     }
     static func check(alternate: Bool) {
         Line.seen.removeAll()
@@ -33,11 +75,15 @@ private struct Line: NSViewRepresentable {
         var offsets: [(Double, Double)] = []
         var phases: [ScrollPhase] = []
         var position: Double?
+        var target = ScrollPosition(idType: Int.self)
+        var writes = 0
+        let binding = Binding(get: { target }, set: { target = $0; writes += 1 })
         let content = ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: CGFloat(2)) {
                 ForEach(0..<100) { index in Line(index: index) }
             }
         }
+        .scrollPosition(binding)
         .onScrollGeometryChange(for: Double.self, of: { $0.contentOffset.y }) {
             offsets.append(($0, $1))
         }
@@ -74,10 +120,32 @@ private struct Line: NSViewRepresentable {
         precondition(offsets.count == 2 && offsets[0] == (0, 1300) && offsets[1] == (1300, 0))
         precondition(phases.isEmpty)
         print("Lazy SwiftUI stack mounted \(count) of 100 rows, scrolled to row 50 and returned")
+        target.scrollTo(edge: .bottom)
+        refreshApplication()
+        let bottom = 2598 - clip.bounds.size.height
+        precondition(clip.bounds.origin.y == bottom)
+        target.scrollTo(edge: .top)
+        refreshApplication()
+        precondition(clip.bounds.origin.y == 0)
+        target.scrollTo(y: CGFloat(1300))
+        refreshApplication()
+        precondition(clip.bounds.origin.y == 1300 && childCount(rows) == count)
+        target.scrollTo(y: CGFloat(10000))
+        refreshApplication()
+        precondition(clip.bounds.origin.y == bottom)
+        target.scrollTo(y: CGFloat(-100))
+        refreshApplication()
+        precondition(clip.bounds.origin.y == 0 && !target.isPositionedByUser && writes == 0)
         testGesture(scroll)
+        refreshApplication()
+        precondition(target.isPositionedByUser && writes == 1)
         precondition(phases == [.tracking, .interacting, .decelerating, .idle])
         precondition(clip.bounds.origin.y > 0 && position == clip.bounds.origin.y)
         precondition(offsets.last?.1 == position)
+        target.scrollTo(edge: .top)
+        refreshApplication()
+        precondition(clip.bounds.origin.y == 0 && !target.isPositionedByUser)
+        print("SwiftUI scroll binding followed points, clamped offsets, edges and native user takeover")
         print("SwiftUI observed the native scroll geometry and all four gesture phases")
     }
 }

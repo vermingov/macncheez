@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "Panels.h"
 extern NSString *NSViewBoundsDidChangeNotification;
+extern NSString *NSApplicationDidUpdateNotification;
 @interface NSNotificationCenter : NSObject
 + (instancetype)defaultCenter;
 - (void)addObserver:(id)obj selector:(SEL)action name:(NSString *)name object:(id)sender;
 - (void)removeObserver:(id)obj;
+- (void)removeObserver:(id)obj name:(NSString *)name object:(id)sender;
 @end
 @interface NSMutableDictionary : NSObject
 - (id)objectForKey:(id)key;
@@ -40,6 +42,48 @@ enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
     CGRect _clipBounds;
     CGSize _documentSize;
     ScrollObserver _observer;
+    void (^_positionUpdate)(DarlingScroll *);
+    id _lastPosition;
+}
+- (void)setPositionUpdate:(void (^)(DarlingScroll *))update {
+    if (!_positionUpdate && update)
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshPosition:)
+            name:NSApplicationDidUpdateNotification object:[NSApplication sharedApplication]];
+    if (!update) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:NSApplicationDidUpdateNotification
+            object:[NSApplication sharedApplication]];
+        _lastPosition = 0;
+    }
+    _positionUpdate = update;
+    [self refreshPosition:0];
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+- (void)refreshPosition:(id)sender {
+    if (_positionUpdate && [self window] && _phase == Idle) _positionUpdate(self);
+}
+- (void)applyPosition:(id)request x:(double)x y:(double)y edge:(int)edge {
+    NSClipView *clip = [self contentView];
+    CGRect visible = [clip bounds];
+    if (visible.size.width <= 0 || visible.size.height <= 0) return;
+    // A point is a single move. A requested edge also tracks later changes
+    // in the size of the document and its viewport.
+    if (_lastPosition == request && edge < 0) return;
+    CGSize size = [self documentView].frame.size;
+    double right = larger(0, size.width - visible.size.width);
+    double bottom = larger(0, size.height - visible.size.height);
+    if (edge == 0) y = 0;
+    if (edge == 1) x = 0;
+    if (edge == 2) y = bottom;
+    if (edge == 3) x = right;
+    CGPoint point = visible.origin;
+    if ((_axes & 1) && __builtin_isfinite(x)) point.x = x > right ? right : larger(0, x);
+    if ((_axes & 2) && __builtin_isfinite(y)) point.y = y > bottom ? bottom : larger(0, y);
+    _lastPosition = request;
+    if (point.x == visible.origin.x && point.y == visible.origin.y) return;
+    [clip scrollToPoint:point];
+    [self reflectScrolledClipView:clip];
 }
 - (void)setObserver:(ScrollObserver)observer {
     _observer = observer;
@@ -122,14 +166,15 @@ enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
         [doc setFrameSize:size];
     [doc layout];
     [self reflectScrolledClipView:[self contentView]];
+    [self refreshPosition:0];
     _resizing = 0;
 }
 @end
 
-void configureScroll(DarlingScroll *view, NSView *child, int axes, _Bool indicators) {
+void configureScroll(DarlingScroll *view, NSView *child, int axes, int indicators) {
     [view setAxes:axes];
-    [view setHasHorizontalScroller:indicators && (axes & 1)];
-    [view setHasVerticalScroller:indicators && (axes & 2)];
+    [view setHasHorizontalScroller:(indicators & axes & 1) != 0];
+    [view setHasVerticalScroller:(indicators & axes & 2) != 0];
     if ([view documentView] != child) [view setDocumentView:child];
     [view resizeDocument];
 }
@@ -141,9 +186,19 @@ void configureScroll(DarlingScroll *view, NSView *child, int axes, _Bool indicat
     double _gap, _alignment, _estimate, _maxWidth;
     double *_height;
     RowProvider _provider;
+    id _identifiers;
     NSMutableDictionary *_visible;
     __weak NSClipView *_clip;
     _Bool _updating;
+}
+- (void)setIdentifiers:(id)value { _identifiers = value; }
+- (id)identifiers { return _identifiers; }
+- (CGRect)frameForRow:(long)index {
+    if (index < 0 || index >= _count) return (CGRect){0};
+    double y = 0;
+    for (long i = 0; i < index; ++i) y += (_height[i] > 0 ? _height[i] : _estimate) + _gap;
+    double height = _height[index] > 0 ? _height[index] : _estimate;
+    return (CGRect){{0,y},{self.bounds.size.width,height}};
 }
 - (signed char)isFlipped { return 1; }
 - (void)dealloc {

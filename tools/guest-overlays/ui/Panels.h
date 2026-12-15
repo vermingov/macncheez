@@ -79,20 +79,26 @@ typedef void (^ScrollObserver)(int, int, CGRect, CGRect, CGSize, CGSize);
 - (NSView *_Nullable)documentView;
 - (NSClipView *)contentView;
 - (CGSize)contentSize;
+- (signed char)hasVerticalScroller;
 - (void)setHasVerticalScroller:(signed char)value;
 - (void)setHasHorizontalScroller:(signed char)value;
 - (void)reflectScrolledClipView:(NSClipView *)clip;
 @end
 @interface DarlingScroll : NSScrollView
 - (void)setObserver:(ScrollObserver _Nullable)observer;
+- (void)setPositionUpdate:(void (^_Nullable)(DarlingScroll *))update;
+- (void)applyPosition:(id)request x:(double)x y:(double)y edge:(int)edge;
 - (void)resizeDocument;
 @end
 @interface DarlingRows : NSView
 - (void)refreshRows;
+- (void)setIdentifiers:(id)value;
+- (id _Nullable)identifiers;
+- (CGRect)frameForRow:(long)index;
 @end
 typedef NSView *_Nonnull (^RowProvider)(long);
 extern void setRows(DarlingRows *, long count, double gap, double alignment, RowProvider);
-extern void configureScroll(DarlingScroll *, NSView *, int axes, _Bool indicators);
+extern void configureScroll(DarlingScroll *, NSView *, int axes, int indicators);
 #pragma clang assume_nonnull end
 static inline NSView *_Nullable findChild(NSView *_Nonnull parent, Class _Nonnull cls) {
     if ([parent isKindOfClass:cls]) return parent;

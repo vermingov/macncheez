@@ -39,9 +39,27 @@ private func checkMountedGrid() {
     print("Mounted SwiftUI grid placed four AppKit cells in two shared columns")
 }
 
+private func checkLabels() {
+    let a = Cell(40, 20), b = Cell(50, 25)
+    let localized = LabeledContent(LocalizedStringKey(stringLiteral: "Højde")) { a }
+    let literal = LabeledContent("Bredde: 50".prefix(6)) { b }
+    for (row, cell) in [(localized, a), (literal, b)] {
+        let host = NSHostingView(rootView: row)
+        host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: 48))
+        let window = attachPanel(host)
+        defer { withExtendedLifetime(window) {} }
+        host.layout()
+        precondition(cell.view.superview() != nil)
+        let frame = host.convert(cell.view.bounds, from: cell.view)
+        precondition(frame.origin.x > 0 && frame.size.width == cell.size.width)
+    }
+    print("SwiftUI mounted labeled rows with localized and substring titles")
+}
+
 @main struct CheckSplit {
     static func main() {
         initializeApp()
+        checkLabels()
         checkMountedGrid()
         let content = HSplitView { TupleView((Color.red, Color.blue)) }
         let host = NSHostingView(rootView: content)
