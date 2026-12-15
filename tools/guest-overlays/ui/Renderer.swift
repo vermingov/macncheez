@@ -73,10 +73,65 @@ extension View {
     }
 }
 
+public protocol TextSelectability {}
+public struct EnabledTextSelectability: TextSelectability {
+    public init() {}
+}
+public struct DisabledTextSelectability: TextSelectability {
+    public init() {}
+}
+extension TextSelectability where Self == EnabledTextSelectability {
+    public static var enabled: Self { Self() }
+}
+extension TextSelectability where Self == DisabledTextSelectability {
+    public static var disabled: Self { Self() }
+}
+private enum SelectionKey: EnvironmentKey {
+    static var defaultValue: Bool { false }
+}
+extension EnvironmentValues {
+    fileprivate var selectable: Bool {
+        get { self[SelectionKey.self] }
+        set { self[SelectionKey.self] = newValue }
+    }
+}
+extension View {
+    public func textSelection<S: TextSelectability>(_ selectability: S) -> some View {
+        environment(\.selectable, selectability is EnabledTextSelectability)
+    }
+}
+
+private extension Text {
+    func resolve(_ env: EnvironmentValues) -> NSAttributedString {
+        resolveAttributedString(in: env, includeDefaultAttributes: true,
+                                     options: .init(rawValue: 1 << 7), idiom: nil)
+            ?? NSAttributedString(string: preferenceString(_resolveText(in: env)))
+    }
+}
+
+private struct SelectableText: NSViewRepresentable {
+    let text: Text
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingSelectableText {
+        DarlingSelectableText(frame: CGRect())
+    }
+    func updateNSView(_ view: DarlingSelectableText, context: NSViewRepresentableContext<Self>) {
+        view.display(text.resolve(context.environment))
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingSelectableText,
+                      context: NSViewRepresentableContext<Self>) -> CGSize? {
+        let bounds = CGSize(width: limit(proposal.width), height: limit(proposal.height))
+        let size = layoutLines(text.resolve(context.environment), bounds, nil, nil)
+        return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+    }
+}
+
 extension Text: @retroactive UnaryView {
     public var body: Never { preconditionFailure("Text is a primitive view") }
     public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
         guard inputs.environment.value.renderer != nil else {
+            if inputs.environment.value.selectable {
+                return SelectableText._makeView(view: view.unsafeBitCast(to: SelectableText.self), inputs: inputs)
+            }
             return baseView(view: view, inputs: inputs)
         }
         // The adapter stores just this Text. Preserve the graph attribute
@@ -90,15 +145,10 @@ private struct RenderedText: NSViewRepresentable {
     func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingDrawingSurface {
         DarlingDrawingSurface(frame: CGRect())
     }
-    private func resolve(_ env: EnvironmentValues) -> NSAttributedString {
-        text.resolveAttributedString(in: env, includeDefaultAttributes: true,
-                                     options: .init(rawValue: 1 << 7), idiom: nil)
-            ?? NSAttributedString(string: preferenceString(text._resolveText(in: env)))
-    }
     func updateNSView(_ view: DarlingDrawingSurface, context: NSViewRepresentableContext<Self>) {
         let env = context.environment
         guard let renderer = env.renderer else { view.setPaint(nil); return }
-        let string = resolve(env)
+        let string = text.resolve(env)
         view.setPaint { port, size in
             var lines: [Text.Layout.Line] = []
             var truncated = false
@@ -113,7 +163,7 @@ private struct RenderedText: NSViewRepresentable {
                       context: NSViewRepresentableContext<Self>) -> CGSize? {
         let env = context.environment
         guard let renderer = env.renderer else { return nil }
-        let resolved = ResolvedStyledText.styledText(storage: resolve(env), stylePadding: EdgeInsets(),
+        let resolved = ResolvedStyledText.styledText(storage: text.resolve(env), stylePadding: EdgeInsets(),
             layoutProperties: TextLayoutProperties(env), archiveOptions: ArchivedViewInput.defaultValue,
             isCollapsible: false, features: .init(rawValue: 0), suffix: .none,
             attachments: .init(characterIndices: []), styles: [], transitions: [])

@@ -46,3 +46,18 @@ void canvasRestore(void *);
 @end
 CGImageRef _Nullable copyDesktopSymbol(const char * _Nonnull name)
     __attribute__((cf_returns_retained));
+#pragma clang assume_nonnull begin
+typedef struct { unsigned long location, length; } GuestTextRange;
+@interface NSTextView (Selection)
+- (signed char)isSelectable;
+- (signed char)isEditable;
+- (void)setSelectable:(signed char)value;
+- (void)setDrawsBackground:(signed char)value;
+- (void)setSelectedRange:(GuestTextRange)range;
+- (GuestTextRange)selectedRange;
+- (void)selectAll:(id _Nullable)sender;
+@end
+@interface DarlingSelectableText : NSTextView
+- (void)displayText:(NSAttributedString *)string;
+@end
+#pragma clang assume_nonnull end

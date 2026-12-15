@@ -109,3 +109,41 @@ extern void CGContextFillRect(void *, CGRect);
     CGContextRestoreGState(context);
 }
 @end
+
+@interface NSTextStorage : NSAttributedString
+- (void)setAttributedString:(NSAttributedString *)string;
+@end
+@interface NSAttributedString (Comparison)
+- (signed char)isEqualToAttributedString:(NSAttributedString *)other;
+@end
+@interface NSTextContainer : NSObject
+- (void)setLineFragmentPadding:(double)value;
+@end
+@interface NSTextView (TextLayout)
+- (NSTextStorage *)textStorage;
+- (NSTextContainer *)textContainer;
+@end
+
+@implementation DarlingSelectableText
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        [self setEditable:0];
+        [self setSelectable:1];
+        [self setDrawsBackground:0];
+        [self setVerticallyResizable:0];
+        [self setHorizontallyResizable:0];
+        [[self textContainer] setLineFragmentPadding:0];
+    }
+    return self;
+}
+- (void)displayText:(NSAttributedString *)string {
+    NSTextStorage *storage = [self textStorage];
+    if ([storage isEqualToAttributedString:string]) return;
+    GuestTextRange range = [self selectedRange];
+    unsigned long count = [string length];
+    if (range.location > count) range.location = count;
+    if (range.length > count - range.location) range.length = count - range.location;
+    [storage setAttributedString:string];
+    [self setSelectedRange:range];
+}
+@end

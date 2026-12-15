@@ -303,3 +303,9 @@ Run build/test-focus under Xvfb. It checks state-driven focus on a labeled view,
 Boolean [popover presentations](https://developer.apple.com/documentation/swiftui/view/popover(ispresented:attachmentanchor:arrowedge:content:)) resolve an anchor in the source view and use a separate hosting view in Cocotron's [NSPopover](https://developer.apple.com/documentation/appkit/nspopover/show(relativeto:of:preferrededge:)). The environment includes a dismiss action bound to one presentation. The guest uses a one-point target centered on a requested unit point because AppKit interprets an empty rectangle as the entire view. For multiple permitted edges it picks a fixed preference order. The detachable flag enables a movable background. Full tear-off, automatic edge changes near the screen boundary, right-to-left positioning, click-away dismissal and arrow graphics remain incomplete.
 
 Run build/test-popover under Xvfb. It checks placement for both rectangle and point targets, host size, visibility in a separate panel, binding-driven dismissal, environment dismissal, reopening and stale actions.
+
+## Text selection
+
+[Text selection](https://developer.apple.com/documentation/swiftui/view/textselection(_:)) propagates through the environment and lets a child opt out. When enabled on ordinary text, the guest resolves SwiftUI attributes and measures with Core Text. An AppKit [selectable text view](https://developer.apple.com/documentation/appkit/nstextview/isselectable) displays them with editing disabled. Attribute refresh preserves the UTF-16 range and shortening the text clamps the range. A custom TextRenderer still draws on its own surface without a selection layer.
+
+Run build/test-selection under Xvfb. It checks inherited and overridden behavior, actual drawn pixels, selecting all, a two-unit emoji range, unchanged Unicode text and range updates after replacement. It leaves the host clipboard untouched.
