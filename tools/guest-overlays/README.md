@@ -309,3 +309,9 @@ Run build/test-popover under Xvfb. It checks placement for both rectangle and po
 [Text selection](https://developer.apple.com/documentation/swiftui/view/textselection(_:)) propagates through the environment and lets a child opt out. When enabled on ordinary text, the guest resolves SwiftUI attributes and measures with Core Text. An AppKit [selectable text view](https://developer.apple.com/documentation/appkit/nstextview/isselectable) displays them with editing disabled. Attribute refresh preserves the UTF-16 range and shortening the text clamps the range. A custom TextRenderer still draws on its own surface without a selection layer.
 
 Run build/test-selection under Xvfb. It checks inherited and overridden behavior, actual drawn pixels, selecting all, a two-unit emoji range, unchanged Unicode text and range updates after replacement. It leaves the host clipboard untouched.
+
+## Presentation appearance
+
+[Presentation backgrounds](https://developer.apple.com/documentation/swiftui/view/presentationbackground(_:)) are preferences consumed at the sheet and popover roots. Material.bar is OpenSwiftUICore's systemBars material. A native NSVisualEffectView receives the [active appearance](https://developer.apple.com/documentation/swiftui/view/materialactiveappearance(_:)) or follows windowAppearsActive. Cocotron lacks a backdrop filter. The AppKit sheet surface paints opaque light and dark tones and uses header material for bars. It does not provide live background blur. Ordinary colors are passed through to the SwiftUI renderer, other styles to the rectangle shape renderer.
+
+Run build/test-material under Xvfb. It checks full-sheet sizing from a nested preference, automatic and overridden activation states, and bitmap differences for light and dark appearance. Rerun test-presentation, test-popover, test-selection and test-renderer for regressions.

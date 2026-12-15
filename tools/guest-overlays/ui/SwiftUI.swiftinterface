@@ -289,7 +289,14 @@ public struct EnvironmentValues {
     public init()
 }
 public protocol Shape: SwiftUI.View, SwiftUI.Animatable {}
-public struct _ShapeView<S: SwiftUI.Shape, Style: SwiftUI.ShapeStyle> {}
+@frozen public struct _ShapeView<S: SwiftUI.Shape, Style: SwiftUI.ShapeStyle>: SwiftUI.View {
+    public var shape: S
+    public var style: Style
+    public var fillStyle: SwiftUI.FillStyle
+    public init(shape: S, style: Style, fillStyle: SwiftUI.FillStyle)
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
 public struct _ShapeStyle_Shape {}
 public struct _ShapeStyle_ShapeType {}
 public protocol ShapeStyle: Swift.Sendable {
@@ -1087,4 +1094,28 @@ extension SwiftUI.Anchor {
         public static let trailing: SwiftUI.Edge.Set
         public func contains(_ edge: SwiftUI.Edge) -> Swift.Bool
     }
+}
+
+// OpenSwiftUICore/Shape/ShapeStyle/Material.swift and WindowEnvironment.swift
+public enum ColorScheme { case light, dark }
+extension SwiftUI.EnvironmentValues {
+    public var colorScheme: SwiftUI.ColorScheme { get set }
+    public var accessibilityReduceTransparency: Swift.Bool { get set }
+    public var windowAppearsActive: Swift.Bool { get set }
+    public var allowsWindowActivationEvents: Swift.Bool? { get set }
+}
+public struct Material: SwiftUI.ShapeStyle, Swift.Sendable {
+    public enum ID { case systemBars }
+    public var id: SwiftUI.Material.ID { get }
+    public init(id: SwiftUI.Material.ID)
+    public typealias Resolved = Swift.Never
+    public func resolve(in environment: SwiftUI.EnvironmentValues) -> Swift.Never
+}
+extension SwiftUI.Color.Resolved: SwiftUI.ShapeStyle, Swift.Sendable {
+    public typealias Resolved = Swift.Never
+    public func resolve(in environment: SwiftUI.EnvironmentValues) -> Swift.Never
+}
+extension SwiftUI.Color: SwiftUI.ShapeStyle {}
+extension SwiftUI.View {
+    public func preference<K: SwiftUI.PreferenceKey>(key: K.Type, value: K.Value) -> some SwiftUI.View
 }

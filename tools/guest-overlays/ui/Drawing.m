@@ -147,3 +147,27 @@ extern void CGContextFillRect(void *, CGRect);
     [self setSelectedRange:range];
 }
 @end
+
+// The pinned Cocotron visual effect view fills all materials identically.
+// Sheets use an opaque surface. Retain the native state and differentiate
+// the active and inactive tones while respecting the SwiftUI color scheme.
+@implementation DarlingMaterialView {
+    _Bool _dark;
+}
+- (NSView *)hitTest:(CGPoint)point { return 0; }
+- (void)configureBar:(_Bool)bar active:(_Bool)active dark:(_Bool)dark {
+    self.material = bar ? 10 : 12;
+    self.state = active ? 1 : 2;
+    self.blendingMode = 1;
+    _dark = dark;
+    [self setNeedsDisplay:1];
+}
+- (void)drawRect:(CGRect)dirty {
+    void *port = NSCurrentGraphicsPort();
+    if (!port) return;
+    double gray = _dark ? 0.16 : 0.94;
+    if (self.material == 10 && self.state == 1) gray += _dark ? 0.06 : -0.06;
+    CGContextSetRGBFillColor(port, gray, gray, gray, 1);
+    CGContextFillRect(port, dirty);
+}
+@end

@@ -69,7 +69,7 @@ private struct Sheet<Content: View>: NSViewRepresentable {
                 self.end()
             }
             func root(_ body: Content, _ environment: EnvironmentValues) -> some View {
-                body.transformEnvironment(\.self) { values in
+                body.presentationSurface().transformEnvironment(\.self) { values in
                     values = environment
                     values[DismissKey.self] = dismiss
                 }
@@ -257,7 +257,7 @@ private struct Popover<Content: View>: NSViewRepresentable {
                 self.end(clear: true)
             }
             func root(_ content: Content, _ environment: EnvironmentValues) -> some View {
-                content.transformEnvironment(\.self) { values in
+                content.presentationSurface().transformEnvironment(\.self) { values in
                     values = environment
                     values[DismissKey.self] = dismiss
                 }

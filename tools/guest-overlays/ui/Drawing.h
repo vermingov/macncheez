@@ -61,3 +61,13 @@ typedef struct { unsigned long location, length; } GuestTextRange;
 - (void)displayText:(NSAttributedString *)string;
 @end
 #pragma clang assume_nonnull end
+#pragma clang assume_nonnull begin
+@interface NSVisualEffectView : NSView
+@property long material;
+@property long state;
+@property long blendingMode;
+@end
+@interface DarlingMaterialView : NSVisualEffectView
+- (void)configureBar:(_Bool)bar active:(_Bool)active dark:(_Bool)dark;
+@end
+#pragma clang assume_nonnull end
