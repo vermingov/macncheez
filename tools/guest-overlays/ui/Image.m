@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "Drawing.h"
+#import "Shaders.h"
 extern void *CGColorSpaceCreateDeviceRGB(void);
 extern void CGColorSpaceRelease(void *);
 extern void *CGBitmapContextCreate(void *, unsigned long, unsigned long, unsigned long,
@@ -132,7 +133,11 @@ static void drawLayer(CALayer *layer, void *ctx) {
     CGContextRestoreGState(ctx);
 }
 
-CGImageRef copyViewImage(NSView *view, CGSize size, double scale) {
+static CGImageRef copySnapshot(NSView *view, CGSize size, double scale, id shader,
+                               const float *arguments, unsigned long count)
+    __attribute__((cf_returns_retained));
+static CGImageRef copySnapshot(NSView *view, CGSize size, double scale, id shader,
+                               const float *arguments, unsigned long count) {
     if (!pthread_main_np() || !(scale > 0) || !(size.width > 0 && size.height > 0)) return 0;
     double w = __builtin_ceil(size.width * scale), h = __builtin_ceil(size.height * scale);
     if (!(w > 0 && h > 0 && w * h <= 67108864 && size.width <= 65536 && size.height <= 65536))
@@ -148,11 +153,39 @@ CGImageRef copyViewImage(NSView *view, CGSize size, double scale) {
     CGContextScaleCTM(ctx, scale, scale);
     CALayer *root = [view layer];
     drawLayer(root, ctx);
+    if (root && shader) {
+        CGContextFlush(ctx);
+        unsigned char *pixels = CGBitmapContextGetData(ctx);
+        if (!pixels || !applyLayer(shader, arguments, count, pixels, w, h,
+                                   CGBitmapContextGetBytesPerRow(ctx), scale)) root = 0;
+    }
     CGImageRef image = root ? CGBitmapContextCreateImage(ctx) : 0;
     [view removeFromSuperview];
     [window close];
     CGContextRelease(ctx);
     return image;
+}
+
+CGImageRef copyViewImage(NSView *view, CGSize size, double scale) {
+    return copySnapshot(view, size, scale, 0, 0, 0);
+}
+
+extern void CGImageRelease(CGImageRef);
+extern void NSLog(NSString *, ...);
+void paintLayer(void *port, NSView *view, CGSize points, id function,
+                const float *arguments, unsigned long count) {
+    if (!(points.width > 0 && points.height > 0)) return;
+    CGAffineTransform matrix = CGContextGetCTM(port);
+    double scale = __builtin_hypot(matrix.a, matrix.b);
+    CGImageRef image = copySnapshot(view, points, scale, function, arguments, count);
+    if (!image) {
+        NSLog(@"Layer effect could not render its Metal texture");
+        return;
+    }
+    CGContextSaveGState(port);
+    canvasImage(port, image, (CGRect){{0,0},points}, 1);
+    CGContextRestoreGState(port);
+    CGImageRelease(image);
 }
 
 #include "Symbols.inc"

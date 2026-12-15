@@ -24,6 +24,10 @@ import _Concurrency
             try await library.absent().compile(as: .layerEffect)
             preconditionFailure("Missing shader reported success")
         } catch ShaderError.missingFunction(let name) { precondition(name == "absent") }
+        if CommandLine.arguments.count > 2 {
+            let layer = ShaderLibrary(url: URL(fileURLWithPath: CommandLine.arguments[2]))
+            try await layer.tint(._float(0), ._float3(1, 1, 1)).compile(as: .layerEffect)
+        }
         print("SwiftUI loaded Metal vertex and fragment functions, cached references and rejected invalid layer effects")
     }
 }

@@ -76,3 +76,7 @@ extern double CTFontGetSize(id _Nonnull font);
 @end
 void paintGlass(void *_Nonnull context, CGSize size, CGPathRef _Nonnull shape,
                 _Bool dark, _Bool opaque, _Bool foreground);
+#pragma clang assume_nonnull begin
+void paintLayer(void *port, NSView *view, CGSize points, id function,
+                const float *_Nullable arguments, unsigned long count);
+#pragma clang assume_nonnull end
