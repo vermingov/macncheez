@@ -113,6 +113,18 @@ writer() {
         -ac 1 -b:a 128k -c:a aac -f adts -y build/mux-tone.aac
 }
 
+indicator() {
+    local fw=$frameworks/AppKit.framework/Versions/C
+    base_library "$fw/AppKit" "$fw/AppKitBase" AppKit
+    "${objc[@]}" "$src/InsertionIndicator.m" -o build/InsertionIndicator.o
+    "${ldobjc[@]}" -dylib -install_name "$fw/AppKit" -current_version 1499.11 \
+        -compatibility_version 45 -reexport_library "$root$fw/AppKitBase" \
+        build/InsertionIndicator.o -o build/AppKit
+    install -m644 build/AppKit "$root$fw/AppKit"
+    "${objc[@]}" "$src/test-indicator.m" -o build/test-indicator.o
+    "${ldobjc[@]}" -framework AppKit build/test-indicator.o -o build/test-indicator
+}
+
 directory() {
     local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
     base_library "$lib" "$base" swiftFoundation
@@ -204,5 +216,6 @@ sink
 directory
 sample
 writer
+indicator
 logstore
 requirements

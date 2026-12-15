@@ -39,3 +39,9 @@ The [sparse track mode](https://developer.apple.com/documentation/avfoundation/a
 Pass guest paths for `build/mux-tone.aac` and a nonexistent MP4 to `build/test-writer`. The output must grow before the sparse track resumes. Inspect both 48 kHz AAC streams for 320 and 2 packets, decode them, and check the title and UTF-8 description tags. With the original writer, the growth test failed when the quiet track stopped delivering packets.
 
 Pass two nonexistent MP4 paths to `build/test-video`. The [expected source frame rate](https://developer.apple.com/documentation/avfoundation/avvideoexpectedsourceframeratekey) affects encoder rate control. The test supplies a hint of 30 and then a zero hint, verifies fallback to observed frame spacing, and writes 12 generated BGRA frames in each case. Both outputs must decode as 64 by 64 H.264 at the original 24 fps.
+
+## AppKit insertion indicator
+
+The standalone AppKit overlay draws an [NSTextInsertionIndicator](https://developer.apple.com/documentation/appkit/nstextinsertionindicator) as a centered caret. The display modes and options use the [public binding values](https://docs.rs/objc2-app-kit/latest/src/objc2_app_kit/generated/NSTextInsertionIndicator.rs.html). It restarts its blink interval when moving and invalidates the timer on window removal. When the runtime lacks a system insertion color the fallback is the text color. Dictation effects are unavailable.
+
+On CachyOS, the GUI test needs `xorg-server-xvfb` and `xorg-xauth`. From the stopped private environment, run `env -u WAYLAND_DISPLAY DARLING_APPKIT_BACKEND=x11 xvfb-run -n 99 timeout -s KILL 20 ./darling exec "$PWD/build/test-indicator" </dev/null` with output redirected to a log, then stop the guest. The test instantiates a real AppKit window and checks the rectangle submitted for drawing, coloring, hidden mode, timed blinking, reset on movement and detachment. It does not check dictation, Wayland or the final pixels.
