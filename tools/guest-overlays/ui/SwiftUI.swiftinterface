@@ -887,3 +887,32 @@ public struct LabeledContentStyleConfiguration {
 extension SwiftUI.View {
     public func labeledContentStyle<S: SwiftUI.LabeledContentStyle>(_ style: S) -> some SwiftUI.View
 }
+
+final public class AppGraph {
+    public static var shared: SwiftUI.AppGraph? { get }
+    public var rootSceneList: SwiftUI.SceneList? { get }
+}
+public protocol WindowSceneConfigurationAttributes {}
+public struct WindowGroupConfigurationAttributes: SwiftUI.WindowSceneConfigurationAttributes {}
+public struct WindowSceneConfiguration<Attributes: SwiftUI.WindowSceneConfigurationAttributes> {}
+public struct SingleWindowConfiguration {}
+public enum SceneID {
+    case string(Swift.String)
+    case type(Any.Type, Swift.UInt8)
+    public var description: Swift.String { get }
+}
+public struct SceneList {
+    public struct Item {
+        public enum Value {
+            case windowGroup(SwiftUI.WindowSceneConfiguration<SwiftUI.WindowGroupConfigurationAttributes>)
+            case settings(SwiftUI.AnyView)
+            case singleWindow(SwiftUI.SingleWindowConfiguration)
+            public var view: SwiftUI.AnyView { get }
+        }
+        public var id: SwiftUI.SceneID { get }
+        public var value: SwiftUI.SceneList.Item.Value { get }
+        public var environment: SwiftUI.EnvironmentValues { get }
+        public var defaultSize: CGSize? { get }
+    }
+    public var items: [SwiftUI.SceneList.Item] { get }
+}

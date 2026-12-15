@@ -121,3 +121,67 @@ extension View {
                       content: { item.wrappedValue.map(content) }), alignment: .center)
     }
 }
+
+package struct WindowDestination {
+    package let content: AnyView
+    package let environment: EnvironmentValues
+    package let size: CGSize
+    package let unique: Bool
+    package init(content: AnyView, environment: EnvironmentValues, size: CGSize, unique: Bool) {
+        self.content = content
+        self.environment = environment
+        self.size = size
+        self.unique = unique
+    }
+    fileprivate static func scene(id: String) -> Self? {
+        guard let item = AppGraph.shared?.rootSceneList?.items.first(where: { $0.id.description == id }) else {
+            return nil
+        }
+        // The pinned SceneList has view payloads for window groups and
+        // settings. Its singleWindow case has an empty configuration.
+        let kind = Mirror(reflecting: item.value).children.first?.label
+        guard kind == "windowGroup" || kind == "settings" else { return nil }
+        return Self(content: item.value.view, environment: item.environment,
+                    size: item.defaultSize ?? CGSize(), unique: kind == "settings")
+    }
+}
+
+private final class SceneWindows {
+    static let shared = SceneWindows()
+    var open: [ObjectIdentifier: (String, NSWindow)] = [:]
+
+    func present(_ id: String, _ destination: WindowDestination) {
+        if destination.unique, let existing = open.values.first(where: { $0.0 == id }) {
+            raiseSceneWindow(existing.1)
+            return
+        }
+        weak var presented: NSWindow?
+        let dismiss = DismissAction {
+            if let presented, self.open[ObjectIdentifier(presented)] != nil { presented.close() }
+        }
+        let root = destination.content.transformEnvironment(\.self) { values in
+            values = destination.environment
+            values[DismissKey.self] = dismiss
+        }
+        let window = createSceneWindow(NSHostingView(rootView: root), destination.size)
+        presented = window
+        let key = ObjectIdentifier(window)
+        open[key] = (id, window)
+        showSceneWindow(window) { self.open[key] = nil }
+    }
+}
+
+public struct OpenWindowAction {
+    private let lookup: (String) -> WindowDestination?
+    package init(lookup: @escaping (String) -> WindowDestination?) { self.lookup = lookup }
+    public func callAsFunction(id: String) {
+        guard let destination = lookup(id) else { return }
+        SceneWindows.shared.present(id, destination)
+    }
+}
+extension EnvironmentValues {
+    public var openWindow: OpenWindowAction {
+        @_silgen_name("$s7SwiftUI17EnvironmentValuesV10openWindowAA04OpenF6ActionVvg")
+        get { OpenWindowAction(lookup: WindowDestination.scene) }
+    }
+}

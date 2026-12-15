@@ -262,3 +262,12 @@ typedef void (^PresentationUpdate)(NSWindow *_Nullable, _Bool);
 extern NSWindow *createSheet(NSView *host);
 extern void showSheet(NSWindow *parent, NSWindow *sheet, void (^completion)(void));
 #pragma clang assume_nonnull end
+
+#pragma clang assume_nonnull begin
+@interface NSWindow (Scene)
+- (signed char)isVisible;
+@end
+extern NSWindow *createSceneWindow(NSView *view, CGSize preferredSize);
+extern void showSceneWindow(NSWindow *window, void (^closed)(void));
+extern void raiseSceneWindow(NSWindow *window);
+#pragma clang assume_nonnull end

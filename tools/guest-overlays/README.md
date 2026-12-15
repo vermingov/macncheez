@@ -223,3 +223,9 @@ Run build/test-accessibility under Xvfb. It checks the stored Text label, copy i
 [FormStyle.columns](https://developer.apple.com/documentation/swiftui/formstyle/columns) uses the pinned LabeledContentStyle configuration with GridRow layout values for a trailing label column and leading value column. Each Section lays out its fields between its header and footer. [Grouped forms](https://developer.apple.com/documentation/swiftui/formstyle/grouped) add a vertical ScrollView and inset section backgrounds. FormStyle is inherited through the environment and custom styles receive type-erased field content.
 
 Run build/test-forms under Xvfb. It verifies the actual frames of differently sized labels and controls, sections with custom headers or footers, and scrolling with a localized section. Columns align within each section. Collapsible sections and platform-specific decorations are incomplete.
+
+## Opening named windows
+
+[OpenWindowAction](https://developer.apple.com/documentation/swiftui/openwindowaction) looks up string IDs in the pinned AppGraph root SceneList. The scene adapter reads the default size and environment and presents the scene's AnyView in an NSHostingView. Separate window groups can open multiple instances. Settings reuse a window until it closes. Each window has its own dismiss action. The pinned base's singleWindow configuration has no view payload, so it cannot be opened here. Value-based routing and restoration remain unsupported.
+
+Run build/test-presentation under Xvfb. It checks an absent graph, then supplies a destination lookup to test independent real windows, settings reuse, explicit close and dismissal. The test does not run an application's full scene graph. The scene-kind reflection and graph lookup still need validation from a running app.

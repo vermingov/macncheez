@@ -36,6 +36,7 @@ private func refresh() {
 @main struct CheckPresentation {
     static func main() {
         initializeApp()
+        checkWindows()
         var shown = false
         var writes = 0
         var ended = 0
@@ -76,4 +77,46 @@ private func refresh() {
         precondition(parent.attachedSheet() == nil && item == nil && ended == 4 && writes == 2)
         print("SwiftUI item sheet replacement and AppKit dismissal passed")
     }
+}
+
+private struct WindowProbe: NSViewRepresentable {
+    static var views: [NSView] = []
+    static var dismissals: [DismissAction] = []
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSView {
+        let view = NSView(frame: CGRect())
+        Self.views.append(view)
+        Self.dismissals.append(context.environment.dismiss)
+        return view
+    }
+    func updateNSView(_ view: NSView, context: NSViewRepresentableContext<Self>) {}
+}
+private func checkWindows() {
+    EnvironmentValues().openWindow(id: "unregistered")
+    let open = OpenWindowAction { id in
+        guard id == "preferences" || id == "documents" else { return nil }
+        return WindowDestination(content: AnyView(WindowProbe()), environment: EnvironmentValues(),
+                                 size: CGSize(width: 350, height: 190), unique: id == "preferences")
+    }
+    open(id: "missing")
+    precondition(WindowProbe.views.isEmpty)
+    open(id: "preferences")
+    open(id: "preferences")
+    refresh()
+    precondition(WindowProbe.views.count == 1)
+    let first = WindowProbe.views[0].window()!
+    precondition(first.isVisible() != 0 && first.contentView().frame.size.width == 350)
+    WindowProbe.dismissals[0]()
+    precondition(first.isVisible() == 0)
+    open(id: "documents")
+    open(id: "documents")
+    refresh()
+    precondition(WindowProbe.views.count == 3)
+    let left = WindowProbe.views[1].window()!, right = WindowProbe.views[2].window()!
+    precondition(left !== right)
+    WindowProbe.dismissals[0]()
+    precondition(left.isVisible() != 0 && right.isVisible() != 0)
+    left.close()
+    WindowProbe.dismissals[2]()
+    precondition(left.isVisible() == 0 && right.isVisible() == 0)
+    print("SwiftUI named window creation, reuse, independent window groups and dismissal passed")
 }

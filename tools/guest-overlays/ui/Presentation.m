@@ -64,3 +64,44 @@ NSWindow *createSheet(NSView *host) {
 void showSheet(NSWindow *parent, NSWindow *sheet, void (^completion)(void)) {
     [parent beginSheet:sheet completionHandler:^(long result) { completion(); }];
 }
+
+@interface NSWindow (SceneSetup)
+- (void)makeKeyAndOrderFront:(id)sender;
+- (void)center;
+@end
+@interface DarlingSceneWindow : NSWindow
+@property(copy) void (^closed)(void);
+@end
+@implementation DarlingSceneWindow
+- (void)close {
+    void (^completion)(void) = self.closed;
+    self.closed = 0;
+    [super close];
+    if (completion) completion();
+}
+@end
+
+static double dimension(double preferred, double intrinsic, double fallback) {
+    if (preferred > 0 && preferred < 65536) return preferred;
+    if (intrinsic > 0 && intrinsic < 65536) return intrinsic;
+    return fallback;
+}
+NSWindow *createSceneWindow(NSView *view, CGSize preferred) {
+    CGSize intrinsic = [view intrinsicContentSize];
+    CGSize size = { dimension(preferred.width, intrinsic.width, 500),
+                    dimension(preferred.height, intrinsic.height, 300) };
+    // Titled, closable, miniaturizable and resizable.
+    NSWindow *window = [[DarlingSceneWindow alloc] initWithContentRect:(CGRect){{0,0}, size}
+                                                            styleMask:15 backing:2 defer:0];
+    [window setReleasedWhenClosed:0];
+    [window setContentView:view];
+    [window center];
+    return window;
+}
+void showSceneWindow(NSWindow *window, void (^closed)(void)) {
+    ((DarlingSceneWindow *)window).closed = closed;
+    raiseSceneWindow(window);
+}
+void raiseSceneWindow(NSWindow *window) {
+    [window makeKeyAndOrderFront:0];
+}
