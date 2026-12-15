@@ -108,3 +108,59 @@ extension View {
         return scope
     }
 }
+
+private enum ActivationKey: EnvironmentKey {
+    static var defaultValue: Bool? { nil }
+}
+extension EnvironmentValues {
+    fileprivate var windowActivation: Bool? {
+        get { self[ActivationKey.self] }
+        set { self[ActivationKey.self] = newValue }
+    }
+}
+
+package final class ActivationHost: NSHostingView<AnyView> {
+    var policy: Bool?
+    package override func acceptsFirstMouse(_ event: Any?) -> Int8 {
+        if let policy { return policy ? 1 : 0 }
+        return super.acceptsFirstMouse(event)
+    }
+    package override func layout() {
+        super.layout()
+        // The window asks the hit view about its activation click. Some
+        // OpenSwiftUI configurations hit the backing graphics view instead.
+        func update(_ parent: NSView) {
+            for index in 0..<childCount(parent) {
+                let child = childAt(parent, index)
+                if let target = child as? any AcceptsFirstMouseCustomizing {
+                    target.customAcceptsFirstMouse = policy
+                } else {
+                    update(child)
+                }
+            }
+        }
+        update(self)
+    }
+}
+
+private struct WindowActivation: NSViewRepresentable {
+    let content: AnyView
+    let value: Bool?
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> ActivationHost {
+        ActivationHost(rootView: content)
+    }
+    func updateNSView(_ host: ActivationHost, context: NSViewRepresentableContext<Self>) {
+        var env = context.environment
+        if env.windowActivation == nil { env.windowActivation = value }
+        host.policy = env.windowActivation
+        host.rootView = AnyView(content.transformEnvironment(\.self) { $0 = env })
+    }
+}
+extension View {
+    public func allowsWindowActivationEvents(_ value: Bool?) -> some View {
+        WindowActivation(content: AnyView(self), value: value)
+    }
+    public func staticAllowsWindowActivationEvents() -> some View {
+        allowsWindowActivationEvents(true)
+    }
+}

@@ -359,3 +359,7 @@ Shader.compile validates the cached pipeline and argument shape. Drawing takes a
 ## Scroll backgrounds
 
 [scrollContentBackground](https://developer.apple.com/documentation/swiftui/view/scrollcontentbackground(_:)) configures the backing NSScrollView and the editor's NSTextView. Automatic visibility defaults to hidden for plain ScrollView and visible for lists, grouped forms and editors. The Visibility declaration follows the pinned OpenSwiftUICore View/Configuration/Visibility.swift. Test-backdrop checks all four cases under Xvfb. Titlebar blending on macOS is outside this renderer.
+
+## Window activation
+
+[allowsWindowActivationEvents](https://developer.apple.com/documentation/swiftui/view/allowswindowactivationevents(_:)) applies the inherited policy to an AppKit gesture host and its backing hit-test views via the pinned OpenSwiftUI Event/HitTest/HitTestingSupport.swift protocol. The staticAllowsWindowActivationEvents spelling is treated as a fixed opt-in to the same policy. That interpretation is an assumption without a separate published contract. Run test-activation to check true, false and fixed policies on the hit view followed by ordinary taps. Native controls that implement their own first-mouse behavior can differ.

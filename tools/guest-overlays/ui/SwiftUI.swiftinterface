@@ -1175,3 +1175,7 @@ extension SwiftUI.Scene {
 @frozen public enum Visibility: Swift.Hashable {
     case automatic, visible, hidden
 }
+// OpenSwiftUI/Event/HitTest/HitTestingSupport.swift
+public protocol AcceptsFirstMouseCustomizing: NSView {
+    var customAcceptsFirstMouse: Swift.Bool? { get set }
+}

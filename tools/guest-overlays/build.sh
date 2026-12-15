@@ -377,7 +377,7 @@ swiftui() {
         build/SwiftUI.swiftinterface -o "$model/SwiftUI.swiftmodule"
     local test
     local -a extras
-    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu buttons accessibility forms list toolbar toggle tasks picker unavailable anchors focus popover selection material groups glass layer commands defaults backdrop; do
+    for test in grid gradient keyframes playback pointer renderer canvas effects presentation image hosting shader split scroll editor menu buttons accessibility forms list toolbar toggle tasks picker unavailable anchors focus popover selection material groups glass layer commands defaults backdrop activation; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()
