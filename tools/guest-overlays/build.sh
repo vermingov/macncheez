@@ -336,14 +336,36 @@ swiftui() {
     "${objc[@]}" "$u/Presentation.m" -o build/Presentation.o
     "${objc[@]}" "$u/Image.m" -o build/Image.o
     base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
+    # Link the parent in its own image so super.init resolves to the
+    # original OpenSwiftUI class even when the overlay exports the same ABI.
+    "${frontend[@]}" -emit-object -parse-as-library -module-name HostingBridge \
+        -emit-module-path "$model/HostingBridge.swiftmodule" "$u/HostingBase.swift" -o build/HostingBase.o
+    "${ldobjc[@]}" -dylib -install_name "$fw/HostingBridge" build/HostingBase.o \
+        "${deps[@]}" "$root$fw/SwiftUIBase" -o build/HostingBridge
+    "${frontend[@]}" -emit-object -parse-as-library -module-name HostingAdditions -module-abi-name SwiftUI \
+        "$u/Hosting.swift" -o build/Hosting.o
+    "${objc[@]}" "$u/Hosting.m" -o build/ArchiveView.o
+    # Export the new descriptor and its initializer slots. Keep the
+    # OpenSwiftUI metadata accessor for the original superclass dispatch.
+    local -a hosting=()
+    local symbol
+    for symbol in Mn '04rootE0ACyxGx_tcfCTq' '5coder04rootE0ACyxGSgSo7NSCoderC_xtcf'{C,CTj,CTq,c}; do
+        hosting+=(-alias '_$s7SwiftUI18ArchiveHostingViewC'"$symbol" '_$s7SwiftUI13NSHostingViewC'"${symbol/rootE0/rootD0}")
+    done
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
         -alias '_$s7SwiftUI17EnvironmentValuesVAAE7dismissAA13DismissActionVvpMV' '_$s7SwiftUI17EnvironmentValuesV7dismissAA13DismissActionVvpMV' \
-        build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Presentation.o build/Image.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+        "${hosting[@]}" build/Hosting.o build/ArchiveView.o build/HostingBridge build/Storage.o build/Rows.o build/Editor.o build/Menus.o build/Playback.o build/Hover.o build/Drawing.o build/Presentation.o build/Image.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
     "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
+    # Compile a consumer that sees both designated initializers.
+    sed 's/public init(rootView: Content)/public required init(rootView: Content)\n    public required init?(coder: NSCoder, rootView: Content)/' \
+        "$u/SwiftUI.swiftinterface" > build/SwiftUI.swiftinterface
+    echo 'import GuestHosting' >> build/SwiftUI.swiftinterface
+    "${frontend[@]}" -compile-module-from-interface -module-name SwiftUI \
+        build/SwiftUI.swiftinterface -o "$model/SwiftUI.swiftmodule"
     local test
     local -a extras
-    for test in grid gradient keyframes playback pointer renderer effects presentation image split scroll editor menu; do
+    for test in grid gradient keyframes playback pointer renderer effects presentation image hosting split scroll editor menu; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
         extras=()
@@ -351,6 +373,7 @@ swiftui() {
         "${ldobjc[@]}" "build/Test${test^}.o" "${extras[@]}" build/SwiftUI "${deps[@]}" -o "build/test-$test"
     done
     python3 -I "$u/select-conformances.py"
+    install -m 644 build/HostingBridge "$root$fw/HostingBridge"
     install -m 644 build/SwiftUIBase-selected "$root$fw/SwiftUIBase"
     install -m 644 build/SwiftUI "$root$fw/SwiftUI"
 }

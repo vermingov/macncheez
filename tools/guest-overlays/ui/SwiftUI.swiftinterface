@@ -218,7 +218,7 @@ public struct _ProposedSize {}
 public struct _LayoutTraits {}
 public struct _PlatformViewRepresentableLayoutOptions {}
 open class NSHostingView<Content: SwiftUI.View>: NSView {
-    public required init(rootView: Content)
+    public init(rootView: Content)
     public var rootView: Content { get set }
 }
 public protocol NSViewRepresentable: SwiftUI.View where Self.Body == Swift.Never {

@@ -6,3 +6,5 @@ module GuestPlaybackTest { header "test-playback.h" export * }
 module GuestPointerTest { header "test-pointer.h" export * }
 module GuestDrawing { header "Drawing.h" export * }
 module GuestRendererTest { header "test-renderer.h" export * }
+module GuestHosting { header "Hosting.h" export * }
+module GuestHostingTest { header "test-hosting.h" export * }
