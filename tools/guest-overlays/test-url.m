@@ -25,6 +25,8 @@ static int checkURL(NSString *input, _Bool encode, NSString *host, NSString *url
 }
 
 extern int checkComparator(void);
+extern int checkFilePaths(void);
+extern int checkPredicates(void);
 int main(void) {
   @autoreleasepool {
     _Alignas(16) unsigned char storage[2][256] = {};
@@ -48,7 +50,9 @@ int main(void) {
     if (!checkURL(@"https://example.test/a%zy", 1, @"example.test", @"https://example.test/a%25zy"))
       return 6;
     if (checkComparator()) return 7;
-    puts("Swift directories, strict URLs, percent escapes, IDNA and key-path ordering passed");
+    if (checkPredicates()) return 8;
+    if (checkFilePaths()) return 9;
+    puts("Swift file paths, directories, strict URLs, percent escapes, IDNA, ordering and predicates passed");
   }
   return 0;
 }

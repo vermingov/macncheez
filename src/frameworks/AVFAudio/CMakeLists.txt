@@ -73,6 +73,7 @@ add_framework(AVFAudio
         src/AVAudioEngine.m
         src/AVAudioSourceNode.m
         src/AVAudioSinkNode.m
+        src/AVAudioApplication.m
         src/AVAudioChannelLayout.m
         src/AVSpeechSynthesis.m
 

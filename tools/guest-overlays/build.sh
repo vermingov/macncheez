@@ -76,9 +76,14 @@ sink() {
     base_library "$fw/AVFAudio" "$fw/AVFAudioBase" AVFAudio
     "${objc[@]}" -I"$src" -DDARLING_STANDALONE_OVERLAY \
         "$src/../../src/frameworks/AVFAudio/src/AVAudioSinkNode.m" -o build/Sink.o
+    local audio=$src/../../src/frameworks/AVFAudio
+    local appcc=("${objc[@]}" -I"$src" -I"$audio/include" -DDARLING_STANDALONE_OVERLAY)
+    "${appcc[@]}" "$audio/src/AVAudioApplication.m" -o build/Application.o
+    "${appcc[@]}" "$src/test-application.m" -o build/test-application.o
     "${ldobjc[@]}" -dylib -install_name "$fw/AVFAudio" -compatibility_version 1.0 \
-        -current_version 2.0 build/Sink.o -reexport_library "$root$fw/AVFAudioBase" -o build/AVFAudio
+        -current_version 2.0 build/Sink.o build/Application.o -framework CoreFoundation -reexport_library "$root$fw/AVFAudioBase" -o build/AVFAudio
     install -m 644 build/AVFAudio "$root$fw/AVFAudio"
+    "${ldobjc[@]}" build/test-application.o -framework AVFAudio -o build/test-application
     "${objc[@]}" "$src/test-sink.m" -o build/test-sink.o
     "${ldobjc[@]}" build/test-sink.o -framework AVFAudio -o build/test-sink
 }
@@ -91,15 +96,53 @@ directory() {
     "${frontend[@]}" -module-name Foundation -emit-module-path build/sort/Foundation.swiftmodule \
         "$src/Comparator.swift" -o build/Comparator.o
     "${frontend[@]}" -I build/sort -module-name SortTest "$src/test-sort.swift" -o build/TestSort.o
+    # Compile only our three new expression types. The declarations come
+    # from the matching Foundation submodule. Its code stays in the base.
+    local model=$src/../../src/external/swift-foundation/Sources/FoundationEssentials/Predicate
+    local minimal=$PWD/build/essential-resources
+    mkdir -p "$minimal/macosx"
+    ln -sfn "$PWD/build/swift633/usr/lib/swift/shims" "$minimal/shims"
+    ln -sfn "$src/../../src/external/swift/stdlib-modules/Swift.swiftmodule" "$minimal/macosx/Swift.swiftmodule"
+    local predicates=("${frontend[@]}" -resource-dir "$minimal" -module-name Foundation
+                      -package-name swift-foundation "$model"/{Predicate,PredicateExpression,PredicateBindings}.swift
+                      "$src/Comparator.swift" "$src/StringMethods.swift")
+    "${predicates[@]}" -primary-file "$src/Predicates.swift" -o build/Predicates.o
+    "${predicates[@]}" "$src/Predicates.swift" -primary-file "$src/test-predicates.swift" -o build/TestPredicates.o
+    local foundation=$src/../../src/external/swift/overlays/Foundation
+    local foundation_args=("${frontend[@]}" -module-name Foundation -package-name swift-foundation
+                           -Xcc "-fmodule-map-file=$src/foundation/module.modulemap" -import-underlying-module
+                           -enable-experimental-feature BuiltinModule -enable-experimental-feature Lifetimes
+                           -enable-experimental-feature AddressableTypes)
+    local filepaths=("${foundation_args[@]}" "$foundation"/{URL,ReferenceConvertible,Data}.swift)
+    "${filepaths[@]}" -primary-file "$src/FilePath.swift" -o build/FilePath.o
+    "${filepaths[@]}" "$src/FilePath.swift" -primary-file "$src/test-file.swift" -o build/TestFile.o
+    local files=("${foundation_args[@]}" "$foundation"/{DataProtocol,ContiguousBytes,Collections+DataProtocol,NSError}.swift)
+    "${files[@]}" -primary-file "$src/Write.swift" -o build/Write.o
+    "${files[@]}" "$src/Write.swift" -primary-file "$src/test-write.swift" -o build/TestWrite.o
+    "${objc[@]}" "$src/test-pipe.m" -o build/test-pipe.o
+    local transfer=("${files[@]}" "$foundation"/{URL,URLRequest,Boxing,ReferenceConvertible,Data}.swift)
+    local part test
+    for part in Archive Session; do
+        test=test-${part,,}
+        "${transfer[@]}" -primary-file "$src/$part.swift" -o "build/$part.o"
+        "${transfer[@]}" "$src/$part.swift" -primary-file "$src/$test.swift" -o "build/Test$part.o"
+        "${objc[@]}" "$src/$test.m" -o "build/$test.o"
+    done
     "${objc[@]}" "$src/Directory.m" -o build/Directory.o
     "${cc[@]}" -fvisibility=hidden "$src/IDNA.c" -o build/IDNA.o
     "$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library "$src/Encoding.swift" -o build/Encoding.o
     "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 \
-        -current_version 1349.0 build/Comparator.o build/Directory.o build/IDNA.o build/Encoding.o -licucore \
-        -L"$root$swift" -lswiftCore -reexport_library "$root$base" -o build/libswiftFoundation.dylib
+        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/IDNA.o build/Encoding.o -licucore \
+        -L"$root$swift" -lswiftCore -lswift_Concurrency -reexport_library "$root$base" -o build/libswiftFoundation.dylib
     install -m 644 build/libswiftFoundation.dylib "$root$lib"
+    for part in Archive Session; do
+        test=test-${part,,}
+        "${ldobjc[@]}" "build/$test.o" "build/Test$part.o" -L"$root$swift" -lswiftCore \
+            -lswift_Concurrency "$root$lib" -o "build/$test"
+    done
+    "${ldobjc[@]}" build/test-pipe.o build/TestWrite.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-pipe
     "${objc[@]}" "$src/test-url.m" -o build/test-url.o
-    "${ldobjc[@]}" build/test-url.o build/TestSort.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-url
+    "${ldobjc[@]}" build/test-url.o build/TestFile.o build/TestPredicates.o build/TestSort.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-url
 }
 
 logstore() {
