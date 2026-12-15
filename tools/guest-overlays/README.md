@@ -363,3 +363,7 @@ Shader.compile validates the cached pipeline and argument shape. Drawing takes a
 ## Window activation
 
 [allowsWindowActivationEvents](https://developer.apple.com/documentation/swiftui/view/allowswindowactivationevents(_:)) applies the inherited policy to an AppKit gesture host and its backing hit-test views via the pinned OpenSwiftUI Event/HitTest/HitTestingSupport.swift protocol. The staticAllowsWindowActivationEvents spelling is treated as a fixed opt-in to the same policy. That interpretation is an assumption without a separate published contract. Run test-activation to check true, false and fixed policies on the hit view followed by ordinary taps. Native controls that implement their own first-mouse behavior can differ.
+
+## HDR colors on an SDR target
+
+[Color.headroom](https://developer.apple.com/documentation/swiftui/color/headroom(_:)) preserves a dynamic color provider. For declared peaks above one, this SDR renderer smoothly compresses linear peaks over 0.75 and maps the declared white to one with the same scale on all channels. The curve is a local rendering choice. Test-gradient covers HDR resolution, opacity and nil headroom. There is no hardware HDR output or automatic display headroom adjustment.

@@ -1179,3 +1179,11 @@ extension SwiftUI.Scene {
 public protocol AcceptsFirstMouseCustomizing: NSView {
     var customAcceptsFirstMouse: Swift.Bool? { get set }
 }
+// OpenSwiftUICore/Graphic/Color/{Color,ConstantColor}.swift
+extension SwiftUI.Color {
+    public init<T>(_ color: T) where T: Swift.Hashable, T: SwiftUI.ShapeStyle, T.Resolved == SwiftUI.Color.Resolved
+    public init(_ resolved: SwiftUI.Color.Resolved)
+}
+extension SwiftUI.Color.Resolved {
+    public init(linearRed: Swift.Float, linearGreen: Swift.Float, linearBlue: Swift.Float, opacity: Swift.Float)
+}
