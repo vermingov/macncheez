@@ -277,3 +277,11 @@ Run build/test-tasks under Xvfb. It uses atomic flags to observe task starts and
 ## Grid sizing modifiers
 
 The column span and alignment API now uses concrete ViewModifier values. [gridCellUnsizedAxes](https://developer.apple.com/documentation/swiftui/view/gridcellunsizedaxes(_:)) requests minimum dimensions when measuring excluded axes. Flexible cells can use the space established by other columns without inflating the initial width. Run build/test-split under Xvfb. It checks an aligned label pair and a flexible two-column span with a 500 point ideal width that fits into 100 points.
+
+## Labels and unavailable content
+
+[ContentUnavailableView](https://developer.apple.com/documentation/swiftui/contentunavailableview) arranges a stacked label, optional detail and actions in a centered grid. Normal [labels](https://developer.apple.com/documentation/swiftui/label) arrange an icon and title horizontally. The pinned OpenSwiftUI base supplies the LabelStyle marker and icon-only style. Text titles stay available as accessibility labels in icon-only mode. Custom label style bodies aren't part of that base protocol.
+
+The Linux build needs the Adwaita icon theme, librsvg's rsvg-convert and ImageMagick 7. The local symbols.py tool rasterizes 63 installed symbolic icons for 104 API names into a build-only mask table. Image(systemName:) constructs template images with a 16 point intrinsic size. Several names share a host icon. Unmapped symbols still use the base provider, which can return a missing image. Dynamic variable values and exact symbol variants aren't supplied by this table. The images belong to the installed theme and aren't in the patch.
+
+Run build/test-unavailable under Xvfb. It checks the inline, icon-only and stacked layouts, optional localized detail sizing, gesture delivery to the action, two distinct rendered masks and an unknown lookup.

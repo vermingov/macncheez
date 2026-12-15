@@ -154,3 +154,32 @@ CGImageRef copyViewImage(NSView *view, CGSize size, double scale) {
     CGContextRelease(ctx);
     return image;
 }
+
+#include "Symbols.inc"
+extern int strcmp(const char *, const char *);
+
+CGImageRef copyDesktopSymbol(const char *name) {
+    unsigned low = 0, high = sizeof(symbols) / sizeof(symbols[0]);
+    while (low < high) {
+        unsigned mid = low + (high - low) / 2;
+        int order = strcmp(name, symbols[mid].name);
+        if (order < 0) high = mid;
+        else if (order > 0) low = mid + 1;
+        else {
+            const unsigned char *mask = masks[symbols[mid].index];
+            void *rgb = CGColorSpaceCreateDeviceRGB();
+            void *ctx = CGBitmapContextCreate(0, 32, 32, 8, 128, rgb, 1);
+            CGColorSpaceRelease(rgb);
+            if (!ctx) return 0;
+            unsigned char *pixels = CGBitmapContextGetData(ctx);
+            for (unsigned i = 0; i < 1024; ++i) {
+                pixels[4*i] = pixels[4*i+1] = pixels[4*i+2] = 0;
+                pixels[4*i+3] = mask[i];
+            }
+            CGImageRef result = CGBitmapContextCreateImage(ctx);
+            CGContextRelease(ctx);
+            return result;
+        }
+    }
+    return 0;
+}

@@ -26,3 +26,13 @@ public final class ImageRenderer<Content: View> {
         return NSImage(cgImage: image, size: points)
     }
 }
+
+extension Image {
+    public init(systemName: String) {
+        if let bitmap = systemName.withCString({ copyDesktopSymbol($0) }) {
+            self = Image(decorative: bitmap, scale: CGFloat(2), orientation: .up).renderingMode(.template)
+        } else {
+            self.init(systemName: systemName, variableValue: nil)
+        }
+    }
+}

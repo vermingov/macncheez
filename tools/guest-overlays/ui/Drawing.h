@@ -44,3 +44,5 @@ void canvasRestore(void *);
 @interface DarlingBrightnessSurface : DarlingDrawingSurface
 @property(nonatomic) double amount;
 @end
+CGImageRef _Nullable copyDesktopSymbol(const char * _Nonnull name)
+    __attribute__((cf_returns_retained));

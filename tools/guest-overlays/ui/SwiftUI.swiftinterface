@@ -972,3 +972,24 @@ public protocol ToggleStyle {
 extension SwiftUI.View {
     public func toggleStyle<S: SwiftUI.ToggleStyle>(_ style: S) -> some SwiftUI.View
 }
+
+// OpenSwiftUICore/View/OptionalView.swift and View/Image/NamedImage.swift
+extension Swift.Optional: SwiftUI.View where Wrapped: SwiftUI.View {
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+extension SwiftUI.Image: SwiftUI.View {
+    public init(systemName: Swift.String, variableValue: Swift.Double?)
+    public enum TemplateRenderingMode { case template, original }
+    public func renderingMode(_ mode: SwiftUI.Image.TemplateRenderingMode?) -> SwiftUI.Image
+    public typealias Body = Swift.Never
+    public var body: Swift.Never { get }
+}
+// The pinned base exposes the progress view's marker protocol.
+public protocol LabelStyle {}
+public struct IconOnlyLabelStyle: SwiftUI.LabelStyle {
+    public init()
+}
+extension SwiftUI.LabelStyle where Self == SwiftUI.IconOnlyLabelStyle {
+    public static var iconOnly: SwiftUI.IconOnlyLabelStyle { get }
+}
