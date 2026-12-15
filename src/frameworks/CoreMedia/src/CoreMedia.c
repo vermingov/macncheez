@@ -313,10 +313,6 @@ void* CMBlockBufferCreateEmpty(void) {
     return NULL;
 }
 
-void* CMBlockBufferCreateWithBufferReference(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateWithBufferReference called");
-    return NULL;
-}
 
 void* CMBufferQueueCallForEachBuffer(void) {
     if (verbose) puts("STUB: CMBufferQueueCallForEachBuffer called");

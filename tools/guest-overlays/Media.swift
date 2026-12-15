@@ -101,3 +101,31 @@ extension CMBlockBufferProtocol {
         if status != 0 { throw BufferFailure(status: status) }
     }
 }
+
+public protocol _CMBlockBufferInitTrampoline {}
+extension CMBlockBuffer: _CMBlockBufferInitTrampoline {}
+extension _CMBlockBufferInitTrampoline {
+    public init(length: Int, allocator: CFAllocator? = nil, range: Range<Int>? = nil,
+                flags: CMBlockBuffer.Flags = []) throws {
+        guard length > 0 else { throw BufferFailure(status: -12704) }
+        let visible = range ?? 0..<length
+        guard visible.lowerBound >= 0, visible.upperBound <= length else {
+            throw BufferFailure(status: -12704)
+        }
+        var result: CMBlockBuffer?
+        let status = CMBlockBufferCreateWithMemoryBlock(nil, nil, length, allocator, nil, visible.lowerBound,
+                                                        visible.count, flags.rawValue, &result)
+        guard status == 0, let result else { throw BufferFailure(status: status) }
+        self = result as! Self
+    }
+    public init<T: CMBlockBufferProtocol>(bufferReference source: T, flags: CMBlockBuffer.Flags = []) throws {
+        guard source.startIndex >= 0, source.endIndex >= source.startIndex else {
+            throw BufferFailure(status: -12704)
+        }
+        var result: CMBlockBuffer?
+        let status = CMBlockBufferCreateWithBufferReference(nil, source.owner, source.startIndex,
+                                                           source.dataLength, flags.rawValue, &result)
+        guard status == 0, let result else { throw BufferFailure(status: status) }
+        self = result as! Self
+    }
+}

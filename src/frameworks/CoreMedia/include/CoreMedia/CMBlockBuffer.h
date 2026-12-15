@@ -63,6 +63,8 @@ CM_EXPORT OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAl
 	size_t blockLength, CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource,
 	size_t offsetToData, size_t dataLength, CMBlockBufferFlags flags,
 	CF_RETURNS_RETAINED CMBlockBufferRef *blockBufferOut);
+CM_EXPORT OSStatus CMBlockBufferCreateWithBufferReference(CFAllocatorRef allocator, CMBlockBufferRef source,
+    size_t offset, size_t length, CMBlockBufferFlags flags, CF_RETURNS_RETAINED CMBlockBufferRef *out);
 CM_EXPORT OSStatus CMBlockBufferAssureBlockMemory(CMBlockBufferRef theBuffer);
 CM_EXPORT Boolean CMBlockBufferIsRangeContiguous(CMBlockBufferRef theBuffer, size_t offset, size_t length);
 CM_EXPORT Boolean CMBlockBufferIsEmpty(CMBlockBufferRef theBuffer);

@@ -21,6 +21,27 @@ public func checkMediaFormat(_ sample: CMSampleBuffer) -> Int32 {
 @_cdecl("checkBlock")
 public func checkBlock(_ block: CMBlockBuffer) -> Int32 {
     guard block.dataLength == 24 else { return 12 }
+    do {
+        let temporary = try CMBlockBuffer(length: 12, range: 2..<10)
+        guard temporary.dataLength == 8 else { return 21 }
+        let shared = try CMBlockBuffer(bufferReference: temporary[1..<4])
+        let content: [UInt8] = [9, 8, 7]
+        try content.withUnsafeBytes { try shared.replaceDataBytes(with: $0) }
+        let separate = try CMBlockBuffer(bufferReference: shared, flags: .alwaysCopyData)
+        let updated: [UInt8] = [7, 8, 9]
+        try updated.withUnsafeBytes { try temporary[1..<4].replaceDataBytes(with: $0) }
+        var copy: [UInt8] = [0, 0, 0]
+        try copy.withUnsafeMutableBytes { try shared.copyDataBytes(to: $0) }
+        guard copy == updated else { return 22 }
+        try copy.withUnsafeMutableBytes { try separate.copyDataBytes(to: $0) }
+        guard copy == content else { return 23 }
+        let empty = try CMBlockBuffer(bufferReference: shared[1..<1], flags: .permitEmptyReference)
+        guard empty.dataLength == 0 else { return 24 }
+    } catch { return 25 }
+    do {
+        _ = try CMBlockBuffer(length: 1, range: 0..<2)
+        return 26
+    } catch {}
     let slice = block[2..<12][4..<7]
     guard slice.owner === block, slice.dataLength == 3 else { return 13 }
     do {

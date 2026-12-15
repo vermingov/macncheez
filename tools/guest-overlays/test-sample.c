@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "SampleBuffer.h"
+#include "modules/Block.h"
 typedef struct {
   CMTime duration, presentation, decode;
 } Timing;
@@ -8,9 +9,6 @@ extern void CFRelease(const void *);
 extern int CMVideoFormatDescriptionCreate(const void *, unsigned, int, int,
                                           const void *, CMFormatDescriptionRef *);
 extern unsigned CMFormatDescriptionGetMediaSubType(CMFormatDescriptionRef);
-extern int CMBlockBufferCreateWithMemoryBlock(
-    const void *, void *, unsigned long, const void *, const void *,
-    unsigned long, unsigned long, unsigned, CMBlockBufferRef *);
 
 extern int CMSampleBufferCreateReady(const void *, CMBlockBufferRef,
                                      CMFormatDescriptionRef, long, long,
