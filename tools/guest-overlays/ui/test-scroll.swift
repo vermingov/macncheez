@@ -4,6 +4,9 @@ import GuestPanels
 import SwiftUI
 import UIAdditions
 
+@_silgen_name("testGesture")
+private func testGesture(_ view: DarlingScroll)
+
 private struct Line: NSViewRepresentable {
     let index: Int
     static var alternate = false
@@ -27,10 +30,24 @@ private struct Line: NSViewRepresentable {
     static func check(alternate: Bool) {
         Line.seen.removeAll()
         Line.alternate = alternate
+        var offsets: [(Double, Double)] = []
+        var phases: [ScrollPhase] = []
+        var position: Double?
         let content = ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: CGFloat(2)) {
                 ForEach(0..<100) { index in Line(index: index) }
             }
+        }
+        .onScrollGeometryChange(for: Double.self, of: { $0.contentOffset.y }) {
+            offsets.append(($0, $1))
+        }
+        .onScrollPhaseChange { old, new, context in
+            precondition(old == (phases.last ?? .idle))
+            precondition(new.isScrolling == (new != .idle))
+            phases.append(new)
+            let geometry = context.geometry
+            precondition(geometry.contentSize.height == 2598 && geometry.containerSize.width == 240)
+            position = geometry.contentOffset.y
         }
         let host = NSHostingView(rootView: content)
         host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: alternate ? 104 : 130))
@@ -54,6 +71,13 @@ private struct Line: NSViewRepresentable {
         clip.scroll(to: CGPoint(x: 0, y: 0))
         scroll.reflectScrolledClipView(clip)
         precondition(childCount(rows) == count && Line.seen.count == 2 * count)
+        precondition(offsets.count == 2 && offsets[0] == (0, 1300) && offsets[1] == (1300, 0))
+        precondition(phases.isEmpty)
         print("Lazy SwiftUI stack mounted \(count) of 100 rows, scrolled to row 50 and returned")
+        testGesture(scroll)
+        precondition(phases == [.tracking, .interacting, .decelerating, .idle])
+        precondition(clip.bounds.origin.y > 0 && position == clip.bounds.origin.y)
+        precondition(offsets.last?.1 == position)
+        print("SwiftUI observed the native scroll geometry and all four gesture phases")
     }
 }

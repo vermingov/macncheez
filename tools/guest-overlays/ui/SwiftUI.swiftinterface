@@ -209,7 +209,9 @@ extension SwiftUI._VariadicView.Tree: SwiftUI.View where Root: SwiftUI._Variadic
 }
 
 import GuestPanels
-public struct NSViewRepresentableContext<V: SwiftUI.NSViewRepresentable> {}
+public struct NSViewRepresentableContext<V: SwiftUI.NSViewRepresentable> {
+    public var environment: SwiftUI.EnvironmentValues { get }
+}
 public enum _IdentifiedViewTree {}
 public struct _ProposedSize {}
 public struct _LayoutTraits {}
@@ -460,4 +462,32 @@ public struct DisplayList {
     }
     public init(items: [SwiftUI.CommandsList.Item])
     public func resolveOperations(into resolved: inout SwiftUI._ResolvedCommands)
+}
+public protocol EnvironmentKey {
+    associatedtype Value
+    static var defaultValue: Self.Value { get }
+    static func _valuesEqual(_ lhs: Self.Value, _ rhs: Self.Value) -> Swift.Bool
+}
+extension SwiftUI.EnvironmentKey {
+    public static func _valuesEqual(_ lhs: Self.Value, _ rhs: Self.Value) -> Swift.Bool
+}
+extension SwiftUI.EnvironmentValues {
+    public subscript<K: SwiftUI.EnvironmentKey>(_ key: K.Type) -> K.Value { get set }
+}
+extension SwiftUI.View {
+    public func environment<V>(_ keyPath: Swift.WritableKeyPath<SwiftUI.EnvironmentValues, V>, _ value: V) -> some SwiftUI.View
+}
+@frozen public struct EdgeInsets {
+    public var top: CoreGraphics.CGFloat
+    public var leading: CoreGraphics.CGFloat
+    public var bottom: CoreGraphics.CGFloat
+    public var trailing: CoreGraphics.CGFloat
+    public init()
+}
+public struct ScrollGeometry {
+    public var contentOffset: CGPoint { get set }
+    public var contentSize: CGSize { get set }
+    public var containerSize: CGSize { get set }
+    public var visibleRect: CGRect { get }
+    public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: SwiftUI.EdgeInsets, containerSize: CGSize)
 }

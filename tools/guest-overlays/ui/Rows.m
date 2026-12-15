@@ -20,9 +20,81 @@ extern void *calloc(unsigned long, unsigned long);
 extern void free(void *);
 static double larger(double a, double b) { return a > b ? a : b; }
 
+@interface NSEvent : NSObject
+- (unsigned long)phase;
+- (unsigned long)momentumPhase;
+- (double)scrollingDeltaX;
+- (double)scrollingDeltaY;
+@end
+@interface NSObject (ScrollTiming)
+- (void)performSelector:(SEL)action withObject:(id)object afterDelay:(double)delay;
++ (void)cancelPreviousPerformRequestsWithTarget:(id)target selector:(SEL)action object:(id)object;
+@end
+
+enum { Idle, Tracking, Interacting, Decelerating };
+enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
+
 @implementation DarlingScroll {
-    int _axes;
-    _Bool _resizing;
+    int _axes, _phase;
+    _Bool _resizing, _coasting, _wheel;
+    CGRect _clipBounds;
+    CGSize _documentSize;
+    ScrollObserver _observer;
+}
+- (void)setObserver:(ScrollObserver)observer {
+    _observer = observer;
+    _clipBounds = [[self contentView] bounds];
+    _documentSize = [[self documentView] frame].size;
+}
+- (void)publishPhase:(int)phase {
+    int previous = _phase;
+    _phase = phase;
+    if (!_observer) return;
+    CGRect before = _clipBounds, after = [[self contentView] bounds];
+    CGSize oldSize = _documentSize, size = [[self documentView] frame].size;
+    if (previous == phase && before.origin.x == after.origin.x && before.origin.y == after.origin.y &&
+        before.size.width == after.size.width && before.size.height == after.size.height &&
+        oldSize.width == size.width && oldSize.height == size.height) return;
+    _clipBounds = after;
+    _documentSize = size;
+    _observer(previous, phase, before, after, oldSize, size);
+}
+- (void)finishScrolling:(id)sender {
+    _coasting = _wheel = 0;
+    [self publishPhase:Idle];
+}
+- (void)deferIdle {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(finishScrolling:) object:0];
+    [self performSelector:@selector(finishScrolling:) withObject:0 afterDelay:0.12];
+}
+- (void)reflectScrolledClipView:(NSClipView *)clip {
+    [super reflectScrolledClipView:clip];
+    if (!_observer || clip != [self contentView]) return;
+    CGPoint offset = [clip bounds].origin;
+    if ((_coasting || _wheel) && (offset.x != _clipBounds.origin.x || offset.y != _clipBounds.origin.y)) {
+        [self deferIdle];
+        if (_coasting) [self publishPhase:Decelerating];
+    }
+    [self publishPhase:_phase];
+}
+- (void)scrollWheel:(NSEvent *)event {
+    if (!_observer) {
+        [super scrollWheel:event];
+        return;
+    }
+    unsigned long phase = [event phase], momentum = [event momentumPhase];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(finishScrolling:) object:0];
+    _wheel = !phase && !momentum;
+    _coasting = (phase & Ended) || (momentum & (Began | Changed));
+    if (momentum & (Began | Changed)) [self publishPhase:Decelerating];
+    else if (phase & MayBegin) [self publishPhase:Tracking];
+    else if (_wheel || (phase & (Began | Changed))) {
+        if ((phase & Began) && _phase != Tracking) [self publishPhase:Tracking];
+        if (_wheel || [event scrollingDeltaX] || [event scrollingDeltaY]) [self publishPhase:Interacting];
+    }
+    [super scrollWheel:event];
+    if ((phase & Cancelled) || (momentum & (Ended | Cancelled))) [self finishScrolling:0];
+    else if (_coasting || _wheel) [self deferIdle];
 }
 - (void)setAxes:(int)axes { _axes = axes; }
 - (void)setFrameSize:(CGSize)size {

@@ -334,11 +334,15 @@ swiftui() {
     "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
         build/Storage.o build/Rows.o build/Editor.o build/Menus.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
     "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
+    "${objc[@]}" "$u/test-scroll.m" -o build/TestWheel.o
     local test
+    local -a extras
     for test in grid gradient split scroll editor menu; do
         "${frontend[@]}" -emit-object -parse-as-library -module-name "Check${test^}" \
             "$u/test-$test.swift" -o "build/Test${test^}.o"
-        "${ldobjc[@]}" "build/Test${test^}.o" build/SwiftUI "${deps[@]}" -o "build/test-$test"
+        extras=()
+        if [[ $test == scroll ]]; then extras+=(build/TestWheel.o); fi
+        "${ldobjc[@]}" "build/Test${test^}.o" "${extras[@]}" build/SwiftUI "${deps[@]}" -o "build/test-$test"
     done
     install -m 644 build/SwiftUI "$root$fw/SwiftUI"
 }

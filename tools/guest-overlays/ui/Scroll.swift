@@ -24,12 +24,14 @@ private struct ScrollContainer<Content: View>: NSViewRepresentable {
     func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingScroll {
         let scroll = DarlingScroll(frame: CGRect())
         configureScroll(scroll, NSHostingView(rootView: content), Int32(axes.rawValue), indicators)
+        observeScroll(scroll, environment: context.environment)
         return scroll
     }
     func updateNSView(_ scroll: DarlingScroll, context: NSViewRepresentableContext<Self>) {
         if let host = scroll.documentView() as? NSHostingView<Content> {
             host.rootView = content
             configureScroll(scroll, host, Int32(axes.rawValue), indicators)
+            observeScroll(scroll, environment: context.environment)
         }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: DarlingScroll,
@@ -87,5 +89,83 @@ private struct Rows: NSViewRepresentable {
         var size = nsView.intrinsicContentSize()
         size.width = proposal.width?.native ?? size.width
         return size
+    }
+}
+
+@frozen public enum ScrollPhase: Equatable, Sendable {
+    case idle, tracking, interacting, decelerating, animating
+    public var isScrolling: Bool { self != .idle }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.idle, .idle), (.tracking, .tracking), (.interacting, .interacting),
+             (.decelerating, .decelerating), (.animating, .animating): return true
+        default: return false
+        }
+    }
+}
+
+public struct ScrollPhaseChangeContext {
+    public let geometry: ScrollGeometry
+}
+
+private typealias PhaseAction = (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void
+private typealias GeometryAction = (ScrollGeometry, ScrollGeometry) -> Void
+private enum PhaseKey: EnvironmentKey {
+    static var defaultValue: PhaseAction? { nil }
+}
+private enum GeometryKey: EnvironmentKey {
+    static var defaultValue: GeometryAction? { nil }
+}
+extension EnvironmentValues {
+    fileprivate var phaseAction: PhaseAction? {
+        get { self[PhaseKey.self] }
+        set { self[PhaseKey.self] = newValue }
+    }
+    fileprivate var geometryAction: GeometryAction? {
+        get { self[GeometryKey.self] }
+        set { self[GeometryKey.self] = newValue }
+    }
+}
+
+extension View {
+    public func onScrollPhaseChange(
+        _ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void
+    ) -> some View {
+        environment(\.phaseAction, action)
+    }
+    public func onScrollPhaseChange(
+        _ action: @escaping (ScrollPhase, ScrollPhase) -> Void
+    ) -> some View {
+        onScrollPhaseChange { old, new, _ in action(old, new) }
+    }
+    public func onScrollGeometryChange<T: Equatable>(
+        for type: T.Type, of transform: @escaping (ScrollGeometry) -> T,
+        action: @escaping (T, T) -> Void
+    ) -> some View {
+        environment(\.geometryAction) { before, after in
+            let old = transform(before), new = transform(after)
+            if old != new { action(old, new) }
+        }
+    }
+}
+
+private func observeScroll(_ scroll: DarlingScroll, environment: EnvironmentValues) {
+    let changes = environment.geometryAction, phases = environment.phaseAction
+    guard changes != nil || phases != nil else {
+        scroll.setObserver(nil)
+        return
+    }
+    let states: [ScrollPhase] = [.idle, .tracking, .interacting, .decelerating]
+    scroll.setObserver { oldPhase, newPhase, oldClip, newClip, oldSize, newSize in
+        let now = ScrollGeometry(contentOffset: newClip.origin, contentSize: newSize,
+                                 contentInsets: EdgeInsets(), containerSize: newClip.size)
+        if let changes {
+            let previous = ScrollGeometry(contentOffset: oldClip.origin, contentSize: oldSize,
+                                          contentInsets: EdgeInsets(), containerSize: oldClip.size)
+            changes(previous, now)
+        }
+        if oldPhase != newPhase {
+            phases?(states[Int(oldPhase)], states[Int(newPhase)], ScrollPhaseChangeContext(geometry: now))
+        }
     }
 }

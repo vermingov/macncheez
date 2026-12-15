@@ -71,7 +71,10 @@ static inline NSWindow *_Nonnull attachPanel(NSView *_Nonnull view) {
 @interface NSClipView : NSView
 - (void)scrollToPoint:(CGPoint)position;
 @end
+@class NSEvent;
+typedef void (^ScrollObserver)(int, int, CGRect, CGRect, CGSize, CGSize);
 @interface NSScrollView : NSView
+- (void)scrollWheel:(NSEvent *)event;
 - (void)setDocumentView:(NSView *)child;
 - (NSView *_Nullable)documentView;
 - (NSClipView *)contentView;
@@ -81,6 +84,7 @@ static inline NSWindow *_Nonnull attachPanel(NSView *_Nonnull view) {
 - (void)reflectScrolledClipView:(NSClipView *)clip;
 @end
 @interface DarlingScroll : NSScrollView
+- (void)setObserver:(ScrollObserver _Nullable)observer;
 - (void)resizeDocument;
 @end
 @interface DarlingRows : NSView
