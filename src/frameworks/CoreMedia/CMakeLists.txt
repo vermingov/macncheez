@@ -25,6 +25,7 @@ add_framework(CoreMedia
         src/CMSampleBuffer.c
         src/CMCore.c
         src/CMBlockBufferReplace.c
+        src/CMFormatDescriptionBridge.c
         src/CMAttachment.c
         src/CMTimebase.c
         src/CMSimpleQueue.c

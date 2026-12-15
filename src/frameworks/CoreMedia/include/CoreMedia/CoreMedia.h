@@ -26,6 +26,8 @@
 #include <CoreMedia/CMTimeRange.h>
 #include <CoreMedia/CMTimeMapping.h>
 #include <CoreMedia/CMFormatDescription.h>
+#include <CoreMedia/CMFormatDescriptionBridge.h>
+#include <CoreMedia/CMMetadata.h>
 #include <CoreMedia/CMBlockBuffer.h>
 #include <CoreMedia/CMSimpleQueue.h>
 #include <CoreMedia/CMSampleBuffer.h>
@@ -59,7 +61,6 @@ void* CMAudioDeviceClockSetAudioDeviceID(void);
 void* CMAudioDeviceClockSetAudioDeviceUID(void);
 void* CMAudioFormatDescriptionCopyAsBigEndianSoundDescriptionBlockBuffer(void);
 void* CMAudioFormatDescriptionCreateFromBigEndianSoundDescriptionBlockBuffer(void);
-void* CMAudioFormatDescriptionCreateFromBigEndianSoundDescriptionData(void);
 void* CMAudioFormatDescriptionCreateSummary(void);
 void* CMAudioFormatDescriptionEqual(void);
 void* CMAudioFormatDescriptionGetChannelCount(void);
@@ -255,7 +256,6 @@ void* CMTimebaseSetTimerNextFireTime(void);
 void* CMTimebaseSetTimerToFireImmediately(void);
 void* CMVideoFormatDescriptionCopyAsBigEndianImageDescriptionBlockBuffer(void);
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer(void);
-void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void);
 void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void);
 void* CMVideoFormatDescriptionCreateFromHEVCParameterSets(void);
 void* CMVideoFormatDescriptionGetCleanAperture(void);

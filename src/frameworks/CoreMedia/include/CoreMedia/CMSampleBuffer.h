@@ -67,6 +67,7 @@ CM_EXPORT const CFStringRef kCMSampleAttachmentKey_DisplayImmediately;
 CM_EXPORT const CFStringRef kCMSampleAttachmentKey_IsDependedOnByOthers;
 CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding;
 CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_TrimDurationAtStart;
+CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_EndsPreviousSampleDuration;
 
 CM_EXPORT CFTypeID CMSampleBufferGetTypeID(void);
 CM_EXPORT OSStatus CMSampleBufferCreate(CFAllocatorRef allocator, CMBlockBufferRef dataBuffer, Boolean dataReady,

@@ -203,11 +203,6 @@ void* CMAudioFormatDescriptionCreateFromBigEndianSoundDescriptionBlockBuffer(voi
     return NULL;
 }
 
-void* CMAudioFormatDescriptionCreateFromBigEndianSoundDescriptionData(void) {
-    if (verbose) puts("STUB: CMAudioFormatDescriptionCreateFromBigEndianSoundDescriptionData called");
-    return NULL;
-}
-
 void* CMAudioFormatDescriptionCreateSummary(void) {
     if (verbose) puts("STUB: CMAudioFormatDescriptionCreateSummary called");
     return NULL;
@@ -1180,11 +1175,6 @@ void* CMVideoFormatDescriptionCopyAsBigEndianImageDescriptionBlockBuffer(void) {
 
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData called");
     return NULL;
 }
 
