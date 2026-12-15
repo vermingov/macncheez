@@ -36,15 +36,7 @@ extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
 
 #define IO_BUFFER_SIZE 65536
-#define MAX_STREAMS 8
-
-struct AVAWMux {
-	AVFormatContext *format;
-	AVIOContext *io;
-	int fd;
-	bool started;
-	AVRational timeBase[MAX_STREAMS]; // the time base of the timestamps the client passes, per stream
-};
+#include "AVAssetWriterMuxState.h"
 
 // Writes through the guest file descriptor, so any path the guest can create is writable without translating
 // it for the host.
@@ -186,6 +178,11 @@ int AVAWMuxAddAudio(AVAWMux *mux, AVAWMuxCodec codec, int sampleRate, int channe
 	return stream->index;
 }
 
+bool AVAWMuxSetTag(AVAWMux *mux, const char *key, const char *value)
+{
+	return !mux->started && av_dict_set(&mux->format->metadata, key, value, 0) >= 0;
+}
+
 bool AVAWMuxStart(AVAWMux *mux)
 {
 	if (mux->started || avformat_write_header(mux->format, NULL) < 0)
@@ -232,4 +229,9 @@ bool AVAWMuxFinish(AVAWMux *mux)
 void AVAWMuxAbort(AVAWMux *mux)
 {
 	mux_free(mux);
+}
+
+bool AVAWMuxDrain(AVAWMux *mux)
+{
+    return mux->started && av_interleaved_write_frame(mux->format, NULL) >= 0;
 }

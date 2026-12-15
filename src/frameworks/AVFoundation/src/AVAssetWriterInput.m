@@ -30,7 +30,7 @@
 // encoder that never outputs. The memory of the source buffers is bounded by VTCompressionSessionEncodeFrame.
 #define MAX_PENDING_FRAMES 48
 // The duration of a frame when nothing says it: no duration was given and there is no second frame to take the step
-// from (a movie of one frame, without endSessionAtSourceTime:). The settings have no frame rate to use instead.
+// from (a movie of one frame, without endSessionAtSourceTime:).
 #define DEFAULT_FRAME_RATE 30
 
 static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer);
@@ -69,6 +69,7 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 #define STATE(self_) ((_AVAssetWriterInputState *)(self_)->_internal)
 
 @implementation AVAssetWriterInput
+- (AVAssetWriter *)_darlingWriter { return STATE(self)->_writer; }
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
 {
@@ -233,41 +234,7 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	return [self _passThrough:sampleBuffer];
 }
 
-- (BOOL)_appendPixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
-{
-	if ([STATE(self)->_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
-		return NO;
-	if (STATE(self)->_width <= 0 || STATE(self)->_height <= 0 || STATE(self)->_codecType == 0) {
-		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
-			@"The video input needs outputSettings with a supported codec (H.264 or HEVC) and a size to encode pixel buffers")];
-		return NO;
-	}
-	// The encoder needs the frame rate for its rate control, which the settings do not give: the first frame waits for
-	// the second, whose time says it.
-	pthread_mutex_lock(&STATE(self)->_lock);
-	if (STATE(self)->_session == NULL && STATE(self)->_held == NULL) {
-		STATE(self)->_held = CVPixelBufferRetain(pixelBuffer);
-		STATE(self)->_heldPTS = pts;
-		STATE(self)->_heldDuration = duration;
-		pthread_mutex_unlock(&STATE(self)->_lock);
-		return YES;
-	}
-	CVPixelBufferRef held = STATE(self)->_held;
-	CMTime heldPTS = STATE(self)->_heldPTS, heldDuration = STATE(self)->_heldDuration;
-	STATE(self)->_held = NULL;
-	if (held != NULL) {
-		CMTime step = CMTimeSubtract(pts, heldPTS);
-		STATE(self)->_frameRate = CMTIME_IS_NUMERIC(step) && step.value > 0 ? (double)step.timescale / (double)step.value : 0;
-	}
-	pthread_mutex_unlock(&STATE(self)->_lock);
-	if (held != NULL) {
-		BOOL ok = [self _encodePixelBuffer:held presentationTime:heldPTS duration:heldDuration];
-		CVPixelBufferRelease(held);
-		if (!ok)
-			return NO;
-	}
-	return [self _encodePixelBuffer:pixelBuffer presentationTime:pts duration:duration];
-}
+#include "AVAssetWriterAppend.inc"
 
 - (BOOL)_encodePixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
 {

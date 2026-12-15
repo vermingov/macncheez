@@ -24,7 +24,8 @@
 
 // An input takes the media of one track. For video, outputSettings holds AVVideoCodecKey (AVVideoCodecTypeH264
 // or AVVideoCodecTypeHEVC), AVVideoWidthKey, AVVideoHeightKey and optionally AVVideoCompressionPropertiesKey
-// (AVVideoAverageBitRateKey, AVVideoMaxKeyFrameIntervalKey, AVVideoAllowFrameReorderingKey); samples with an image
+// (AVVideoAverageBitRateKey, AVVideoExpectedSourceFrameRateKey, AVVideoMaxKeyFrameIntervalKey,
+// AVVideoAllowFrameReorderingKey); samples with an image
 // buffer are then encoded. With nil outputSettings, samples that are already compressed H.264 or HEVC are
 // written as they are.
 @interface AVAssetWriterInput : NSObject {
@@ -47,3 +48,5 @@
 - (void)markAsFinished;
 
 @end
+
+#import <AVFoundation/AVAssetWriterInputMediaDataLocation.h>

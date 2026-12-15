@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 extern NSString *const AVVideoAverageBitRateKey;
+extern NSString *const AVVideoExpectedSourceFrameRateKey;
 extern NSString *const AVVideoCodecAppleProRes422;
 extern NSString *const AVVideoCodecAppleProRes4444;
 extern NSString *const AVVideoCodecH264;

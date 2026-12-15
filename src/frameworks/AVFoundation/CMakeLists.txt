@@ -49,6 +49,7 @@ add_framework(AVFoundation
         src/AVFragmentedMovieTrack.m
         src/AVMetadataItemInternal.m
         src/AVMetadataItem.m
+        src/AVMetadataCommon.m
         src/AVMutableMetadataItem.m
         src/AVLazyValueLoadingMetadataItemInternal.m
         src/AVLazyValueLoadingMetadataItem.m
@@ -127,6 +128,7 @@ add_framework(AVFoundation
         src/AVAssetWriterInternal.m
         src/AVAssetWriter.m
         src/AVAssetWriterMux.c
+        src/AVAssetWriterInterleaving.m
         src/AVAssetWriterPrivate.m
         src/AVAssetWriterUnknownHelper.m
         src/AVAssetWriterFigAssetWriterNotificationHandler.m

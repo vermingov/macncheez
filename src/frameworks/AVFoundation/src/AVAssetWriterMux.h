@@ -51,7 +51,9 @@ int AVAWMuxAddAudio(AVAWMux *mux, AVAWMuxCodec codec, int sampleRate, int channe
                     const uint8_t *extradata, size_t extradataSize);
 
 // Writes the header; no stream can be added after it.
+bool AVAWMuxSetTag(AVAWMux *mux, const char *key, const char *value);
 bool AVAWMuxStart(AVAWMux *mux);
+bool AVAWMuxDrain(AVAWMux *mux);
 // pts, dts and duration are in the stream's time scale (the video time scale given to AVAWMuxAddVideo, the audio
 // sample rate).
 bool AVAWMuxWrite(AVAWMux *mux, int stream, const uint8_t *data, size_t size, int64_t pts, int64_t dts,

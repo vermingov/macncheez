@@ -73,6 +73,7 @@ NSError *AVAWMakeError(NSInteger code, NSString *description);
 
 @interface AVAssetWriterInput (Private)
 - (void)_setWriter:(AVAssetWriter *)writer; // not retained
+- (AVAssetWriter *)_darlingWriter;
 - (BOOL)_hasFormat;
 - (BOOL)_isFinished;
 - (int)_stream;
@@ -87,3 +88,7 @@ NSError *AVAWMakeError(NSInteger code, NSString *description);
 // Stops the encoder and the media data requests without waiting (the writer failed or was cancelled).
 - (void)_shutDown;
 @end
+
+// Called with the writer lock held after a successful packet submission.
+BOOL AVAWAdvanceTracks(AVAssetWriter *writer, NSArray *inputs, AVAssetWriterInput *input, AVAWMux *mux);
+BOOL AVAWWriteMetadata(AVAWMux *mux, NSArray *items);

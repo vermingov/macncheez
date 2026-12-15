@@ -88,6 +88,31 @@ sink() {
     "${ldobjc[@]}" build/test-sink.o -framework AVFAudio -o build/test-sink
 }
 
+writer() {
+    local fw=$frameworks/AVFoundation.framework/Versions/A
+    local d=$src/../../src/frameworks/AVFoundation
+    local flags=(-I"$d/include" -I"$d/src" -I"$src" -Ibuild -DDARLING_STANDALONE_OVERLAY)
+    clang -Ibuild/ffmpeg8/include "$src/format-offset.c" -o build/format-offset
+    build/format-offset >build/FormatOffset.h
+    "${objc[@]}" "${flags[@]}" "$d/src/AVAssetWriterInterleaving.m" -o build/Interleaving.o
+    "${objc[@]}" "${flags[@]}" "$d/src/AVMetadataCommon.m" -o build/Metadata.o
+    "${cc[@]}" -fblocks "${flags[@]}" "$src/WriterMethods.m" -o build/WriterMethods.o
+    base_library "$fw/AVFoundation" "$fw/AVBase" AVFoundation
+    "${ldobjc[@]}" -framework CoreMedia -framework CoreVideo -dylib -install_name "$fw/AVFoundation" \
+        -current_version 2 -compatibility_version 1 build/{Interleaving,Metadata,WriterMethods}.o \
+        "$root/usr/lib/native/"lib{avformat,avutil}.dylib -reexport_library "$root$fw/AVBase" \
+        -reexport_framework AVFAudio -o build/AVFoundation
+    install -m644 build/AVFoundation "$root$fw/AVFoundation"
+    "${objc[@]}" -I"$d/include" "$src/test-writer.m" -o build/test-writer.o
+    "${ldobjc[@]}" -framework CoreFoundation -framework AVFoundation -framework CoreMedia \
+        build/test-writer.o -o build/test-writer
+    "${objc[@]}" "$src/test-video.m" -o build/test-video.o
+    "${ldobjc[@]}" -framework AVFoundation -framework CoreVideo -framework CoreMedia \
+        build/test-video.o -o build/test-video
+    ffmpeg -nostdin -v error -f lavfi -i "sine=frequency=375:sample_rate=48000:duration=1" \
+        -ac 1 -b:a 128k -c:a aac -f adts -y build/mux-tone.aac
+}
+
 directory() {
     local lib=$swift/libswiftFoundation.dylib base=$swift/libURLBase.dylib
     base_library "$lib" "$base" swiftFoundation
@@ -178,5 +203,6 @@ intents
 sink
 directory
 sample
+writer
 logstore
 requirements

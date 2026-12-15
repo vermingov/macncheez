@@ -17,8 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFoundation/AVMetadataItem.h>
 
-@interface AVMutableMetadataItem : NSObject
+@interface AVMutableMetadataItem : AVMetadataItem
 
 @end
+
+#import <AVFoundation/AVMutableMetadataItemCommon.h>

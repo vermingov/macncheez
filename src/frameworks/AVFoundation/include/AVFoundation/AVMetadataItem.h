@@ -22,3 +22,5 @@
 @interface AVMetadataItem : NSObject
 
 @end
+
+#import <AVFoundation/AVMetadataItemCommon.h>

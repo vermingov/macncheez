@@ -157,26 +157,7 @@
 	[input _setWriter:self];
 }
 
-- (BOOL)startWriting
-{
-	pthread_mutex_lock(&STATE(self)->_lock);
-	if (STATE(self)->_status != AVAssetWriterStatusUnknown) {
-		pthread_mutex_unlock(&STATE(self)->_lock);
-		return NO;
-	}
-	char message[256] = "";
-	STATE(self)->_mux = AVAWMuxCreate([[STATE(self)->_url path] fileSystemRepresentation],
-		[STATE(self)->_fileType isEqualToString:AVFileTypeQuickTimeMovie] ? AVAWMuxMOV : AVAWMuxMP4, message, sizeof(message));
-	if (STATE(self)->_mux == NULL) {
-		STATE(self)->_status = AVAssetWriterStatusFailed;
-		STATE(self)->_error = [AVAWMakeError(AVAWErrorUnknown, [NSString stringWithUTF8String:message]) retain];
-		pthread_mutex_unlock(&STATE(self)->_lock);
-		return NO;
-	}
-	STATE(self)->_status = AVAssetWriterStatusWriting;
-	pthread_mutex_unlock(&STATE(self)->_lock);
-	return YES;
-}
+#include "AVAssetWriterStart.inc"
 
 - (void)startSessionAtSourceTime:(CMTime)startTime
 {
@@ -296,23 +277,7 @@
 	[waiting release];
 }
 
-// _lock is held. Writes { input, packet }; fails the writer and returns NO when the file refuses it.
-- (BOOL)_writePacketLocked:(NSArray *)entry
-{
-	AVAssetWriterInput *input = entry[0];
-	AVAWPacket *packet = entry[1];
-	AVAWTrackFormat *format = [input _format];
-	CMTime start = STATE(self)->_sessionStarted ? STATE(self)->_start : kCMTimeZero;
-	int64_t pts = CMTimeConvertScale(CMTimeSubtract(packet.pts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
-	int64_t dts = CMTimeConvertScale(CMTimeSubtract(packet.dts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
-	int64_t duration = CMTIME_IS_VALID(packet.duration)
-		? CMTimeConvertScale(packet.duration, format.timeScale, kCMTimeRoundingMethod_Default).value : 0;
-	if (!AVAWMuxWrite(STATE(self)->_mux, [input _stream], [packet.data bytes], [packet.data length], pts, dts, duration, packet.keyFrame)) {
-		[self _failLockedWithMessage:@"A sample could not be written to the file"];
-		return NO;
-	}
-	return YES;
-}
+#include "AVAssetWriterPacket.inc"
 
 // _lock is held. Writes the packets kept back, the last of each video input. With an end time
 // (endSessionAtSourceTime:) the sample lasts until it, so that the file's video ends there: the file counts from the
