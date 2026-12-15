@@ -301,6 +301,28 @@ network() {
     "${ldobjc[@]}" build/test-framer.o build/TestFramer.o build/TestStack.o "${deps[@]}" -lswiftNetwork -o build/test-framer
 }
 
+swiftui() {
+    local u=$src/ui
+    local model=build/ui-modules
+    mkdir -p "$model"
+    local frontend=("$src/swift-darwin" -I "$model" -I "$u")
+    for name in Foundation SwiftUI; do
+        "${frontend[@]}" -compile-module-from-interface -module-name "$name" \
+            "$u/$name.swiftinterface" -o "$model/$name.swiftmodule"
+    done
+    "${frontend[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
+        -emit-module-path "$model/UIAdditions.swiftmodule" "$u/Storage.swift" -o build/Storage.o
+    local fw=$frameworks/SwiftUI.framework/Versions/A
+    local deps=(-L"$root$swift" -lswiftCore -lswiftFoundation)
+    "${frontend[@]}" -emit-object -parse-as-library -module-name CheckUI "$u/test-storage.swift" -o build/TestStorage.o
+    "${objc[@]}" "$u/test-storage.m" -o build/test-storage.o
+    base_library "$fw/SwiftUI" "$fw/SwiftUIBase" SwiftUI
+    "${ldobjc[@]}" -dylib -install_name "$fw/SwiftUI" -compatibility_version 1.0 -current_version 1.0 \
+        build/Storage.o "${deps[@]}" -reexport_library "$root$fw/SwiftUIBase" -o build/SwiftUI
+    "${ldobjc[@]}" build/test-storage.o build/TestStorage.o build/SwiftUI "${deps[@]}" -o build/test-storage
+    install -m 644 build/SwiftUI "$root$fw/SwiftUI"
+}
+
 intents
 sink
 directory
@@ -313,3 +335,4 @@ frame_rate
 logstore
 requirements
 network
+swiftui
