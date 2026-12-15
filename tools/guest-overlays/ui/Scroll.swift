@@ -3,6 +3,39 @@ import CoreGraphics
 import SwiftUI
 import GuestPanels
 
+public struct ScrollAnchorRole: Equatable, Sendable {
+    private let initial: Bool
+    public static var initialOffset: Self { Self(initial: true) }
+    public static var sizeChanges: Self { Self(initial: false) }
+}
+private struct DefaultAnchors {
+    var initial: UnitPoint?
+    var resize: UnitPoint?
+    func install(on scroll: DarlingScroll) {
+        func point(_ anchor: UnitPoint?) -> CGPoint {
+            CGPoint(x: anchor?.x.native ?? .nan, y: anchor?.y.native ?? .nan)
+        }
+        scroll.setInitialAnchor(point(initial), resizeAnchor: point(resize))
+    }
+}
+private enum DefaultAnchorKey: EnvironmentKey {
+    static var defaultValue: DefaultAnchors { DefaultAnchors() }
+}
+extension EnvironmentValues {
+    fileprivate var defaultAnchors: DefaultAnchors {
+        get { self[DefaultAnchorKey.self] }
+        set { self[DefaultAnchorKey.self] = newValue }
+    }
+}
+extension View {
+    public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {
+        transformEnvironment(\.defaultAnchors) { anchors in
+            if role == .initialOffset { anchors.initial = anchor }
+            else { anchors.resize = anchor }
+        }
+    }
+}
+
 public struct ScrollView<Content: View>: View {
     public var axes: Axis.Set
     public var showsIndicators: Bool
@@ -23,6 +56,7 @@ private struct ScrollContainer<Content: View>: NSViewRepresentable {
     let content: Content
     func makeNSView(context: NSViewRepresentableContext<Self>) -> DarlingScroll {
         let scroll = DarlingScroll(frame: CGRect())
+        context.environment.defaultAnchors.install(on: scroll)
         configureScroll(scroll, NSHostingView(rootView: content), Int32(axes.rawValue),
                         context.environment.indicators.mask(defaults: indicators))
         observeScroll(scroll, environment: context.environment)
@@ -30,6 +64,7 @@ private struct ScrollContainer<Content: View>: NSViewRepresentable {
     }
     func updateNSView(_ scroll: DarlingScroll, context: NSViewRepresentableContext<Self>) {
         if let host = scroll.documentView() as? NSHostingView<Content> {
+            context.environment.defaultAnchors.install(on: scroll)
             host.rootView = content
             configureScroll(scroll, host, Int32(axes.rawValue),
                         context.environment.indicators.mask(defaults: indicators))

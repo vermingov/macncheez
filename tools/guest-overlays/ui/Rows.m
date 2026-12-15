@@ -44,6 +44,13 @@ enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
     ScrollObserver _observer;
     void (^_positionUpdate)(DarlingScroll *);
     id _lastPosition;
+    CGPoint _initialAnchor, _resizeAnchor;
+    CGSize _previousTravel;
+    _Bool _laidOut;
+}
+- (void)setInitialAnchor:(CGPoint)initial resizeAnchor:(CGPoint)resize {
+    _initialAnchor = initial;
+    _resizeAnchor = resize;
 }
 - (void)setPositionUpdate:(void (^)(DarlingScroll *))update {
     if (!_positionUpdate && update)
@@ -142,8 +149,10 @@ enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
 }
 - (void)setAxes:(int)axes { _axes = axes; }
 - (void)setFrameSize:(CGSize)size {
+    // Tiling the clip view in super can reset the visible origin.
+    CGPoint origin = [[self contentView] bounds].origin;
     [super setFrameSize:size];
-    [self resizeDocument];
+    [self resizeDocumentFrom:origin];
 }
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
@@ -154,9 +163,13 @@ enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
     [self resizeDocument];
 }
 - (void)resizeDocument {
+    [self resizeDocumentFrom:[[self contentView] bounds].origin];
+}
+- (void)resizeDocumentFrom:(CGPoint)previous {
     NSView *doc = [self documentView];
     if (!doc || _resizing) return;
     _resizing = 1;
+    NSClipView *clip = [self contentView];
     CGSize visible = [self contentSize];
     CGSize ideal = [doc intrinsicContentSize];
     CGSize size = visible;
@@ -165,7 +178,27 @@ enum { Began = 1, Changed = 4, Ended = 8, Cancelled = 16, MayBegin = 32 };
     if (doc.frame.size.width != size.width || doc.frame.size.height != size.height)
         [doc setFrameSize:size];
     [doc layout];
-    [self reflectScrolledClipView:[self contentView]];
+    CGSize viewport = [clip bounds].size;
+    if ([self window] && viewport.width > 0 && viewport.height > 0) {
+        CGSize travel = { larger(0, size.width - viewport.width), larger(0, size.height - viewport.height) };
+        CGPoint anchor = _laidOut ? _resizeAnchor : _initialAnchor;
+        CGPoint target = [clip bounds].origin;
+        // Keep the requested point fixed relative to the old offset when
+        // travel changes. Preserve any scrolling between layout passes.
+        if ((_axes & 1) && __builtin_isfinite(anchor.x) && (!_laidOut || travel.width != _previousTravel.width)) {
+            double x = _laidOut ? previous.x + anchor.x * (travel.width - _previousTravel.width) : anchor.x * travel.width;
+            target.x = x > travel.width ? travel.width : larger(0, x);
+        }
+        if ((_axes & 2) && __builtin_isfinite(anchor.y) && (!_laidOut || travel.height != _previousTravel.height)) {
+            double y = _laidOut ? previous.y + anchor.y * (travel.height - _previousTravel.height) : anchor.y * travel.height;
+            target.y = y > travel.height ? travel.height : larger(0, y);
+        }
+        _previousTravel = travel;
+        _laidOut = 1;
+        if (target.x != [clip bounds].origin.x || target.y != [clip bounds].origin.y)
+            [clip scrollToPoint:target];
+    }
+    [self reflectScrolledClipView:clip];
     [self refreshPosition:0];
     _resizing = 0;
 }

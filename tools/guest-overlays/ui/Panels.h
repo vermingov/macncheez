@@ -85,6 +85,7 @@ typedef void (^ScrollObserver)(int, int, CGRect, CGRect, CGSize, CGSize);
 - (void)reflectScrolledClipView:(NSClipView *)clip;
 @end
 @interface DarlingScroll : NSScrollView
+- (void)setInitialAnchor:(CGPoint)initial resizeAnchor:(CGPoint)resize;
 - (void)setObserver:(ScrollObserver _Nullable)observer;
 - (void)setPositionUpdate:(void (^_Nullable)(DarlingScroll *))update;
 - (void)applyPosition:(id)request x:(double)x y:(double)y edge:(int)edge;

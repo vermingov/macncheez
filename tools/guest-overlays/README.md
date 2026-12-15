@@ -229,3 +229,9 @@ Run build/test-forms under Xvfb. It verifies the actual frames of differently si
 [OpenWindowAction](https://developer.apple.com/documentation/swiftui/openwindowaction) looks up string IDs in the pinned AppGraph root SceneList. The scene adapter reads the default size and environment and presents the scene's AnyView in an NSHostingView. Separate window groups can open multiple instances. Settings reuse a window until it closes. Each window has its own dismiss action. The pinned base's singleWindow configuration has no view payload, so it cannot be opened here. Value-based routing and restoration remain unsupported.
 
 Run build/test-presentation under Xvfb. It checks an absent graph, then supplies a destination lookup to test independent real windows, settings reuse, explicit close and dismissal. The test does not run an application's full scene graph. The scene-kind reflection and graph lookup still need validation from a running app.
+
+## Scroll anchoring
+
+[ScrollAnchorRole](https://developer.apple.com/documentation/swiftui/scrollanchorrole) distinguishes the initial position from subsequent changes to the scrollable range. The first nonempty viewport applies its requested initial offset once. Later size changes preserve the user's offset relative to the specified anchor. Capture the old offset before Cocotron tiles the clip view. An explicit scroll position still takes precedence.
+
+Run build/test-scroll under Xvfb. It starts at the bottom of 100 rows, scrolls manually, verifies a repeated layout, then grows and shrinks the viewport with a separate center anchor. Alignment of undersized content remains unsupported.

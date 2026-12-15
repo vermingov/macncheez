@@ -28,6 +28,37 @@ private struct Line: NSViewRepresentable {
         check(alternate: false)
         check(alternate: true)
         checkReader()
+        checkAnchors()
+    }
+    static func checkAnchors() {
+        Line.alternate = false
+        let content = ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: CGFloat(2)) {
+                ForEach(0..<100) { index in Line(index: index) }
+            }
+        }.defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.center, for: .sizeChanges)
+        let host = NSHostingView(rootView: content)
+        host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: 130))
+        let window = attachPanel(host)
+        defer { withExtendedLifetime(window) {} }
+        host.layout()
+        let scroll = findChild(host, DarlingScroll.self) as! DarlingScroll
+        let clip = scroll.contentView()
+        precondition(clip.bounds.origin.y == 2598 - clip.bounds.size.height)
+        clip.scroll(to: CGPoint(x: 0, y: 1200))
+        scroll.reflectScrolledClipView(clip)
+        scroll.resizeDocument()
+        precondition(clip.bounds.origin.y == 1200)
+        host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: 170))
+        host.layout()
+        let newScroll = findChild(host, DarlingScroll.self) as! DarlingScroll
+        precondition(newScroll === scroll && clip.bounds.size.height == 170)
+        precondition(clip.bounds.origin.y == 1180)
+        host.frame = CGRect(origin: CGPoint(), size: CGSize(width: 240, height: 130))
+        host.layout()
+        precondition(clip.bounds.origin.y == 1200)
+        print("SwiftUI initial bottom anchor and independent center anchor preserved user scrolling on resize")
     }
     static func checkReader() {
         Line.alternate = false
