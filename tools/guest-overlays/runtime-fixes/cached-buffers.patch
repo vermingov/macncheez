@@ -1,0 +1,63 @@
+--- a/private-include/indium/memory-type.private.hpp
++++ b/private-include/indium/memory-type.private.hpp
+@@ -72,3 +72,26 @@
+ 		return firstFit;
+ 	}
++	// CPU reads of uncached system memory can serialize each load.
++	// Keep the chosen heap, coherency and locality for ordinary buffers.
++	inline size_t chooseBufferMemoryType(const VkPhysicalDeviceMemoryProperties& memory, uint32_t bits, StorageMode storage, CPUCacheMode mode) {
++		const size_t index = chooseMemoryType(memory, bits, storage, mode);
++		if (index == SIZE_MAX || mode != CPUCacheMode::DefaultCache ||
++				(storage != StorageMode::Shared && storage != StorageMode::Managed)) {
++			return index;
++		}
++		const auto& selected = memory.memoryTypes[index];
++		constexpr auto cached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
++		if (selected.propertyFlags & (VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | cached)) {
++			return index;
++		}
++		for (size_t i = index + 1; i < memory.memoryTypeCount; ++i) {
++			const auto& candidate = memory.memoryTypes[i];
++			if ((bits & (1u << i)) && candidate.heapIndex == selected.heapIndex &&
++					candidate.propertyFlags == (selected.propertyFlags | cached)) {
++				return i;
++			}
++		}
++		return index;
++	}
++
+ };
+--- a/src/indium/buffer.cpp
++++ b/src/indium/buffer.cpp
+@@ -1,3 +1,4 @@
+ #include <indium/buffer.private.hpp>
++#include <indium/memory-type.private.hpp>
+ #include <indium/argument-encoder.private.hpp>
+ #include <indium/texture.private.hpp>
+@@ -56,5 +57,5 @@
+ 	_requiredSize = requirements.size;
+
+-	size_t targetIndex = _privateDevice->findMemoryType(requirements.memoryTypeBits, _storageMode, static_cast<CPUCacheMode>(static_cast<size_t>(options) & 0xf));
++	size_t targetIndex = chooseBufferMemoryType(_privateDevice->memoryProperties(), requirements.memoryTypeBits, _storageMode, static_cast<CPUCacheMode>(static_cast<size_t>(options) & 0xf));
+
+ 	if (targetIndex == SIZE_MAX) {
+--- a/test/memory-type/memory-type.cpp
++++ b/test/memory-type/memory-type.cpp
+@@ -111,4 +111,17 @@
+ 	expect("incoherent, shared", chooseMemoryType(incoherent, 0x3, StorageMode::Shared, DefaultCache), static_cast<size_t>(SIZE_MAX));
+
++	using Indium::chooseBufferMemoryType;
++	expect("shared buffer, same heap", chooseBufferMemoryType(discrete, 0x1f, StorageMode::Shared, DefaultCache), 3);
++	expect("managed buffer, same heap", chooseBufferMemoryType(discrete, 0x1f, StorageMode::Managed, DefaultCache), 3);
++	expect("shared buffer, forbidden type", chooseBufferMemoryType(discrete, 0x17, StorageMode::Shared, DefaultCache), 2);
++	expect("shared buffer, streaming", chooseBufferMemoryType(discrete, 0x1f, StorageMode::Shared, WriteCombined), 2);
++	expect("private buffer", chooseBufferMemoryType(discrete, 0x1f, StorageMode::Private, DefaultCache), 1);
++	expect("no coherent buffer", chooseBufferMemoryType(incoherent, 3, StorageMode::Shared, DefaultCache), SIZE_MAX);
++	discrete.memoryTypes[3].heapIndex = 1;
++	expect("different heap", chooseBufferMemoryType(discrete, 0x1f, StorageMode::Shared, DefaultCache), 2);
++	discrete.memoryTypes[3].heapIndex = 0;
++	discrete.memoryTypes[3].propertyFlags |= local;
++	expect("different locality", chooseBufferMemoryType(discrete, 0x1f, StorageMode::Shared, DefaultCache), 2);
++
+ 	return failures ? 1 : 0;
+ }

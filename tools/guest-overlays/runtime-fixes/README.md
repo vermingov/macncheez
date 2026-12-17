@@ -211,3 +211,55 @@ command sequence. Without validation the test times 144 repetitions
 including clear, blit, readback and completion. Also run Indium's
 texture-view-blits, texture-uploads, comparison-sampler, sampler-lod
 and pixel-format-sampling tests against both builds.
+
+## Texture creation and buffer readback
+
+For shared and managed textures in their own optimal images,
+`texture-initialization.patch` queues the first layout transition before
+returning the texture. The uploader records these transitions together
+before any pending copies. Host readback and subsequent GPU commands
+already flush that queue. The request keeps a weak reference until
+submission. A live texture then stays in the existing in-flight list
+until the timeline signals completion. Imported, linear, buffer-backed,
+heap-backed and private textures keep their original initialization.
+
+For ordinary shared and managed buffers using the default CPU cache
+mode, `cached-buffers.patch` prefers a host-cached memory type when the
+first choice is uncached system memory. The new choice must be on the
+same heap, support the buffer and differ only by the cached flag. This
+preserves coherency and locality. Explicit write-combined allocations,
+heap placements and imported pointers keep the previous selection.
+See the Vulkan [memory properties](https://docs.vulkan.org/spec/latest/chapters/memory.html)
+and [upload synchronization examples](https://github.com/KhronosGroup/Vulkan-Docs/wiki/Synchronization-Examples).
+
+These patches can be applied independently. Rebuild libindium after
+applying or reversing them.
+
+```sh
+set -e
+fixes="$PWD/tools/guest-overlays/runtime-fixes"
+translator=src/external/metal/deps/indium
+for patch in texture-initialization cached-buffers; do
+    git -C "$translator" apply --check "$fixes/$patch.patch"
+    git -C "$translator" apply "$fixes/$patch.patch"
+done
+```
+
+Build and run Indium's `memory-type` test with the patched private
+headers. Compile `test-stream.cpp` like the mipmap test above and
+run with synchronization validation first. Each batch creates 64
+textures, drops some additional allocations before use, uploads
+different patterns, copies into one shared buffer and checks every
+byte. Require no synchronization hazards and zero incorrect textures.
+Repeat without validation to measure total time, time through encoding
+and time through GPU completion. Compare the same workload with each
+patch alone and with both applied. The timing includes readback and
+verification. It does not measure a game's frame rate.
+
+Also check buffer-backed-texture, texture-copy-slices, texture-readback,
+gated-texture-aliases, hazard-tracking, render-target-depth-barrier,
+fill-mode-depth-clip, texture-view-sync, render-attachment-slices,
+comparison-sampler, texture-view-blits and texture-uploads under
+synchronization validation. For fixtures that disable validation,
+enable the validation argument of Indium::init in a disposable build
+and set VK_LAYER_VALIDATE_SYNC=1.

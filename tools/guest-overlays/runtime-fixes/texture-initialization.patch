@@ -1,0 +1,237 @@
+--- a/private-include/indium/texture.private.hpp
++++ b/private-include/indium/texture.private.hpp
+@@ -410,4 +410,5 @@
+ 		// it throws std::runtime_error.
+ 		ConcreteTexture(std::shared_ptr<PrivateDevice> device, const TextureDescriptor& descriptor, const DMABufImport* import = nullptr, const BufferBacking* backing = nullptr, const HeapBacking* heapBacking = nullptr);
++		ConcreteTexture(std::shared_ptr<PrivateDevice> device, const TextureDescriptor& descriptor, const DMABufImport* import, const BufferBacking* backing, const HeapBacking* heapBacking, bool* deferred);
+ 		virtual ~ConcreteTexture();
+
+--- a/private-include/indium/texture-upload.private.hpp
++++ b/private-include/indium/texture-upload.private.hpp
+@@ -38,4 +38,7 @@
+ 		explicit TextureUploader(PrivateDevice& device);
+ 		~TextureUploader();
++
++		// Queue the initial layout transition before publishing a new image.
++		void initialize(const std::shared_ptr<PrivateTexture>& texture);
+
+ 		/**
+@@ -83,5 +86,5 @@
+ 		struct Pending {
+ 			std::weak_ptr<PrivateTexture> texture;
+-			std::shared_ptr<Chunk> chunk;
++			std::shared_ptr<Chunk> chunk; // null for an initial transition
+ 			VkBufferImageCopy copy;
+ 		};
+--- a/src/indium/device.cpp
++++ b/src/indium/device.cpp
+@@ -1846,5 +1846,10 @@
+ std::shared_ptr<Indium::Texture> Indium::PrivateDevice::newTexture(const TextureDescriptor& descriptor) {
+ 	ensureLogicalDevice();
+-	return std::make_shared<ConcreteTexture>(shared_from_this(), descriptor);
++	bool deferred = false;
++	auto texture = std::make_shared<ConcreteTexture>(shared_from_this(), descriptor, nullptr, nullptr, nullptr, &deferred);
++	if (deferred) {
++		_textureUploader.initialize(texture);
++	}
++	return texture;
+ };
+
+--- a/src/indium/texture.cpp
++++ b/src/indium/texture.cpp
+@@ -525,5 +525,62 @@
+ }
+
++static void transitionNow(Indium::PrivateDevice& device, const VkImageMemoryBarrier& barrier) {
++	// the one-shot command pool is shared by every thread that uploads or reads back
++	std::unique_lock oneshotLock(device.oneshotCommandPoolMutex());
++	VkCommandBufferAllocateInfo cmdBufAllocInfo {};
++	cmdBufAllocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
++	cmdBufAllocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++	cmdBufAllocInfo.commandPool = device.oneshotCommandPool();
++	cmdBufAllocInfo.commandBufferCount = 1;
++
++	VkCommandBuffer cmdBuf;
++	if (Indium::DynamicVK::vkAllocateCommandBuffers(device.device(), &cmdBufAllocInfo, &cmdBuf) != VK_SUCCESS) {
++		// TODO
++		abort();
++	}
++
++	VkCommandBufferBeginInfo cmdBufBeginInfo {};
++	cmdBufBeginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
++	cmdBufBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++
++	Indium::DynamicVK::vkBeginCommandBuffer(cmdBuf, &cmdBufBeginInfo);
++
++	Indium::DynamicVK::vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_NONE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
++
++	Indium::DynamicVK::vkEndCommandBuffer(cmdBuf);
++
++	VkFenceCreateInfo fenceCreateInfo {};
++	fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
++
++	VkFence theFence = VK_NULL_HANDLE;
++
++	if (Indium::DynamicVK::vkCreateFence(device.device(), &fenceCreateInfo, nullptr, &theFence) != VK_SUCCESS) {
++		// TODO
++		abort();
++	}
++
++	VkSubmitInfo submitInfo {};
++	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
++	submitInfo.commandBufferCount = 1;
++	submitInfo.pCommandBuffers = &cmdBuf;
++
++	{
++		std::lock_guard queueLock(device.graphicsQueueMutex());
++		Indium::DynamicVK::vkQueueSubmit(device.graphicsQueue(), 1, &submitInfo, theFence);
++	}
++	if (Indium::DynamicVK::vkWaitForFences(device.device(), 1, &theFence, VK_TRUE, /* 1s */ 1ull * 1000 * 1000 * 1000) != VK_SUCCESS) {
++		// TODO
++		abort();
++	}
++
++	Indium::DynamicVK::vkDestroyFence(device.device(), theFence, nullptr);
++
++	Indium::DynamicVK::vkFreeCommandBuffers(device.device(), device.oneshotCommandPool(), 1, &cmdBuf);
++}
++
+ Indium::ConcreteTexture::ConcreteTexture(std::shared_ptr<PrivateDevice> device, const TextureDescriptor& descriptor, const DMABufImport* import, const BufferBacking* backing, const HeapBacking* heapBacking):
++	ConcreteTexture(device, descriptor, import, backing, heapBacking, nullptr) {}
++
++Indium::ConcreteTexture::ConcreteTexture(std::shared_ptr<PrivateDevice> device, const TextureDescriptor& descriptor, const DMABufImport* import, const BufferBacking* backing, const HeapBacking* heapBacking, bool* deferred):
+ 	PrivateTexture(device),
+ 	_descriptor(descriptor)
+@@ -990,25 +1047,4 @@
+ 	}
+
+-	// transition the image into the general layout
+-	// the one-shot command pool is shared by every thread that uploads or reads back
+-	std::unique_lock oneshotLock(_device->oneshotCommandPoolMutex());
+-	VkCommandBufferAllocateInfo cmdBufAllocInfo {};
+-	cmdBufAllocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+-	cmdBufAllocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+-	cmdBufAllocInfo.commandPool = _device->oneshotCommandPool();
+-	cmdBufAllocInfo.commandBufferCount = 1;
+-
+-	VkCommandBuffer cmdBuf;
+-	if (DynamicVK::vkAllocateCommandBuffers(_device->device(), &cmdBufAllocInfo, &cmdBuf) != VK_SUCCESS) {
+-		// TODO
+-		abort();
+-	}
+-
+-	VkCommandBufferBeginInfo cmdBufBeginInfo {};
+-	cmdBufBeginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+-	cmdBufBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+-
+-	DynamicVK::vkBeginCommandBuffer(cmdBuf, &cmdBufBeginInfo);
+-
+ 	VkImageMemoryBarrier barrier {};
+ 	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+@@ -1026,36 +1062,12 @@
+ 	barrier.subresourceRange.layerCount = _descriptor.arrayLength * (isCube ? 6 : 1);
+
+-	DynamicVK::vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_NONE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+-
+-	DynamicVK::vkEndCommandBuffer(cmdBuf);
+-
+-	VkFenceCreateInfo fenceCreateInfo {};
+-	fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+-
+-	VkFence theFence = VK_NULL_HANDLE;
+-
+-	if (DynamicVK::vkCreateFence(_device->device(), &fenceCreateInfo, nullptr, &theFence) != VK_SUCCESS) {
+-		// TODO
+-		abort();
+-	}
+-
+-	VkSubmitInfo submitInfo {};
+-	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+-	submitInfo.commandBufferCount = 1;
+-	submitInfo.pCommandBuffers = &cmdBuf;
+-
+-	{
+-		std::lock_guard queueLock(_device->graphicsQueueMutex());
+-		DynamicVK::vkQueueSubmit(_device->graphicsQueue(), 1, &submitInfo, theFence);
+-	}
+-	if (DynamicVK::vkWaitForFences(_device->device(), 1, &theFence, VK_TRUE, /* 1s */ 1ull * 1000 * 1000 * 1000) != VK_SUCCESS) {
+-		// TODO
+-		abort();
+-	}
+-
+-	DynamicVK::vkDestroyFence(_device->device(), theFence, nullptr);
+-
+-	DynamicVK::vkFreeCommandBuffers(_device->device(), _device->oneshotCommandPool(), 1, &cmdBuf);
+-	oneshotLock.unlock();
++	// Only owned, optimally tiled images whose CPU accesses go through
++	// the uploader and readback queue may wait for the next submission.
++	if (deferred && !import && !backing && !heapBacking && info.tiling == VK_IMAGE_TILING_OPTIMAL &&
++			(_storageMode == StorageMode::Shared || _storageMode == StorageMode::Managed)) {
++		*deferred = true;
++	} else {
++		transitionNow(*_device, barrier);
++	}
+
+ 	VkImageViewCreateInfo info2 {};
+--- a/src/indium/texture-upload.cpp
++++ b/src/indium/texture-upload.cpp
+@@ -53,4 +53,17 @@
+ 	chunk->reusable = size <= maxReusableChunk;
+ 	return chunk;
++};
++
++void Indium::TextureUploader::initialize(const std::shared_ptr<PrivateTexture>& texture) {
++	bool flushNow;
++	{
++		std::scoped_lock lock(_mutex);
++		_pending.push_back(Pending { texture, nullptr, {} });
++		_pendingCount.store(_pending.size(), std::memory_order_relaxed);
++		flushNow = _pending.size() >= maxPendingCopies;
++	}
++	if (flushNow) {
++		flush();
++	}
+ };
+
+@@ -199,4 +212,33 @@
+ 	record.commandBuffer = commandBuffer;
+
++	// Each new image owns its storage. The weak reference cancels an
++	// unused allocation, while the submission retains every live image.
++	std::vector<VkImageMemoryBarrier> initial;
++	for (const auto& pending: _pending) {
++		if (pending.chunk) {
++			continue;
++		}
++		auto texture = pending.texture.lock();
++		if (!texture) {
++			continue;
++		}
++		VkImageMemoryBarrier image {};
++		image.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++		image.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++		image.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++		image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
++		image.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++		image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++		image.image = texture->image();
++		image.subresourceRange = { pixelFormatToVkImageAspectFlags(texture->pixelFormat()), 0,
++			uint32_t(texture->mipmapLevelCount()), 0, uint32_t(texture->vulkanArrayLength()) };
++		initial.push_back(image);
++		record.textures.push_back(std::move(texture));
++	}
++	if (!initial.empty()) {
++		DynamicVK::vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++			0, 0, nullptr, 0, nullptr, uint32_t(initial.size()), initial.data());
++	}
++
+ 	// Consecutive copies into one image from one staging buffer are one command, as long as no two of them
+ 	// write the same texels (the result would be undefined); copies that do get a barrier in between, so the
+@@ -225,4 +267,7 @@
+
+ 	for (auto& pending: _pending) {
++		if (!pending.chunk) {
++			continue;
++		}
+ 		auto texture = pending.texture.lock();
+ 		if (!texture) {
