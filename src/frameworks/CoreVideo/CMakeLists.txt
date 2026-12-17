@@ -24,7 +24,8 @@ add_framework(CoreVideo
     SOURCES
 	    src/constants.c
 	    src/CVPixelBuffer.c
-        src/CVFormatDescription.c
+	    src/CVFormatDescription.c
+	    src/CVPixelFormatDescription.c
 	    src/CVMetalTexture.m
 	    src/CVOpenGLTextureCache.c
 	    src/CVOpenGLESTextureCache.c

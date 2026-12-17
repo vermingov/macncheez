@@ -4,12 +4,15 @@
 #else
 #include "CVInternal.h"
 #endif
-#include "CVFormatTable.h"
 
 Boolean CVBufferHasAttachment(CVBufferRef buffer, CFStringRef key)
 {
     return CVBufferGetAttachment(buffer, key, NULL) != NULL;
 }
+
+#ifdef DARLING_STANDALONE_OVERLAY
+// Only the older overlay target lacks the native pixel format registry.
+#include "CVFormatTable.h"
 
 static Boolean setNumber(CFAllocatorRef allocator, CFMutableDictionaryRef info,
                          CFStringRef key, long long value)
@@ -56,3 +59,4 @@ CFDictionaryRef CVPixelFormatDescriptionCreateWithPixelFormatType(CFAllocatorRef
     }
     return info;
 }
+#endif

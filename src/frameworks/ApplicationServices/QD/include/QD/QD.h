@@ -493,6 +493,7 @@ GDHandle GetDeviceList(void);
 GDHandle GetNextDevice(GDHandle curDevice);
 GDHandle GetMaxDevice(const Rect *globalRect);
 GDHandle GetGDevice(void);
+GDHandle LMGetTheGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
@@ -546,6 +547,8 @@ PixMapHandle NewPixMap(void);
 void DisposePixMap(PixMapHandle pm);
 GWorldFlags GetPixelsState(PixMapHandle pm);
 void SetPixelsState(PixMapHandle pm, GWorldFlags state);
+void AllowPurgePixels(PixMapHandle pm);
+void NoPurgePixels(PixMapHandle pm);
 
 /* The Palette Manager: palettes of colors for the windows of a screen with a color table (32-bit only). A window's
    palette takes effect when it is activated, and animated entries change on the screen at once. */

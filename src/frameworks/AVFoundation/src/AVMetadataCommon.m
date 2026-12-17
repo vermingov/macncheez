@@ -22,7 +22,9 @@ static bool AVAWMuxSetTag(AVAWMux *mux, const char *key, const char *value) {
 // The two common identifiers are opaque. Use Darling's key space and keys.
 NSString *const AVMetadataCommonIdentifierTitle = @"comn/title";
 NSString *const AVMetadataCommonIdentifierDescription = @"comn/description";
-NSString *const AVVideoExpectedSourceFrameRateKey = @"ExpectedSourceFrameRate";
+#ifdef DARLING_STANDALONE_OVERLAY
+NSString *const AVVideoExpectedSourceFrameRateKey = @"ExpectedFrameRate";
+#endif
 static char keySlot, spaceSlot, identifierSlot, valueSlot;
 
 @implementation AVMetadataItem (Common)

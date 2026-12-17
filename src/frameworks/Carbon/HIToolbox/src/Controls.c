@@ -35,6 +35,7 @@
 #include <HIToolbox/Appearance.h>
 #include <HIToolbox/Menus.h>
 #include <CoreText/CoreText.h>
+#include <HIServices/Icons.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -109,6 +110,9 @@ struct OpaqueControlRef
 	CFStringRef title;
 	ControlID id;
 	long refCon;
+#ifndef __LP64__
+	AuxCtlHandle auxRecord;  // made by GetAuxiliaryControlRecord, the first time a program asks
+#endif
 	UInt32 command;
 	ControlPartCode hilite;
 	ControlActionUPP action;
@@ -255,7 +259,9 @@ static CGRect windowFrame(ControlRef c)
 
 static void invalidateControl(ControlRef c)
 {
-	if (c->window && c->visible)
+	// A view that draws nothing (HIViewSetDrawingEnabled: the Dialog Manager draws the items of a dialog that are not controls) has
+	// nothing to erase and draw again: the area is its owner's, who draws it
+	if (c->window && c->visible && c->drawingEnabled)
 		_HIWindowInvalidateRect(c->window, windowFrame(c));
 }
 
@@ -310,6 +316,31 @@ static HIClassicControlDefLoader g_classicControlLoader;
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader)
 {
 	g_classicControlLoader = loader;
+}
+
+static HIClassicResourceLoader g_classicResourceLoader;
+
+void _HISetClassicResourceLoader(HIClassicResourceLoader loader)
+{
+	g_classicResourceLoader = loader;
+}
+
+unsigned char* _HICopyClassicResource(ResType type, SInt16 resourceID, Size* size)
+{
+	*size = 0;
+	return g_classicResourceLoader ? g_classicResourceLoader(type, resourceID, size) : NULL;
+}
+
+Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID)
+{
+	Size size;
+	unsigned char* bytes = _HICopyClassicResource(type, resourceID, &size);
+	Handle h = NULL;
+
+	if (bytes && (h = NewHandle(size)) != NULL)
+		memcpy(*h, bytes, size);
+	free(bytes);
+	return h;
 }
 
 // The registered control definition functions (RegisterControlDefinition), by the resource ID of the definition
@@ -761,6 +792,10 @@ static void disposeTree(ControlRef c)
 		c->properties = p->next;
 		free(p);
 	}
+#ifndef __LP64__
+	if (c->auxRecord)
+		DisposeHandle((Handle) c->auxRecord);
+#endif
 	if (c->title)
 		CFRelease(c->title);
 	if (c->menu && c->menuOwned)
@@ -818,12 +853,30 @@ void _HIControlsWindowResized(WindowRef window, int width, int height)
 	}
 }
 
+// The views below c that draw something: each is drawn again by itself
+static void invalidateTree(ControlRef c)
+{
+	for (ControlRef child = c->firstChild; child; child = child->next)
+	{
+		invalidateControl(child);
+		invalidateTree(child);
+	}
+}
+
 void _HIControlsWindowActivationChanged(WindowRef window)
 {
 	ControlRef root = _HIWindowGetRootControl(window);
 
-	if (root)
+	if (!root)
+		return;
+	if (_HIWindowIsCompositing(window))
 		_HIWindowInvalidateRect(window, windowFrame(root));
+	else
+	{
+		// The controls are drawn again to show whether the window is active. What the application drew between them (the items of
+		// a dialog that are not controls) is not drawn over: only the application knows how to draw it
+		invalidateTree(root);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1414,6 +1467,30 @@ void SetControlReference(ControlRef theControl, SInt32 data)
 {
 	if (isControl(theControl))
 		theControl->refCon = data;
+}
+
+// Control Manager Reference, GetAuxiliaryControlRecord (also GetAuxCtl): the handle of the control's auxiliary control record, whose
+// acRefCon is the program's. No control here has a color table of its own (there is no SetControlColor), so the
+// answer is FALSE, which is the documented answer for a control whose color table was not changed. The record is made when
+// first asked for (cleared, owned by the control) and stays the same handle until the control is disposed of.
+Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl)
+{
+	if (!acHndl)
+		return false;
+	*acHndl = NULL;
+	if (!isControl(theControl))
+		return false;
+	if (!theControl->auxRecord)
+	{
+		AuxCtlHandle h = (AuxCtlHandle) NewHandleClear(sizeof(AuxCtlRec));
+
+		if (!h)
+			return false;
+		(*h)->acOwner = theControl;
+		theControl->auxRecord = h;
+	}
+	*acHndl = theControl->auxRecord;
+	return false;
 }
 #endif
 
@@ -2258,10 +2335,8 @@ void SetClip(RgnHandle region);
 
 // The picture of a bevel button (a resource, or a handle the application keeps), drawn at its own size in the middle
 // of the button, into the window's port
-static void drawBevelPicture(ControlRef c, CGRect rect)
+static void drawBevelPictureOf(ControlRef c, CGRect rect, Handle picture)
 {
-	Handle picture = c->content.contentType == kControlContentPictRes ? (Handle) GetPicture(c->content.u.resID) : c->content.u.picture;
-
 	if (!picture || !*picture || _RecordGetMMHandleSize(picture) < 10)
 		return;
 
@@ -2297,6 +2372,113 @@ static void drawBevelPicture(ControlRef c, CGRect rect)
 	DisposeRgn(clip);
 	SetPort(saved);
 }
+
+static void drawBevelPicture(ControlRef c, CGRect rect)
+{
+	if (c->content.contentType != kControlContentPictRes)
+	{
+		drawBevelPictureOf(c, rect, c->content.u.picture);
+		return;
+	}
+
+	// a classic program that keeps its resources packed has the picture unpacked (_HISetClassicResourceLoader)
+	Handle checked = _HINewClassicResourceHandle('PICT', c->content.u.resID);
+
+	drawBevelPictureOf(c, rect, checked ? checked : (Handle) GetPicture(c->content.u.resID));
+	if (checked)
+		DisposeHandle(checked);
+}
+#endif
+
+#ifndef __LP64__
+// The icon content of a bevel button (an icon suite, a color icon or an ICON, from a resource or a handle the application keeps),
+// plotted in the middle of the button, into the window port, at its own size (a larger icon is cut off at the button: the
+// button does not scale it, which kControlBevelButtonScaleIconTag asks for). A disabled button shows the disabled form of the
+// icon, a pressed one the selected form.
+static void plotBevelIcon(ControlRef c, const Rect* area, SInt16 transform)
+{
+	CIconHandle color = NULL;
+	Handle plain = NULL;
+	int width = 32, height = 32;
+	Rect dst;
+
+	switch (c->content.contentType)
+	{
+		case kControlContentCIconRes:
+			color = GetCIcon(c->content.u.resID);
+			break;
+		case kControlContentCIconHandle:
+			color = (CIconHandle) c->content.u.cIconHandle;
+			break;
+		case kControlContentICONRes:
+			plain = GetIcon(c->content.u.resID);
+			if (!plain)
+				return;
+			break;
+		default:
+			break;
+	}
+	if ((c->content.contentType == kControlContentCIconRes || c->content.contentType == kControlContentCIconHandle) && (!color || !*color))
+		return;
+	if (color)
+	{
+		width = (*color)->iconPMap.bounds.right - (*color)->iconPMap.bounds.left;
+		height = (*color)->iconPMap.bounds.bottom - (*color)->iconPMap.bounds.top;
+	}
+	dst.left = (SInt16) ((area->left + area->right - width) / 2);
+	dst.top = (SInt16) ((area->top + area->bottom - height) / 2);
+	dst.right = dst.left + width;
+	dst.bottom = dst.top + height;
+	switch (c->content.contentType)
+	{
+		case kControlContentIconSuiteRes:
+			PlotIconID(&dst, kAlignAbsoluteCenter, transform, c->content.u.resID);
+			break;
+		case kControlContentIconSuiteHandle:
+			PlotIconSuite(&dst, kAlignAbsoluteCenter, transform, c->content.u.iconSuite);
+			break;
+		case kControlContentCIconRes:
+		case kControlContentCIconHandle:
+			PlotCIconHandle(&dst, kAlignAbsoluteCenter, transform, color);
+			break;
+		case kControlContentICONRes:
+			PlotIcon(&dst, plain);
+			break;
+		default:
+			break;
+	}
+	if (c->content.contentType == kControlContentCIconRes)
+		DisposeCIcon(color);
+}
+
+static void drawBevelIcon(ControlRef c, CGRect rect, bool dim, bool pressed)
+{
+	GrafPtr port = (GrafPtr) GetWindowPort(c->window), saved = NULL;
+	CGRect where = windowFrame(c);
+	CGRect inner = CGRectOffset(rect, where.origin.x, where.origin.y);
+	Rect area, bounds;
+	SInt16 transform = (dim ? kTransformDisabled : kTransformNone) | (pressed ? kTransformSelected : kTransformNone);
+
+	if (!port || inner.size.width < 1 || inner.size.height < 1)
+		return;
+	area.left = (SInt16) inner.origin.x;
+	area.top = (SInt16) inner.origin.y;
+	area.right = (SInt16) (inner.origin.x + inner.size.width);
+	area.bottom = (SInt16) (inner.origin.y + inner.size.height);
+	GetPort(&saved);
+	SetPort(port);
+
+	// an icon does not draw outside the inside of the button
+	RgnHandle clip = NewRgn();
+
+	GetClip(clip);
+	bounds = area;
+	ClipRect(&bounds);
+	plotBevelIcon(c, &area, transform);
+	SetClip(clip);
+	DisposeRgn(clip);
+	SetPort(saved);
+}
 #endif
 
 static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool dim)
@@ -2316,6 +2498,10 @@ static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool d
 #ifndef __LP64__
 	else if (c->window && (c->content.contentType == kControlContentPictRes || c->content.contentType == kControlContentPictHandle))
 		drawBevelPicture(c, rect);
+	else if (c->window && (c->content.contentType == kControlContentIconSuiteRes || c->content.contentType == kControlContentIconSuiteHandle ||
+		c->content.contentType == kControlContentCIconRes || c->content.contentType == kControlContentCIconHandle ||
+		c->content.contentType == kControlContentICONRes))
+		drawBevelIcon(c, rect, dim, c->hilite != 0 && c->hilite != kControlInactivePart && c->hilite != kControlDisabledPart);
 #endif
 	if (c->title)
 		drawString(ctx, c->title, rect, 0, c, dim);
@@ -4461,7 +4647,15 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	if ((procID & ~15) == kControlPopupButtonProc || (procID & ~15) == kPopupMenuProc)
 		return newPopupControl(owningWindow, boundsRect, title, initiallyVisible, initialValue, minimumValue, maximumValue, procID, controlReference);
 	if (procID >= kControlBevelButtonSmallBevelProc && procID < kControlBevelButtonSmallBevelProc + 8 && (procID & ~3) == 32)
-		status = createBevelButton(owningWindow, boundsRect, title, procID & 3, 0, NULL, 0, 0, 0, &c);
+	{
+		// The content of the button: the low byte of the minimum is the content type and the maximum the resource ID of the
+		// content (an icon suite, a color icon, a picture or an ICON). Other types name a handle or a reference that a
+		// resource cannot hold: the button has no content then.
+		ControlButtonContentInfo content = { minimumValue & 0xFF, { maximumValue } };
+		Boolean fromResource = content.contentType >= kControlContentIconSuiteRes && content.contentType <= kControlContentICONRes;
+
+		status = createBevelButton(owningWindow, boundsRect, title, procID & 3, 0, fromResource ? &content : NULL, 0, 0, 0, &c);
+	}
 	else if (procID >= kControlSliderProc && procID < kControlSliderProc + 8)
 		status = createSlider(owningWindow, boundsRect, initialValue, minimumValue, maximumValue, kControlSliderDoesNotPoint, 0, (procID & 1) != 0, NULL, &c);
 	else if (procID >= kControlScrollBarProc && procID < kControlScrollBarProc + 8)
@@ -4530,15 +4724,25 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 // title, made with NewControl. (Macintosh Toolbox Essentials, 5-115.)
 ControlRef GetNewControl(SInt16 resourceID, WindowRef owningWindow)
 {
-	Handle h = GetResource('CNTL', resourceID);
+	// a classic program that keeps its resources packed has them unpacked (_HISetClassicResourceLoader)
+	Size size;
+	unsigned char* checked = _HICopyClassicResource('CNTL', resourceID, &size);
+	Handle h = checked ? NULL : GetResource('CNTL', resourceID);
 
-	if (!h || !*h || GetHandleSize(h) < 23)
-		return NULL;
+	if (!checked)
+	{
+		if (!h || !*h)
+			return NULL;
+		size = GetHandleSize(h);
+	}
 
-	const UInt8* p = (const UInt8*) *h;
-	Size size = GetHandleSize(h);
-	if (p[22] > size - 23)
+	const UInt8* p = checked ? checked : (const UInt8*) *h;
+
+	if (size < 23 || p[22] > size - 23)
+	{
+		free(checked);
 		return NULL;
+	}
 
 	Rect bounds = { (SInt16) (p[0] << 8 | p[1]), (SInt16) (p[2] << 8 | p[3]), (SInt16) (p[4] << 8 | p[5]), (SInt16) (p[6] << 8 | p[7]) };
 	Str255 title;
@@ -4548,6 +4752,7 @@ ControlRef GetNewControl(SInt16 resourceID, WindowRef owningWindow)
 	SInt16 max = (SInt16) (p[12] << 8 | p[13]), min = (SInt16) (p[14] << 8 | p[15]), procID = (SInt16) (p[16] << 8 | p[17]);
 	SInt32 refCon = (SInt32) ((UInt32) p[18] << 24 | (UInt32) p[19] << 16 | (UInt32) p[20] << 8 | p[21]);
 
+	free(checked);
 	return NewControl(owningWindow, &bounds, title, visible, value, min, max, procID, refCon);
 }
 #endif

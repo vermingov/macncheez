@@ -5,7 +5,10 @@
 // Opaque flavor identifiers for the ISO base media file family.
 const CMImageDescriptionFlavor kCMImageDescriptionFlavor_ISOFamily = CFSTR("ISOFamily");
 const CMSoundDescriptionFlavor kCMSoundDescriptionFlavor_ISOFamily = CFSTR("ISOFamily");
+#ifdef DARLING_STANDALONE_OVERLAY
+// The pinned standalone runtime predates the CoreMedia.c definition.
 const CFStringRef kCMMetadataBaseDataType_UTF8 = CFSTR("com.apple.metadata.datatype.UTF-8");
+#endif
 const CFStringRef kCMSampleBufferAttachmentKey_EndsPreviousSampleDuration =
     CFSTR("EndsPreviousSampleDuration");
 
