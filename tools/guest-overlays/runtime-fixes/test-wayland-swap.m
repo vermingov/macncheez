@@ -7,6 +7,7 @@
 #endif
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 static double ms(void) {
     struct timespec t;
@@ -17,8 +18,14 @@ static int compare(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
     return (x > y) - (x < y);
 }
-int main(void) {
-    enum { width = 1920, height = 1080, frames = 300 };
+int main(int argc, char **argv) {
+    enum { width = 1920, height = 1080, continuousFrames = 1200 };
+    int continuous = argc == 2 && !strcmp(argv[1], "--continuous");
+    if (argc != 1 && !continuous) {
+        fprintf(stderr, "Usage: %s [--continuous]\n", argv[0]);
+        return 4;
+    }
+    const int frames = continuous ? continuousFrames : 300;
 #ifdef __linux__
     {
         if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
@@ -52,10 +59,11 @@ int main(void) {
         glGetIntegerv(GL_VIEWPORT, viewport);
         printf("GL %s initial viewport %d %d\n", glGetString(GL_RENDERER), viewport[2], viewport[3]);
         if (viewport[2] != width || viewport[3] != height) return 3;
+        printf("WORK frames=%d work_ms=%d\n", frames, continuous ? 0 : 2);
         glViewport(0,0,width,height);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        double swaps[frames], start = 0;
+        double swaps[continuousFrames], start = 0;
         for (int i = -10; i < frames; ++i) {
             if (i == 0) {glFinish(); start = ms();}
             glClearColor(0,0,0,1);
@@ -75,8 +83,10 @@ int main(void) {
             [gl flushBuffer];
 #endif
             if (i >= 0) swaps[i] = ms() - before;
-            double deadline = ms() + 2.0;
-            while (ms() < deadline) {} // simulate independent work between frame submissions
+            if (!continuous) {
+                double deadline = ms() + 2.0;
+                while (ms() < deadline) {} // simulate independent work between frame submissions
+            }
         }
         glFinish();
         double total = ms()-start;

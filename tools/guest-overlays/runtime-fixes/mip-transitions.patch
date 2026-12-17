@@ -1,0 +1,132 @@
+--- a/src/indium/blit-command-encoder.cpp
++++ b/src/indium/blit-command-encoder.cpp
+@@ -481,4 +481,7 @@
+
+ void Indium::PrivateBlitCommandEncoder::generateMipmapsForTexture(const std::shared_ptr<Texture>& texture) {
++	if (texture->mipmapLevelCount() <= 1) {
++		return;
++	}
+ 	auto privateTexture = std::dynamic_pointer_cast<PrivateTexture>(texture);
+ 	auto cmdbuf = _privateCommandBuffer.lock();
+@@ -502,30 +505,28 @@
+ 	flushUses(*cmdbuf);
+
+-	//
+-	// setup the common barrier info for the transitions and perform the initial transition
+-	//
+-	// we transition the entire image into transfer_dst_optimal layout and then transition individual mip levels as necessary
+-	//
+-
+-	VkImageMemoryBarrier barrier {};
+-	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+-	// TODO: relax srcAccessMask
+-	barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+-	barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+-	barrier.oldLayout = privateTexture->imageLayout();
+-	barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+-	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-	barrier.image = privateTexture->image();
+-	barrier.subresourceRange.aspectMask = aspect;
+-	barrier.subresourceRange.baseMipLevel = baseLevel;
+-	barrier.subresourceRange.levelCount = privateTexture->mipmapLevelCount();
+-	barrier.subresourceRange.baseArrayLayer = baseLayer;
+-	barrier.subresourceRange.layerCount = privateTexture->vulkanArrayLength();
+-
+-	DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+-
+-	// now change the barrier info for the transitions we'll perform in the loop
+-	barrier.subresourceRange.levelCount = 1;
++	// The first source may have been produced by a render or compute pass.
++	// Only the remaining levels are transfer destinations.
++	VkImageMemoryBarrier first {};
++	first.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++	first.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
++	first.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
++	first.oldLayout = privateTexture->imageLayout();
++	first.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
++	first.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++	first.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++	first.image = privateTexture->image();
++	first.subresourceRange = { aspect, uint32_t(baseLevel), 1, uint32_t(baseLayer), uint32_t(privateTexture->vulkanArrayLength()) };
++
++	auto rest = first;
++	rest.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++	rest.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++	rest.subresourceRange.baseMipLevel++;
++	rest.subresourceRange.levelCount = uint32_t(texture->mipmapLevelCount() - 1);
++	VkImageMemoryBarrier begin[] = { first, rest };
++	DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, begin);
++
++	auto barrier = first;
++	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++	barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+ 	int32_t mipWidth = privateTexture->width();
+@@ -533,19 +534,9 @@
+ 	int32_t mipDepth = privateTexture->depth();
+ 	for (size_t i = 1; i < texture->mipmapLevelCount(); ++i) {
+-		//
+-		// first, transition the source layer into transfer_src_optimal
+-		//
+-
+-		barrier.subresourceRange.baseMipLevel = baseLevel + i - 1;
+-		barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+-		barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+-		barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+-		barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+-
+-		DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+-
+-		//
+-		// now blit it
+-		//
++		if (i > 1) {
++			// The level written by the preceding blit is now the source.
++			barrier.subresourceRange.baseMipLevel = baseLevel + i - 1;
++			DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
++		}
+
+ 		VkImageBlit blit {};
+@@ -592,25 +583,20 @@
+ 		//       but we want to match Metal's behavior exactly.
+ 		DynamicVK::vkCmdBlitImage(cmdbuf->commandBuffer(), privateTexture->image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, privateTexture->image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+-
+-		// now transition the source level into the image's original layout
+-		barrier.subresourceRange.baseMipLevel = baseLevel + i - 1;
+-		barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+-		// TODO: relax dstAccessMask
+-		barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+-		barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+-		barrier.newLayout = privateTexture->imageLayout();
+-
+-		DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+-	}
+-
+-	// finally, transition the last level into the image's original layout
+-	barrier.subresourceRange.baseMipLevel = baseLevel + privateTexture->mipmapLevelCount() - 1;
+-	barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+-	// TODO: relax dstAccessMask
+-	barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+-	barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+-	barrier.newLayout = privateTexture->imageLayout();
+-
+-	DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
++	}
++
++	// Restore both ranges together. The final level was written, never read.
++	first.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
++	first.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++	first.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
++	first.newLayout = privateTexture->imageLayout();
++	first.subresourceRange.levelCount = rest.subresourceRange.levelCount;
++	rest.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++	rest.dstAccessMask = first.dstAccessMask;
++	rest.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++	rest.newLayout = first.newLayout;
++	rest.subresourceRange.baseMipLevel = baseLevel + first.subresourceRange.levelCount;
++	rest.subresourceRange.levelCount = 1;
++	VkImageMemoryBarrier end[] = { first, rest };
++	DynamicVK::vkCmdPipelineBarrier(cmdbuf->commandBuffer(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 2, end);
+ 	releaseTexture(*cmdbuf, privateTexture);
+ };

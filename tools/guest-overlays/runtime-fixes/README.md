@@ -68,7 +68,8 @@ Wayland compositor at scale 1. Set `SDL_VIDEODRIVER=wayland` for the
 native test. Check the printed renderer and viewport. Exit status 3
 means the drawable size does not match. Both versions blend twenty
 rectangles per frame, check warm-up pixels at the far corner and time
-300 swaps with 2 ms of independent work per frame. A final completion
+300 swaps with 2 ms of independent work per frame. Pass `--continuous`
+to both binaries for 1,200 swaps with no simulated work. A final completion
 wait counts outstanding work toward total time. Compare median and p95
 submission times and throughput across runs. This measures a shared GL
 workload. An application's renderer and displayed frame rate can differ.
@@ -172,3 +173,41 @@ flipped-opaque tests. The drawable slot reuse test exercises the composited
 pool. Use the fixture's own preferences domain with
 `CAMetalLayerForceOpenGL` enabled in a disposable prefix on a system with
 native presentation planes.
+
+## Generating texture mipmaps
+
+The last blit writes the smallest mip level. The following layout
+transition must wait for that write. The old barrier specified a read
+instead, which produced a write-after-write hazard under Vulkan
+[synchronization validation](https://docs.vulkan.org/spec/latest/chapters/synchronization.html).
+The patch prepares the source and destination ranges together, orders
+dependent blits, then restores the two ranges together. A one-level
+texture needs no transitions.
+
+Apply from the repository root and rebuild libindium. To revert, apply
+with `--reverse` and rebuild.
+
+```sh
+fixes="$PWD/tools/guest-overlays/runtime-fixes"
+translator=src/external/metal/deps/indium
+git -C "$translator" apply --check "$fixes/mip-transitions.patch"
+git -C "$translator" apply "$fixes/mip-transitions.patch"
+```
+
+Compile `test-mip-chain.cpp` as a C++17 guest program with Indium's
+public headers and link against libindium. Use a disposable prefix
+and the Khronos validation layer. Run the program with both variables
+set in the guest environment.
+
+```sh
+INDIUM_TEST_VALIDATION=1 VK_LAYER_VALIDATE_SYNC=1 ./test-mip-chain
+```
+
+Check that the layer lists Synchronization as enabled. Require no
+`hazard detected` messages and zero incorrect pixels. The fixture
+alternates two clear colors on a 512 × 256 texture and reads the 1 × 1
+level after generation. Pixel values can be correct even on an invalid
+command sequence. Without validation the test times 144 repetitions
+including clear, blit, readback and completion. Also run Indium's
+texture-view-blits, texture-uploads, comparison-sampler, sampler-lod
+and pixel-format-sampling tests against both builds.
