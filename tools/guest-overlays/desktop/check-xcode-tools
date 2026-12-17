@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+tool=$(dirname "$(readlink -f "$0")")/../macncheez
+work=$(mktemp -d)
+trap 'rm -r -- "$work"' EXIT
+cd "$work"
+if MACNCHEEZ_XCODE_DMG="$work/missing.dmg" "$tool" xcode clang --version 2>/dev/null; then
+    exit 1
+fi
+printf '#include <stdio.h>\nint main(void){puts("C pass");return 0;}\n' >hello.c
+printf '#include <iostream>\nint main(){std::cout << "C++ pass" << std::endl;}\n' >hello.cpp
+cat >'test file.m' <<'OBJC'
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+int main(void) {
+    @autoreleasepool {
+        puts([[NSString stringWithFormat:@"Foundation %d", 42] UTF8String]);
+    }
+    return 0;
+}
+OBJC
+"$tool" xcode clang hello.c -o hello
+"$tool" xcode run ./hello | grep -Fx 'C pass'
+"$tool" xcode clang++ hello.cpp -o hello-cpp
+"$tool" xcode run ./hello-cpp | grep -Fx 'C++ pass'
+"$tool" xcode clang 'test file.m' -framework Foundation -o demo
+"$tool" xcode run ./demo | grep -Fx 'Foundation 42'
+"$tool" xcode shell -c 'clang hello.c -o shell-demo && ./shell-demo' | grep -Fx 'C pass'
+printf 'invalid source\n' >bad.c
+if "$tool" xcode clang bad.c -o bad 2>diagnostics; then exit 1; fi
+grep -q 'error:' diagnostics
+test ! -e bad
+echo "Xcode tools passed"

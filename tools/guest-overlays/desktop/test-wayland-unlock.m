@@ -8,6 +8,7 @@
 
 static int hover, pressed, released, drags, moves, clicks, errors;
 static unsigned earlyMask;
+static double totalX, totalY;
 static double releaseTime;
 static CGPoint anchor;
 static BOOL restore, offset;
@@ -27,6 +28,8 @@ static BOOL restore, offset;
 
 - (void)rightMouseDragged:(NSEvent *)event {
     drags++;
+    totalX += [event deltaX];
+    totalY += [event deltaY];
     // Test a visible cursor displaced from the compositor's lock anchor.
     if (getenv("LOCK_WARP")) {
         errors += CGWarpMouseCursorPosition(CGPointMake(anchor.x + 64, anchor.y - 32)) != kCGErrorSuccess;
@@ -94,6 +97,7 @@ int main(void) {
                 [app updateWindows];
             }
         }
+        printf("TEST total=%.9g,%.9g\n", totalX, totalY);
         printf("TEST hover=%d accepts=%d\n", hover, [win acceptsMouseMovedEvents]);
         if (automatic && (!hover || ![win acceptsMouseMovedEvents]))
             errors++;

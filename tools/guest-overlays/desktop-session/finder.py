@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Publish launchable Mac application links inside the desktop Finder prefix."""
 
+import fcntl
 import hashlib
 import os
 import plistlib
 import shutil
+import sqlite3
 import stat
 import subprocess as sp
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from apps import CATALOG, DATA, ROOT, SYSTEM, bundle_info, intel_executable
@@ -55,6 +57,72 @@ def directory(relative, create=False, prefix=None):
         yield fd
     finally:
         os.close(fd)
+
+
+def repair_empty_registry(prefix=PREFIX):
+    """Retire only the empty, truncated v3 schema from older Finder profiles."""
+    relative = Path("private/var/db")
+    name = "launchservices.db"
+    tables = {"bundle", "uti", "uti_conforms", "uti_icon"}
+    try:
+        with (
+            directory(relative, prefix=prefix) as folder,
+            open(
+                prefix.with_suffix(".run-lock"),
+                "a",
+                opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600),
+            ) as lock,
+        ):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            marker = prefix / ".init.pid"
+            if marker.is_symlink():
+                return False
+            if marker.exists():
+                try:
+                    os.kill(int(marker.read_text()), 0)
+                    return False
+                except ProcessLookupError:
+                    pass  # An interrupted session may leave a stale marker.
+            if any(item.startswith(name + "-") for item in os.listdir(folder)):
+                return False
+            with open(
+                name,
+                "rb",
+                opener=lambda path, flags: os.open(
+                    path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder
+                ),
+            ) as file:
+                info = os.fstat(file.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    return False
+                uri = f"file:/proc/self/fd/{file.fileno()}?mode=ro&immutable=1"
+                with closing(sqlite3.connect(uri, uri=True)) as db:
+                    names = {
+                        row[0]
+                        for row in db.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        )
+                    }
+                    if names != tables | {"globals", "sqlite_sequence"}:
+                        return False
+                    if db.execute("SELECT key,value FROM globals").fetchall() != [
+                        ("version", "3")
+                    ]:
+                        return False
+                    if any(
+                        db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+                        for table in tables
+                    ):
+                        return False
+                if not os.path.samestat(
+                    info, os.stat(name, dir_fd=folder, follow_symlinks=False)
+                ):
+                    return False
+                backup = name + ".incomplete-" + os.urandom(8).hex()
+                os.rename(name, backup, src_dir_fd=folder, dst_dir_fd=folder)
+                return True
+    except (OSError, sqlite3.Error, ValueError, OverflowError):
+        return False
 
 
 SERVICES = Path(
@@ -289,11 +357,13 @@ if __name__ == "__main__":
             pass
         sys.exit(0)
 
+    repair_empty_registry()
     if not (PREFIX / "Users").exists():
         env = dict(os.environ, DPREFIX=str(PREFIX), DARLING_ROOTLESS="1")
         env.pop("DARLING_NONROOT", None)
         sp.run([DARLING, "shell", "/usr/bin/true"], env=env, check=True)
-        sp.run([DARLING, "shutdown"], env=env, check=True)
+        # Keep this server for Finder. Shutting down immediately after true
+        # can interrupt Launch Services partway through schema creation.
     apps = registry()
     publish(apps, reset=True)
     try:

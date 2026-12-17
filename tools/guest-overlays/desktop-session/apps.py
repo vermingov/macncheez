@@ -185,9 +185,8 @@ def bundle_icon(path, info):
     return "application-x-executable"
 
 
-def terminal_installs():
-    """Only inspect the two guest application directories, never shell history."""
-    prefix = app_prefix(TERMINAL)
+def guest_installs():
+    """Discover bundles copied by Finder or installed from a shell."""
     try:
         ignored = json.loads((DATA / "excluded-installs.json").read_text())
         if not isinstance(ignored, list) or not all(
@@ -200,7 +199,14 @@ def terminal_installs():
     except (OSError, ValueError):
         return
     login = pwd.getpwuid(os.getuid()).pw_name
-    roots = (prefix / "Users" / login / "Applications", prefix / "Applications")
+    roots = (
+        folder
+        for prefix in (app_prefix(TERMINAL), DATA / "finder")
+        for folder in (
+            prefix / "Users" / login / "Applications",
+            prefix / "Applications",
+        )
+    )
     for root in roots:
         for folder in (root, root / "Utilities"):
             try:
@@ -362,7 +368,7 @@ def registry():
     # Keep existing apps and dedicated launcher profiles authoritative. A
     # shell install cannot replace one just by copying a same-named bundle.
     names = {app.name.casefold() for app in apps.values()}
-    for path, info in terminal_installs():
+    for path, info in guest_installs():
         if path.stem.casefold() not in names:
             register(path, info)
             names.add(path.stem.casefold())

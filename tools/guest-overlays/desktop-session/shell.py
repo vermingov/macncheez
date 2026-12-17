@@ -32,15 +32,16 @@ from apps import (
     WEB,
     app_prefix,
     bundle_info,
+    guest_installs,
     install_bundle,
     launch_options,
     open_in_browser,
     quit_guest,
     registry,
-    terminal_installs,
 )
 from arrange import POSITIONS, Arrangement
 from art import icon, wallpaper
+from disk_image import install_image
 from documents import stack
 from overview import Overview
 from spotlight import Search
@@ -243,12 +244,12 @@ class Desktop:
         self.canvas.queue_draw()
 
     def scan_installs(self):
-        # Also sample once after the terminal exits. An installer may publish
+        # Also sample once after Finder or the terminal exits. An installer may publish
         # its bundle and close the shell between two ticks.
         if self.scanning:
             return
-        terminal = self.running.get(TERMINAL)
-        if terminal is None and self.install_snapshot is None:
+        watching = TERMINAL in self.running or FINDER in self.running
+        if not watching and self.install_snapshot is None:
             return
         self.scanning = True
 
@@ -256,12 +257,12 @@ class Desktop:
             self.scanning = False
             if error is None:
                 changed = snapshot != self.install_snapshot
-                self.install_snapshot = snapshot if terminal is not None else None
+                self.install_snapshot = snapshot if watching else None
                 if changed:
                     self.reload_apps()
             return False
 
-        background(lambda: list(terminal_installs()), finished)
+        background(lambda: list(guest_installs()), finished)
 
     def write_prefs(self):
         temp = SETTINGS.with_suffix(".tmp." + str(os.getpid()))
@@ -424,6 +425,7 @@ class Desktop:
                     ("TextEdit", lambda: self.open(TEXTEDIT)),
                     ("Applications", lambda: self.open("apps")),
                     ("Install Application…", self.import_app),
+                    ("Install from Disk Image…", self.import_image),
                     None,
                     (
                         "Close Window     Alt F4",
@@ -1187,10 +1189,10 @@ class Desktop:
         window.show_all()
         entry.grab_focus()
 
-    def choose(self, title, folder=False):
+    def choose(self, title, folder=False, disk=False):
         dialog = Gtk.FileChooserDialog(
             title=title,
-            transient_for=self.internal.get("store" if folder else "settings"),
+            transient_for=self.internal.get("store" if folder or disk else "settings"),
             action=Gtk.FileChooserAction.SELECT_FOLDER
             if folder
             else Gtk.FileChooserAction.OPEN,
@@ -1200,12 +1202,18 @@ class Desktop:
         )
         dialog.set_current_folder(
             str(
-                HOME / "Downloads" if folder and (HOME / "Downloads").is_dir() else HOME
+                HOME / "Downloads"
+                if (folder or disk) and (HOME / "Downloads").is_dir()
+                else HOME
             )
         )
         if not folder:
             filt = Gtk.FileFilter()
-            filt.add_pixbuf_formats()
+            if disk:
+                filt.set_name("Mac disk images (.dmg)")
+                filt.add_pattern("*.[dD][mM][gG]")
+            else:
+                filt.add_pixbuf_formats()
             dialog.add_filter(filt)
         value = dialog.get_filename() if dialog.run() == Gtk.ResponseType.OK else None
         dialog.destroy()
@@ -1213,6 +1221,18 @@ class Desktop:
 
     def open_settings(self, page=None):
         preferences.settings(self, page)
+
+    def import_image(self):
+        chosen = self.choose("Select a trusted disk image", disk=True)
+        if not chosen:
+            return
+        image = Path(chosen)
+        if self.message(
+            "Install from " + image.name + "?",
+            "Copy the app into MacnCheez Applications without launching it. Only install software you trust.",
+            "Install",
+        ):
+            self.install(str(image), lambda: install_image(image))
 
     def import_app(self):
         chosen = self.choose("Select a trusted .app folder", True)
@@ -1275,6 +1295,7 @@ class Desktop:
             titles,
             label("Get MacnCheez utilities or install a trusted Mac app.", "muted"),
         )
+        add(head, button("Install .dmg…", self.import_image))
         add(head, button("Install .app…", self.import_app, "primary"))
         search = add(
             body,

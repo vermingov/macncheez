@@ -23,6 +23,7 @@
 #include <limits.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <sys/stat.h>
 
 // At most this often, plus a last call when the operation ends
@@ -512,7 +513,19 @@ static int FinderCopyCallback(int what, int stage, copyfile_state_t state, const
                 [fm removeItemAtURL: staged error: NULL];
                 return FinderError(error.code, replaced, nil, error);
             }
-            if (![fm moveItemAtURL: staged toURL: target error: &error]) {
+            // Some overlay filesystems return EXDEV even for a directory
+            // staged in the same parent. Keep exclusive creation on retry.
+            BOOL published = renamex_np([staged fileSystemRepresentation],
+                                        [target fileSystemRepresentation], RENAME_EXCL) == 0;
+            if (!published && errno == EXDEV && !FinderExists([target path])) {
+                error = [self copyItem: staged to: target];
+                published = error == nil;
+                if (published)
+                    [fm removeItemAtURL: staged error: NULL];
+            } else if (!published) {
+                published = [fm moveItemAtURL: staged toURL: target error: &error];
+            }
+            if (!published) {
                 if (aside)
                     [fm moveItemAtURL: aside toURL: replaced error: NULL];
                 [fm removeItemAtURL: staged error: NULL];

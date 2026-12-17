@@ -1,0 +1,124 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run the developer tools on a locally supplied, read-only Xcode image."""
+
+import os
+import plistlib
+import resource
+import subprocess as sp
+import sys
+import tempfile
+from pathlib import Path
+from xml.parsers.expat import ExpatError
+
+
+def developer(entities):
+    mounts = []
+    for item in entities:
+        name = item.get("mount-point") if isinstance(item, dict) else None
+        if not isinstance(name, str):
+            continue
+        path = Path(name)
+        if path.parent == Path("/Volumes") and path.name not in ("SystemRoot", ".."):
+            mounts.append(path)
+    if len(mounts) != 1:
+        raise ValueError("Expected one mounted Xcode volume.")
+    return mounts[0] / "Xcode.app/Contents/Developer"
+
+
+SDK = "Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.9.sdk"
+
+
+def command(dev, tool, args):
+    tools = dev / "Toolchains/XcodeDefault.xctoolchain/usr/bin"
+    sdk = dev / SDK
+    if tool in ("clang", "clang++"):
+        return [tools / tool, "-isysroot", sdk, "-mmacosx-version-min=10.9", *args]
+    if tool == "xcodebuild":
+        return [dev / "usr/bin/xcodebuild", *args]
+    if tool == "run" and args:
+        return [
+            "/Volumes/SystemRoot" + str(Path(args[0]).resolve(strict=True)),
+            *args[1:],
+        ]
+    if tool == "shell":
+        return ["/bin/bash", *args]
+    raise ValueError("Choose clang, clang++, run <executable>, xcodebuild or shell.")
+
+
+def main(args):
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if not args or args[0] in ("-h", "--help"):
+        print("Usage: macncheez xcode {clang|clang++|run|shell|xcodebuild} [args...]")
+        print(
+            "Uses ~/Downloads/xcode_5.1.1.dmg or MACNCHEEZ_XCODE_DMG. Use relative project paths."
+        )
+        return 0
+    base = Path(os.environ.get("MACNCHEEZ_ROOT", Path(__file__).resolve().parents[4]))
+    darling = base / "runtime/opt/darling/bin/darling"
+    image = Path(
+        os.environ.get("MACNCHEEZ_XCODE_DMG", Path.home() / "Downloads/xcode_5.1.1.dmg")
+    )
+    if not image.is_file() or image.suffix.lower() != ".dmg":
+        raise ValueError("Set MACNCHEEZ_XCODE_DMG to a local Xcode 5.1.1 disk image.")
+    with tempfile.TemporaryDirectory(prefix="mc-xc-", dir="/tmp") as work:
+        env = dict(os.environ, HOME=work, DPREFIX=work + "/guest", DARLING_ROOTLESS="1")
+        env.pop("DARLING_NONROOT", None)
+        try:
+            result = sp.run(
+                [
+                    darling,
+                    "shell",
+                    "/usr/bin/hdiutil",
+                    "attach",
+                    "-nobrowse",
+                    "-plist",
+                    "/Volumes/SystemRoot" + str(image.resolve()),
+                ],
+                env=env,
+                stdin=sp.DEVNULL,
+                stdout=sp.PIPE,
+                check=True,
+                timeout=90,
+            )
+            dev = developer(plistlib.loads(result.stdout)["system-entities"])
+            cmd = command(dev, args[0], args[1:])
+            path = f"{dev}/Toolchains/XcodeDefault.xctoolchain/usr/bin:{dev}/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            return sp.run(
+                [
+                    darling,
+                    "shell",
+                    "/usr/bin/env",
+                    f"DEVELOPER_DIR={dev}",
+                    f"PATH={path}",
+                    f"SDKROOT={dev / SDK}",
+                    "MACOSX_DEPLOYMENT_TARGET=10.9",
+                    *cmd,
+                ],
+                env=env,
+                check=False,
+            ).returncode
+        finally:
+            sp.run(
+                [darling, "shutdown"],
+                env=env,
+                stdin=sp.DEVNULL,
+                stdout=sp.DEVNULL,
+                stderr=sp.DEVNULL,
+                timeout=12,
+                check=False,
+            )
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (
+        OSError,
+        ValueError,
+        ExpatError,
+        plistlib.InvalidFileException,
+        KeyError,
+        sp.SubprocessError,
+    ) as exc:
+        sys.exit(f"Xcode tools failed — {exc}")

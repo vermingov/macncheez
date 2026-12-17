@@ -4,6 +4,7 @@
 import os
 import plistlib
 import shutil
+import sqlite3
 import struct
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("MACNCHEEZ_ROOT", str(Path(__file__).resolve().parents[4]))
 import apps
+import disk_image
 import finder
 
 
@@ -68,6 +70,63 @@ class BundleTest(unittest.TestCase):
         self.user.mkdir(parents=True)
         self.system.mkdir()
 
+    def test_image_selection(self):
+        volumes = self.directory / "Volumes"
+        root = volumes / "Mounted"
+        root.mkdir(parents=True)
+        app = root / "Demo.app"
+        (root / "Applications").symlink_to("/Applications")
+        (root / "Link.app").symlink_to(self.bundle)
+        entries = [{"mount-point": "/Volumes/Mounted"}, {"dev-entry": "/dev/disk1"}]
+        with self.assertRaises(ValueError):
+            disk_image.image_app(entries, volumes)
+        shutil.copytree(self.bundle, app)
+        self.assertEqual(disk_image.image_app(entries, volumes), app)
+        for bad in ("/Volumes/../Mounted", "/Volumes/..", "/Volumes/SystemRoot", "/"):
+            with self.assertRaises(ValueError):
+                disk_image.image_app([{"mount-point": bad}], volumes)
+        shutil.copytree(self.bundle, root / "Other.app")
+        with self.assertRaises(ValueError):
+            disk_image.image_app(entries, volumes)
+
+    def test_registry_repair(self):
+        prefix = self.directory / "finder"
+        db = prefix / "private/var/db/launchservices.db"
+        db.parent.mkdir(parents=True)
+        with sqlite3.connect(db) as conn:
+            conn.executescript("""
+                CREATE TABLE globals(key, value);
+                INSERT INTO globals VALUES('version','3');
+                CREATE TABLE bundle(id INTEGER PRIMARY KEY AUTOINCREMENT);
+                CREATE TABLE uti(id);
+                CREATE TABLE uti_conforms(id);
+                CREATE TABLE uti_icon(id);
+            """)
+        conn.close()
+        saved = db.read_bytes()
+        for marker in (prefix / ".init.pid", db.with_suffix(".db-journal")):
+            marker.write_text(str(os.getpid()))
+            self.assertFalse(finder.repair_empty_registry(prefix))
+            marker.unlink()
+        self.assertTrue(finder.repair_empty_registry(prefix))
+        self.assertFalse(db.exists())
+        (backup,) = db.parent.glob("launchservices.db.incomplete-*")
+        self.assertEqual(backup.read_bytes(), saved)
+        db.symlink_to(backup)
+        self.assertFalse(finder.repair_empty_registry(prefix))
+        db.unlink()
+        for sql in (
+            "INSERT INTO uti VALUES (1)",
+            "CREATE TABLE app_doc(id)",
+            "UPDATE globals SET value='4'",
+        ):
+            db.write_bytes(saved)
+            with sqlite3.connect(db) as conn:
+                conn.execute(sql)
+            conn.close()
+            self.assertFalse(finder.repair_empty_registry(prefix))
+            self.assertTrue(db.exists())
+
     def test_launch_preferences_are_explicit_and_scoped(self):
         target = self.bundle / "Contents/Resources/Tool.app"
         shutil.copytree(self.bundle / "Contents/MacOS", target / "Contents/MacOS")
@@ -110,6 +169,8 @@ class BundleTest(unittest.TestCase):
             self.user / "Demo.app",
             self.user / "Utilities/Personal Tool.app",
             self.system / "Shared.app",
+            apps.DATA / "finder/Applications/Dragged.app",
+            apps.DATA / "finder/Users/guest/Applications/Personal.app",
             self.system / "Utilities/Shared Tool.app",
         }
         for path in paths:
@@ -120,7 +181,7 @@ class BundleTest(unittest.TestCase):
             self.prefix / "Users/other/Applications/Other.app",
         ):
             shutil.copytree(self.bundle, other)
-        self.assertEqual(set(dict(apps.terminal_installs())), paths)
+        self.assertEqual(set(dict(apps.guest_installs())), paths)
         registry = apps.registry()
         for path in paths:
             app = registry[str(path)]
@@ -157,11 +218,11 @@ class BundleTest(unittest.TestCase):
             shutil.copytree(self.bundle, path)
         rules = apps.DATA / "excluded-installs.json"
         rules.write_text('["dEMo.App"]')
-        self.assertEqual(list(dict(apps.terminal_installs())), [visible])
+        self.assertEqual(list(dict(apps.guest_installs())), [visible])
         self.assertNotIn(str(hidden), apps.registry())
         for invalid in ("[", "{}", '["Demo.app", 1]'):
             rules.write_text(invalid)
-            self.assertEqual(list(apps.terminal_installs()), [])
+            self.assertEqual(list(apps.guest_installs()), [])
         rules.unlink()
         self.assertIn(str(hidden), apps.registry())
 
@@ -199,7 +260,7 @@ class BundleTest(unittest.TestCase):
             (contents / "Info.plist").write_bytes(
                 plistlib.dumps({"CFBundleExecutable": "Demo", **metadata})
             )
-        self.assertEqual(list(apps.terminal_installs()), [])
+        self.assertEqual(list(apps.guest_installs()), [])
 
     def test_terminal_rejects_linked_paths(self):
         self.terminal()
@@ -210,9 +271,9 @@ class BundleTest(unittest.TestCase):
             link = path / target.relative_to(self.bundle)
             link.unlink()
             link.symlink_to(target)
-        self.assertEqual(list(apps.terminal_installs()), [])
+        self.assertEqual(list(apps.guest_installs()), [])
         safe = shutil.copytree(self.bundle, self.user / "Safe.app")
-        self.assertEqual(list(dict(apps.terminal_installs())), [safe])
+        self.assertEqual(list(dict(apps.guest_installs())), [safe])
 
     def test_web_handlers(self):
         for types in (None, [None, "http"], [{"CFBundleURLSchemes": ["http"]}]):

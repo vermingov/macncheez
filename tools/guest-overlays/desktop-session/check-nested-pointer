@@ -1,0 +1,84 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise the nested Wayland backend using a synthetic parent and an AppKit client.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+core=${DARLING_SRC:-"$base/build/roblox-mac/core"}
+out=${DARLING_BUILD:-"$base/build/roblox-mac/out"}
+rt="$base/runtime/opt/darling/libexec/darling"
+xml=${VIRTUAL_POINTER_XML:-/usr/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml}
+work=$(mktemp -d /tmp/mcp.XXXXXXXX)
+cd "$work"
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS DARLING_NONROOT
+export HOME=$work XDG_RUNTIME_DIR=$work XDG_CONFIG_HOME=$work XDG_DATA_HOME=$work DPREFIX=$work/g
+export DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland PATH="$base/runtime/opt/darling/bin:$base/desktop-bin:/usr/bin"
+cleanup() {
+    if [[ -f g/.init.pid ]]; then timeout -k 2 6 darling shutdown </dev/null >/dev/null 2>&1 || true; fi
+    for pid in "${vp:-}" "${inner:-}" "${outer:-}"; do
+        if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    done
+    chmod -R u+rwX "$work/g.workdir" 2>/dev/null || true
+    rm -r -- "$work"
+}
+trap cleanup EXIT
+protocol=wlr-virtual-pointer-unstable-v1
+wayland-scanner client-header "$xml" "$protocol-client-protocol.h"
+wayland-scanner private-code "$xml" "$protocol.c"
+cc -I. "$here/../../../src/external/cocotron/tests/wayland-virtual-pointer.c" "$protocol.c" -lwayland-client -lm -o pointer
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE \
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers" \
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include" \
+    -c "$here/../desktop/test-wayland-unlock.m" -o track.o
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4 \
+    -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc -F"$rt/System/Library/Frameworks" \
+    -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework ApplicationServices track.o -o track
+cat >config <<'EOF'
+xwayland disable
+swaybg_command -
+seat seat0 fallback true
+seat seat0 pointer_constraint enable
+default_border none
+for_window [app_id="macncheez-desktop"] fullscreen enable
+EOF
+cp config outer
+echo 'output * mode 1920x1080' >>outer
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
+    sway -c "$work/outer" >parent 2>&1 &
+outer=$!
+wait_for_socket() {
+    for n in {1..120}; do [[ ! -S $1 ]] || return 0; sleep .04; done
+    return 1
+}
+wait_for_socket wayland-1
+export WAYLAND_DISPLAY=wayland-1
+mkfifo cmd
+./pointer <cmd >vp 2>&1 &
+vp=$!
+exec 6>cmd
+WLR_BACKENDS=wayland WLR_RENDERER=pixman WLR_WL_OUTPUTS=1 sway -c "$work/config" 6>&- >nested 2>&1 &
+inner=$!
+wait_for_socket wayland-2
+export WAYLAND_DISPLAY=wayland-2 SWAYSOCK="$work/sway-ipc.$UID.$inner.sock"
+timeout -k 1 24 darling shell "/Volumes/SystemRoot$work/track" 6>&- </dev/null >testlog 2>&1 &
+client=$!
+for n in {1..200}; do grep -q '^TEST ready' testlog && break; sleep .04; done
+grep -q '^TEST ready' testlog
+sleep .45
+printf 'abs 960 540\ngap 150\nrel 10 5\ngap 100\nrel 15 0\ngap 100\n' >&6
+sleep .45
+for n in 1 2; do
+    echo 'button 273 1' >&6
+    sleep .24
+    for k in {1..30}; do echo 'rel 64 0' >&6; sleep .012; done
+    sleep .12
+    if [[ $n == 2 ]]; then swaymsg -q 'seat seat0 pointer_constraint escape'; sleep .1; fi
+    printf 'button 273 0\ngap 40\nrel 20 3\ngap 80\nrel 20 3\ngap 300\nrel 20 3\n' >&6
+    sleep .6
+done
+printf 'button 272 1\nbutton 272 0\n' >&6
+wait "$client" || { tail testlog; exit 1; }
+grep '^TEST' testlog
+grep -qx 'TEST total=3840,0' testlog

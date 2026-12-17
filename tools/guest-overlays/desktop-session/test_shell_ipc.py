@@ -66,8 +66,8 @@ class ShellIPCTests(unittest.TestCase):
         self.ui.reload_apps = Mock()
         self.ui.scan_installs()
         self.assertFalse(self.ui.scanning)
-        self.ui.running[shell.TERMINAL] = Mock()
-        with patch.object(shell, "terminal_installs") as scan:
+        self.ui.running[shell.FINDER] = Mock()
+        with patch.object(shell, "guest_installs") as scan:
             scan.side_effect = [[], [], OSError(), ["new"], ["new", "last"]]
             for count in (1, 1, 1, 2, 3):
                 if count == 3:

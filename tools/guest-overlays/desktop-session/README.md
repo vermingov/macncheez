@@ -2,6 +2,8 @@
 
 Launch **MacnCheez Desktop** from the Linux application menu or run `macncheez desktop`. The usual app launchers still open independent windows. Close an app before moving its profile between desktop and native modes. Launching the desktop again on Hyprland focuses its existing window, even on a different workspace. The launcher checks the mapped window’s class and PID and confirms the focus change. A new desktop session can open one registered app by setting `MACNCHEEZ_START_APP` to its exact registry key, typically its absolute .app path. This is a one-time request and is removed from the guest environment.
 
+For games that lock the pointer, Desktop requests a matching lock from the parent Wayland compositor. Relative motion goes to the guest once. Press **Ctrl+Alt+Escape** to release capture and exit guest fullscreen.
+
 The desktop runs a private nested Wayland compositor and D-Bus session. The shell, App Store, search and System Settings are MacnCheez components built with GTK. Mac applications run as Mach-O executables through the compatibility layer. Apple’s operating system, store client, Apple ID and purchase services are outside the scope of this project.
 
 ## Use the desktop
@@ -12,6 +14,7 @@ The desktop runs a private nested Wayland compositor and D-Bus session. The shel
 - Click the clock for notifications or open Control Center for quick changes. System Settings controls appearance, wallpaper, Desktop & Dock, the menu bar and accessibility. Appearance changes apply to the shell, window decorations, Finder and MacnCheez Web. Other Mac apps can have independent settings.
 - Finder uses a separate guest profile. Its Applications folder includes stock apps and launcher bundles for installed apps with dedicated profiles. The launcher sends an ID to the desktop, which chooses the command from its application list. LinuxHome and shared folders use the permissions of your Linux account.
 - The App Store offers three locally built Objective-C AppKit utilities. Get installs Calculator, Stopwatch or Converter in the MacnCheez Applications folder. Open starts it through the runtime.
+- Use **File → Install from Disk Image…** or **App Store → Install .dmg…** for a trusted image containing a single top-level app. The installer uses a private, temporary guest mount, copies the app and closes the mount. It never launches the app. For other layouts, open the disk image in Finder, drag an app to Applications and eject the volume. Package installers are separate.
 - Use **Install .app** to select a trusted, unpacked Mac bundle. The installer checks metadata and executable headers, rejects special files and escaping symlinks, and refuses existing destinations. It does not authenticate publishers. Only run trusted apps. They have access to your files.
 - Intel and universal apps use the x86-64 runtime when an Intel slice exists. Apple Silicon programs require the [separate ARM64 runtime](../desktop/arm64-runtime/) and [experimental translator](../desktop/arm64/). Basic programs and Wayland connection tests work. ARM64 AppKit windows still need protocol marshalling, callbacks and keyboard support.
 - The optional Roblox and DeepSeek adapters require separate local installations and launch scripts. No third-party apps or profiles are bundled here.
@@ -24,9 +27,25 @@ Each app keeps its existing profile, including Library and files at the root of 
 
 The desktop passes `MACNCHEEZ_SESSION_MENU=screen` to its app launchers. The launcher temporarily selects AppKit's screen menu while it holds the profile lock. The compositor keeps the extra row hidden until Alt F9. The next standalone launch can restore the old preference after an interrupted desktop session. External adapters that discard the environment must pass the setting to their own launcher.
 
-### Applications installed from iTerm
+### Xcode 5.1.1 developer tools
 
-Applications and Spotlight discover self-contained Mac bundles in the terminal guest’s `~/Applications`, `/Applications` and their immediate `Utilities` subfolders. The desktop checks for changes in the background while iTerm is open and again when it exits. Newly discovered apps can be dragged from Applications to the desktop. Discovery reads bundle metadata and executable headers. It never runs an installer or starts an app. Select an app to launch it with its own profile. Files, daemons and frameworks installed elsewhere in iTerm’s profile do not follow the app into that profile.
+From a Linux terminal, keep the original image at `~/Downloads/xcode_5.1.1.dmg` or set `MACNCHEEZ_XCODE_DMG` to a trusted local copy. The `macncheez xcode` command mounts the image in a temporary guest profile. Project files stay in the current working directory. Use relative paths for project files. Each command closes its guest on exit. Use `shell` for repeated builds on one mount.
+
+```sh
+macncheez xcode clang hello.c -o hello
+macncheez xcode run ./hello
+macncheez xcode clang++ hello.cpp -o hello-cpp
+macncheez xcode clang demo.m -framework Foundation -o demo
+macncheez xcode shell
+```
+
+These commands run the supplied Apple LLVM tools with the OS X 10.9 SDK. The image is required and remains unchanged. The ordinary bundle installer rejects an absolute system-library symlink in the simulator SDK. The IDE still fails at AppKit text layout binding. The experimental `xcodebuild` command currently aborts in Foundation key-value observation setup. Project builds, signing, simulators and debugging remain unverified.
+
+Run `desktop/check-xcode-tools` with that local image to test compilation, linking, execution and error handling. Run `desktop-session/check-nested-pointer` with the build headers and `VIRTUAL_POINTER_XML` used for the other Wayland tests. It checks a full screen of relative travel on each of two drags, emergency release and immediate hover inside a second headless Wayland session.
+
+### Applications installed from Finder or iTerm
+
+Applications and Spotlight discover self-contained Mac bundles in each guest’s `~/Applications`, `/Applications` and their immediate `Utilities` subfolders. The desktop checks for changes in the background while either app is open and again when both exit. Newly discovered apps can be dragged from Applications to the desktop. Discovery reads bundle metadata and executable headers. It never runs an installer or starts an app. Select an app to launch it with its own profile. Files, daemons and frameworks installed elsewhere in iTerm’s profile do not follow the app into that profile.
 
 Existing registered apps take precedence over a new bundle with the same name. The user Applications folder takes precedence over the guest system folder. Hidden bundles, launcher links, background-only packages and redirected directories or executables are skipped. The optional `excluded-installs.json` in the desktop settings directory is a JSON array of bundle filenames to omit. Discovery stops for that profile if the list is malformed. These checks do not verify publishers or make untrusted software safe.
 

@@ -1,0 +1,32 @@
+--- a/protocols/meson.build
++++ b/protocols/meson.build
+@@ -9,0 +10 @@
++	wl_protocol_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -1,0 +2 @@
++	'input/mc_pointer.c',
+@@ -234,0 +236 @@
++	wayland_client,
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -8,0 +9 @@
++#include "mc_pointer.h"
+@@ -432,0 +434 @@
++	mc_pointer_finish(output->wlr_output);
+@@ -536,0 +539 @@
++		mc_pointer_init(wlr_output);
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -22,0 +23 @@
++#include "mc_pointer.h"
+@@ -346,0 +348,3 @@
++	if (mc_pointer_absolute(cursor, lx, ly, &dx, &dy)) {
++		return;
++	}
+@@ -1029,0 +1034 @@
++	mc_pointer_release(cursor);
+@@ -1321,0 +1327 @@
++		mc_pointer_release(cursor);
+@@ -1372,0 +1379 @@
++	mc_pointer_constrain(cursor);

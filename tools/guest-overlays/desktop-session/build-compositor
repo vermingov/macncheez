@@ -12,6 +12,9 @@ tar -xzf sway.tar.gz
 cd sway-1.12
 patch -p1 < "$here/sway-desktop.patch"
 patch -p1 < "$here/sway-axis.patch"
+patch -p1 < "$here/sway-pointer.patch"
+cp "$here/mc_pointer.c" sway/input/
+cp "$here/mc_pointer.h" include/
 cp "$here/mc_preview.c" sway/commands/
 meson setup --buildtype=release -Dwerror=false -Dc_args=-Wno-error=switch \
     -Dman-pages=disabled -Dtray=disabled -Dswaybar=false -Dswaynag=false build
