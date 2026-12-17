@@ -45,6 +45,8 @@ The bridge uses host protocol descriptions to check request types and copy argum
 
 The translator, VM, typed host calls, Foundation and Wayland checks passed on x86-64 CachyOS rolling. With the new display contracts, `./check-guest window` reaches NSApplication and stops on the Fontconfig host library before NSWindow creation. A direct Wayland window does not establish that an ARM64 GUI application can run end to end.
 
+The [Spaces checks](../arm64-runtime/spaces/) exercise the file operations used to save guest symbolic shortcut preferences. The translator uses the AArch64 Linux syscall numbers in `asm-generic/unistd.h`, copies paths via the guest VM and propagates host errors from [file synchronization](https://man7.org/linux/man-pages/man2/fsync.2.html) and [atomic rename](https://man7.org/linux/man-pages/man2/rename.2.html). Run these checks against the separate framework clone.
+
 ## Provenance
 
 The bridge follows the [Wayland protocol](https://wayland.freedesktop.org/docs/html/apa.html), [client API](https://wayland.freedesktop.org/docs/html/apb.html), installed xdg-shell XML, [XKB keymap](https://xkbcommon.org/doc/current/group__components.html) and [keyboard state](https://xkbcommon.org/doc/current/group__state.html) contracts. Build-time generated protocol data stays in the build tree. Tests use the existing open-source guest runtime and isolated Linux compositor.

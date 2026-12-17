@@ -1,0 +1,31 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1182,0 +1183,23 @@
++	case 34: // mkdirat
++	case 35: // unlinkat
++	case 53: { // fchmodat (the three-argument Linux syscall)
++		char path[PATH_MAX];
++		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
++		if (error)
++			return error;
++		if (x[8] == 34)
++			return io_result(syscall(SYS_mkdirat, (int)x[0], path, (mode_t)x[2]));
++		if (x[8] == 35)
++			return io_result(syscall(SYS_unlinkat, (int)x[0], path, (int)x[2]));
++		return io_result(syscall(SYS_fchmodat, (int)x[0], path, (mode_t)x[2]));
++	}
++	case 38: { // renameat
++		// Copy both guest paths before starting the atomic replacement.
++		char from[PATH_MAX], to[PATH_MAX];
++		int error = emu_arm64_vm_read_string(&guest_vm, x[1], from, sizeof(from));
++		if (!error)
++			error = emu_arm64_vm_read_string(&guest_vm, x[3], to, sizeof(to));
++		if (error)
++			return error;
++		return io_result(syscall(SYS_renameat, (int)x[0], from, (int)x[2], to));
++	}
+@@ -1242,0 +1266,4 @@
++	case 82: // fsync
++		return io_result(fsync((int)x[0]));
++	case 83: // fdatasync
++		return io_result(fdatasync((int)x[0]));

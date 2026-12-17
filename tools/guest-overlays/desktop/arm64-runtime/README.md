@@ -33,7 +33,7 @@ The script prints the tested runtime path. Select it for a single command with `
 - The graphics tests check rectangle decoding and curve flattening. A disconnected guest receives no desktop session or input monitoring permission.
 - Additional overlays extend locale, URL and file metadata, WebSocket, animation and text input support. Test coverage is partial. An exported symbol alone cannot establish ABI or application compatibility.
 
-In isolated testing the ARM64 Raycast 2.18 executable stopped at the unresolved CoreGraphics import `CGSCopyActiveMenuBarDisplayIdentifier`. No functional Raycast window was verified.
+The [Spaces overlay](spaces/) builds on this stage and adds ARM64 CoreGraphics, SkyLight and ColorSync support for guest displays and windows. Its isolated tests also exercise symbolic shortcut persistence. Raycast 2.18 still stops before opening a window. See the overlay notes for the default and experimental configurations.
 
 ### Framework references
 

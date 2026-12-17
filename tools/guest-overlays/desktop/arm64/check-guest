@@ -10,15 +10,17 @@ stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
 rt="$stage/opt/darling/libexec/darling"
 mode=${1:-foundation}
 case "$mode" in
-    foundation|wayland|window) ;;
-    *) echo "Usage: $0 [foundation|wayland|window]" >&2; exit 2 ;;
+    foundation|wayland|window|spaces) ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
 trap 'rm -f -- "$tmp/window.o" "$tmp/window"; rmdir "$tmp"' EXIT
 cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
 ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
     -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
-if [[ $mode == wayland ]]; then
+if [[ $mode == spaces ]]; then
+    install -m755 "$stage/contract-tests/check-spaces" "$tmp/window"
+elif [[ $mode == wayland ]]; then
     work=${MACNCHEEZ_ARM64_BUILD:-"$root/build/arm64-loader"}
     "${cc[@]}" -ffreestanding -I"$work/source/src/startup/mldr/elfcalls" "$here/check-wayland.c"
     "${ld[@]}" -L"$rt/usr/lib/system" -lsystem_kernel
@@ -55,7 +57,9 @@ args=(foundation)
 expected="PASS Foundation"
 if [[ $1 != foundation ]]; then
     printf '%s\n' 'output * mode 1024x768' 'xwayland disable' 'swaybg_command -' 'seat seat0 fallback true' >sway.conf
-    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
+    outputs=1
+    if [[ $1 == spaces ]]; then outputs=2; fi
+    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS="$outputs" \
         sway -c "$HOME/sway.conf" </dev/null >sway.log 2>&1 &
     export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/wayland-1"
     for n in {1..100}; do test ! -S "$WAYLAND_DISPLAY" || break; sleep .1; done
@@ -63,7 +67,9 @@ if [[ $1 != foundation ]]; then
     socket=("$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
     export SWAYSOCK="${socket[0]}"
     args=()
-    if [[ $1 == wayland ]]; then
+    if [[ $1 == spaces ]]; then
+        expected="PASS real display identity and new/released CoreGraphics window"
+    elif [[ $1 == wayland ]]; then
         expected="PASS stale, cross-display and invalid handles rejected"
     else
         expected="PASS visible"
@@ -79,7 +85,7 @@ timeout -s KILL 32 darling exec /window "${args[@]}" <&3 >output 2>&1 &
 guest=$!
 result=0
 mapped=0
-if [[ $1 != foundation ]]; then
+if [[ $1 == window || $1 == wayland ]]; then
     while kill -0 "$guest" 2>/dev/null; do
         if swaymsg -t get_tree -r | grep -Eq '"name":[[:space:]]*"MacnCheez"'; then
             mapped=1
@@ -93,5 +99,10 @@ wait "$guest" || result=$?
 head -32 output
 if [[ $result != 0 ]]; then echo "Guest exited with status $result"; fi
 [[ $result == 0 ]] && grep -Fxq "$expected" output || exit 1
-[[ $1 == foundation || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
+if [[ $1 == spaces ]]; then
+    timeout -s KILL 20 darling exec /window restore </dev/null >restore.log 2>&1 || { head restore.log; exit 1; }
+    head restore.log
+    grep -Fxq "PASS guest symbolic shortcut persisted across processes and restored" restore.log
+fi
+[[ $1 == foundation || $1 == spaces || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
 GUEST

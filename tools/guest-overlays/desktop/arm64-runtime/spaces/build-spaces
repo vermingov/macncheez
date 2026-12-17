@@ -1,0 +1,84 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../../..")}
+stage=${MACNCHEEZ_ARM64_RUNTIME:-$root/runtime-arm64-extensions}
+core=${DARLING_SRC:-$root/build/roblox-mac/core}
+out=${DARLING_BUILD:-$root/build/roblox-mac/out}
+coco=$(realpath "$here/../../../../../src/external/cocotron")
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+work=$(mktemp -d "${MACNCHEEZ_SPACES_WORKDIR:-$root/build}/spaces.XXXXXXXX")
+echo "$work"
+cd "$work"
+rt=$stage/opt/darling/libexec/darling
+fw=/System/Library/Frameworks
+cg=$fw/CoreGraphics.framework/Versions/A
+sl=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A
+cs=$fw/ColorSync.framework/Versions/A
+[[ -f $rt$cg/CGBase && ! -e $rt$cg/DisplayBase && ! -e $rt$cs/ColorBase && ! -e $rt$sl/SkyBase ]]
+cc=(clang -target arm64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -I"$coco/CoreGraphics/include" -I"$coco/CoreGraphics" -I"$coco"
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include"
+    -c -Wno-nullability-completeness)
+if [[ ${MACNCHEEZ_EXPERIMENTAL_GESTURE_MASK:-0} == 1 ]]; then
+    cc+=(-DMC_EXPERIMENTAL_GESTURE_MASK)
+fi
+objc=("${cc[@]}" -include Foundation/Foundation.h -fobjc-exceptions)
+"${cc[@]}" "$here/DisplayID.c" -o DisplayID.o
+"${objc[@]}" "$here/Spaces.m" -o Spaces.o
+"${objc[@]}" "$here/SkyLight.m" -o SkyLight.o
+cp -a --reflink=auto "$stage" "$work/runtime"
+if [[ -n ${MACNCHEEZ_ARM64_BUILD:-} ]]; then
+    MACNCHEEZ_ROOT="$root" MACNCHEEZ_ARM64_RUNTIME="$work/runtime" "$here/../../arm64/install-loader"
+fi
+guest=$work/runtime/opt/darling/libexec/darling
+cmd=$stage/opt/darling/bin/darling
+export HOME=$work XDG_RUNTIME_DIR=$work XDG_DATA_HOME=$work/data DPREFIX=$work/p DARLING_ROOTLESS=1
+unset DARLING_NONROOT WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK
+shutdown() { timeout -k 2 12 "$cmd" shutdown </dev/null >/dev/null 2>&1 || :; }
+trap shutdown EXIT
+base_slice() {
+    llvm-lipo -thin arm64 "$rt$1/$2" -output "$3"
+    timeout -k 2 30 "$cmd" shell /usr/bin/install_name_tool -id "$1/$3" "/Volumes/SystemRoot$work/$3" </dev/null
+    install -m755 "$3" "$guest$1/$3"
+}
+base_slice "$cs" ColorSync ColorBase
+base_slice "$sl" SkyLight SkyBase
+base_slice "$cg" CoreGraphics DisplayBase
+shutdown
+ld=(ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$guest" -L"$guest/usr/lib" -F"$guest$fw" -framework CoreFoundation -lSystem)
+"${ld[@]}" -dylib -install_name "$cs/ColorSync" -compatibility_version 1 -current_version 4.7 \
+    DisplayID.o -reexport_library ColorBase -o ColorSync
+llvm-lipo "$rt$cs/ColorSync" -replace arm64 ColorSync -output ColorSync.fat
+install -m755 ColorSync.fat "$guest$cs/ColorSync"
+ld+=(-framework Foundation -lobjc -framework ColorSync)
+# The lower-level connection and geometry primitives live in the original
+# Cocotron slices. Never link SkyLight back to the CGS forwarding library.
+"${ld[@]}" -dylib -install_name "$sl/SkyLight" -compatibility_version 64 -current_version 600 \
+    SkyLight.o "$guest$cg/DisplayBase" "$guest$cg/CGBase" -reexport_library SkyBase -o SkyLight
+llvm-lipo "$rt$sl/SkyLight" -replace arm64 SkyLight -output SkyLight.fat
+install -m755 SkyLight.fat "$guest$sl/SkyLight"
+ld+=("$guest$sl/SkyLight")
+"${ld[@]}" -dylib -install_name "$cg/CoreGraphics" -compatibility_version 64 -current_version 1070.22 \
+    Spaces.o -reexport_library DisplayBase -o CoreGraphics
+llvm-lipo "$rt$cg/CoreGraphics" -replace arm64 CoreGraphics -output CoreGraphics.fat
+install -m755 CoreGraphics.fat "$guest$cg/CoreGraphics"
+ld+=(-framework CoreGraphics)
+mkdir -p "$work/runtime/contract-tests"
+tests=$work/runtime/contract-tests
+"${objc[@]}" "$here/check-spaces.m" -o main.o
+"${ld[@]}" main.o -o "$tests/check-spaces"
+"${objc[@]}" -DFIXTURE "$here/check-spaces.m" -o fixture.o
+"${objc[@]}" -D_CGSConnectionForID=testConnection "$here/SkyLight.m" -o model.o
+"${ld[@]}" fixture.o model.o Spaces.o -o "$tests/check-topology"
+cmd=$work/runtime/opt/darling/bin/darling
+export DPREFIX=$work/test
+timeout -k 2 30 "$cmd" exec "$tests/check-topology" </dev/null
+shutdown
+MACNCHEEZ_ROOT="$root" MACNCHEEZ_ARM64_RUNTIME="$work/runtime" "$here/../../arm64/check-guest" spaces
+echo "Tested runtime: $work/runtime"
