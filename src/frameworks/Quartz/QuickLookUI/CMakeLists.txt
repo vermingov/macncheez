@@ -25,6 +25,7 @@ add_framework(QuickLookUI
 
 	SOURCES
 		src/QLPreviewItem.m
+		src/QLPreviewMenuItem.m
 		src/QLPreviewPanel.m
 		src/QLPreviewView.m
 		src/QLSeamlessDocumentOpener.m
@@ -35,3 +36,8 @@ add_framework(QuickLookUI
 		Foundation
 		AppKit
 )
+
+# WebCore looks under the Quartz umbrella. Resolve that path and the public
+# install name to the same image so there is only one set of Objective-C classes.
+InstallSymlink("../../../../QuickLookUI.framework"
+    "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuickLookUI.framework")
