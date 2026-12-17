@@ -44,7 +44,7 @@ ln -s "$core/Developer" "$src/Developer"
     src/external/darlingserver/include/darlingserver/*.h "$src/")
 (cd "$out" && cp --parents src/include/darling-config.h src/startup/rtsig.h \
     src/external/darlingserver/{src/rpc.c,include/darlingserver/rpc.h} "$obj/")
-cp "$here/emu_arm64_wayland.inc" "$src/src/startup/mldr/emu/arm64/"
+cp "$here/emu_arm64_wayland.inc" "$here/emu_arm64_xkb.inc" "$src/src/startup/mldr/emu/arm64/"
 for change in hostlib dlerror wayland; do
     patch --directory="$src" --batch --fuzz=0 -p1 < "$here/$change.patch"
 done

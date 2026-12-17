@@ -1,22 +1,24 @@
 --- a/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
 +++ b/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
-@@ -59,0 +60,3 @@
+@@ -59,0 +60,4 @@
 +#ifdef MACNCHEEZ_ARM64_WAYLAND
 +	HOSTLIB_WAYLAND,
++	HOSTLIB_XKB,
 +#endif
-@@ -171,0 +175,4 @@
+@@ -171,0 +176,5 @@
 +#ifdef MACNCHEEZ_ARM64_WAYLAND
 +#include "emu_arm64_wayland.inc"
++#include "emu_arm64_xkb.inc"
 +#endif
 +
-@@ -181 +188,5 @@
+@@ -181 +190,5 @@
 -		if (!library->darwin_arm64)
 +		if (!library->darwin_arm64
 +#ifdef MACNCHEEZ_ARM64_WAYLAND
-+			&& !is_wayland(library)
++			&& !is_wayland(library) && !is_xkb(library)
 +#endif
 +			)
-@@ -1401 +1412,9 @@
+@@ -1401 +1414,13 @@
 -	const enum hostlib_op op = ffmpeg_op(lib, function);
 +	enum hostlib_op op;
 +#ifdef MACNCHEEZ_ARM64_WAYLAND
@@ -24,11 +26,17 @@
 +		if (wl_operation_for(name) == WL_INVALID)
 +			return 0;
 +		op = HOSTLIB_WAYLAND;
++	} else if (is_xkb(lib)) {
++		if (xkb_operation_for(name) == KEY_INVALID)
++			return 0;
++		op = HOSTLIB_XKB;
 +	} else
 +#endif
 +		op = ffmpeg_op(lib, function);
-@@ -1536,0 +1556,4 @@
+@@ -1536,0 +1562,6 @@
 +#ifdef MACNCHEEZ_ARM64_WAYLAND
++	case HOSTLIB_XKB:
++		return xkb_dispatch_arm64(vm, symbol, state, fault_address);
 +	case HOSTLIB_WAYLAND:
-+		return wl_dispatch_arm64(vm, symbol, state, fault_address);
++		return wl_dispatch_arm64(vm, symbol, state, fault_address, callback);
 +#endif
