@@ -45,11 +45,25 @@ typedef void (^JSResult)(id, NSError *);
 - (void)mouseMoved:(NSEvent *)e { [self mouse:e kind:@"move" button:0]; }
 - (void)mouseDragged:(NSEvent *)e { [self mouse:e kind:@"move" button:1]; }
 - (void)scrollWheel:(NSEvent *)e { [self mouse:e kind:@"scroll" button:0]; }
+- (void)selectAll:(id)sender {
+    [_owner send:@{@"op":@"selectAll"}];
+}
 - (void)keyDown:(NSEvent *)e {
     [_owner send:@{@"op":@"key", @"text":[e characters] ?: @"",
         @"code":@([e keyCode]), @"flags":@([e modifierFlags])}];
 }
 @end
+
+// The page can have DOM focus before a click makes its drawing surface
+// the AppKit first responder (for example after keyboard navigation).
+void MCWebSelectAll(WKWebView *web) {
+    for (NSView *child in [web subviews]) {
+        if ([child isKindOfClass:[MCWebSurface class]]) {
+            [(MCWebSurface *)child selectAll:nil];
+            return;
+        }
+    }
+}
 
 static NSError *issue(NSString *text, NSInteger code) {
     return [NSError errorWithDomain:WKErrorDomain code:code
@@ -213,6 +227,11 @@ static NSString *pageError(id category) {
     NSDictionary *m = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     if (![m isKindOfClass:[NSDictionary class]]) { [self disconnect]; return; }
     NSString *event = m[@"event"];
+    if ([event isEqual:@"download"]) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"MCWebDownload"
+            object:_client userInfo:m];
+        return;
+    }
     if ([event isEqual:@"eval"]) {
         JSResult callback = _scripts[m[@"id"]];
         if (callback) {

@@ -30,12 +30,21 @@ window.addEventListener("load", () => setTimeout(() => {
     document.body.style.background = "linear-gradient(to right, #19c496 50%, #8042d4 50%)";
 }, 200));
 </script>
-<body style="margin:0; height:100vh"></body>
+<body style="margin:0; height:100vh">
+<input autofocus value="replace me" onselect="if(this.selectionEnd-this.selectionStart===10)document.title='Selection ready'">
+</body>
 """
 
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/file":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Disposition", 'attachment; filename="web-test.txt"')
+            self.end_headers()
+            self.wfile.write(b"MacnCheez download")
+            return
         if self.path not in ("/", "/second"):
             self.send_error(404)
             return
@@ -71,6 +80,49 @@ def painted(env, rect):
         if sum(data[i:i+3] == rgb for i in range(0, len(data), 3)) < 4000:
             return False
     return True
+
+
+def check_input(work, env, msg, port):
+    # Compile and use the key fixture on this test's private compositor only.
+    src = Path(__file__).resolve().parents[3] / "src/external/cocotron/tests"
+    xml = src / "wayland-virtual-keyboard.xml"
+    protocol = work / "virtual-keyboard-protocol.c"
+    keys = work / "keys"
+    for mode, target in (("client-header", work / "virtual-keyboard-client.h"), ("private-code", protocol)):
+        sp.run(["wayland-scanner", mode, xml, target], check=True)
+    sp.run(["cc", "-I", work, src / "virtual-keyboard-keys.c", protocol,
+            "-lwayland-client", "-lxkbcommon", "-o", keys], check=True)
+
+    def send(events):
+        sp.run([keys, "30", *events], env=env, check=True, timeout=12)
+
+    select = ["29:1", "30:1", "30:0", "29:0"]
+    send(select)
+    for _ in range(40):
+        tree = json.loads(sp.check_output([*msg, "-t", "get_tree"], env=env, timeout=3))
+        if any("Selection ready" in (w["name"] or "") for w in windows(tree)):
+            break
+        time.sleep(0.05)
+    else:
+        raise SystemExit("Ctrl+A did not select the page input")
+
+    # Command-L, type junk, then replace it with a local download URL.
+    events = ["125:1", "38:1", "38:0", "125:0", "w150", "45:1", "45:0", *select, "w100"]
+    codes = dict(zip("1234567890htp./:file", [*range(2, 12), 35, 20, 25, 52, 53, 39, 33, 23, 38, 18], strict=True))
+    for ch in f"http://127.0.0.1:{port}/file":
+        if ch == ":":
+            events.append("42:1")
+        events.extend([f"{codes[ch]}:1", f"{codes[ch]}:0"])
+        if ch == ":":
+            events.append("42:0")
+    send([*events, "28:1", "28:0"])
+    dest = work / "data/macncheez/desktop/Home/Downloads/web-test.txt"
+    for _ in range(80):
+        if dest.exists() and dest.read_bytes() == b"MacnCheez download":
+            print("PASS  Ctrl+A in page and address field, download to Mac home")
+            return
+        time.sleep(0.1)
+    raise SystemExit("Address replacement or download failed")
 
 
 def stop(proc):
@@ -164,6 +216,8 @@ for_window [app_id=".*"] floating enable
                         break
                     if node["id"] != first_id:
                         raise SystemExit("Second link opened another window")
+                    if "--input" in sys.argv:
+                        check_input(work, env, msg, port)
                     sp.check_call([*msg, "-q", f'[con_id={node["id"]}] kill'], env=env, timeout=3)
                     if app.wait(timeout=12):
                         raise SystemExit(f"Browser failed to close cleanly ({app.returncode})")

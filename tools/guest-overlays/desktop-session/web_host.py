@@ -11,6 +11,8 @@ import os
 import socket
 import struct
 import sys
+import tempfile
+import unicodedata
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -164,8 +166,31 @@ class Transport:
         return bool(self.output)
 
 
+def download_name(suggested):
+    # Treat a suggested name as a single displayable component on both OSes.
+    name = (suggested or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(
+        "_" if unicodedata.category(c).startswith("C") or c == ":" else c for c in name
+    ).strip(" .")
+    return name.encode("utf-8")[:220].decode("utf-8", "ignore") or "Download"
+
+
+def publish_download(source, folder, name):
+    # Hard link the completed file within the same filesystem. This also
+    # handles two simultaneous downloads and existing dangling symlinks.
+    stem, suffix = os.path.splitext(name)
+    for i in range(10000):
+        dest = folder / (name if not i else f"{stem} ({i}){suffix}")
+        try:
+            os.link(source, dest)
+            return dest.name
+        except FileExistsError:
+            continue
+    raise FileExistsError
+
+
 class Browser(Transport):
-    def __init__(self, client):
+    def __init__(self, client, downloads):
         super().__init__(client)
         self.window = Gtk.Window()
         self.window.set_decorated(False)
@@ -176,7 +201,9 @@ class Browser(Transport):
         context.get_website_data_manager().set_tls_errors_policy(
             WebKit2.TLSErrorsPolicy.FAIL
         )
-        context.connect("download-started", lambda _, download: download.cancel())
+        self.downloads = downloads
+        self.transfers = {}
+        context.connect("download-started", self.download_started)
         web = self.web = WebKit2.WebView.new_with_context(context)
         settings = web.get_settings()
         settings.set_allow_file_access_from_file_urls(False)
@@ -212,6 +239,47 @@ class Browser(Transport):
         self.window.present()
         web.grab_focus()
 
+    def download_started(self, _context, download):
+        download.set_allow_overwrite(False)
+        download.connect("decide-destination", self.destination)
+        download.connect("failed", self.download_failed)
+        download.connect("finished", self.download_finished)
+
+    def destination(self, download, suggested):
+        try:
+            folder = self.downloads
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if folder.is_symlink() or not folder.is_absolute():
+                raise OSError
+            # Keep partial files hidden and off the renderer's small tmpfs.
+            temp = tempfile.TemporaryDirectory(prefix=".mc-download-", dir=folder)
+            self.transfers[download] = (temp, download_name(suggested))
+            download.set_destination((Path(temp.name) / "data").as_uri())
+            self.send({"event": "download", "status": "started"})
+        except (OSError, ValueError):
+            download.cancel()
+        return True
+
+    def download_failed(self, download, _error):
+        # WebKit emits finished after failed as well.
+        transfer = self.transfers.pop(download, None)
+        if transfer:
+            transfer[0].cleanup()
+        self.send({"event": "download", "status": "failed"})
+
+    def download_finished(self, download):
+        transfer = self.transfers.pop(download, None)
+        if not transfer:
+            return
+        temp, name = transfer
+        try:
+            with temp as work:
+                name = publish_download(Path(work) / "data", self.downloads, name)
+        except OSError:
+            self.send({"event": "download", "status": "failed"})
+        else:
+            self.send({"event": "download", "status": "saved", "name": name})
+
     def state(self, event, error=None):
         if not self.active:
             return
@@ -240,6 +308,12 @@ class Browser(Transport):
     def failed(self, _web, _event, _uri, error):
         if error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED):
             return True
+        if error.matches(
+            WebKit2.policy_error_quark(),
+            WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE,
+        ):
+            # A navigation handed off to a download keeps the original page.
+            return True
         # Send a category, never a transport error containing a URL, query
         # string, local file name or details from the site's certificate.
         if error.matches(
@@ -264,11 +338,34 @@ class Browser(Transport):
         return True
 
     def policy(self, _web, decision, kind):
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            response = decision.get_response()
+            headers = response.get_http_headers()
+            disposition = (
+                headers.get_one("Content-Disposition") if headers else ""
+            ) or ""
+            attachment = disposition.partition(";")[0].strip().lower() == "attachment"
+            if (
+                decision.is_main_frame_main_resource()
+                and allowed(response.get_uri())
+                and 200 <= response.get_status_code() < 300
+                and (attachment or not decision.is_mime_type_supported())
+            ):
+                decision.download()
+                return True
         if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+            action = decision.get_navigation_action()
+            url = action.get_request().get_uri()
             decision.ignore()
+            if action.is_user_gesture() and allowed(url):
+                self.web.load_uri(url)
             return True
         if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
-            url = decision.get_navigation_action().get_request().get_uri()
+            action = decision.get_navigation_action()
+            url = action.get_request().get_uri()
+            if url.startswith("blob:") and action.is_user_gesture():
+                decision.download()
+                return True
             if not allowed(url):
                 # This signal also fires for iframes. Declining a subordinate
                 # frame must not fail the whole WKNavigation. Explicit loads
@@ -414,11 +511,13 @@ class Browser(Transport):
                 # The web process applies click focus asynchronously. Give it
                 # one frame before forwarding keys from this same batch.
                 return 16
+        elif op == "selectAll":
+            self.web.execute_editing_command(WebKit2.EDITING_COMMAND_SELECT_ALL)
         elif op == "key":
             self.key(msg)
 
 
-def main(path):
+def main(path, downloads):
     parent = path.parent.stat()
     if not path.is_absolute() or parent.st_uid != os.getuid() or parent.st_mode & 0o077:
         raise SystemExit("Use a private socket directory")
@@ -434,11 +533,16 @@ def main(path):
             listener.settimeout(45)
             client, _ = listener.accept()
             with client:
-                Browser(client)
-                Gtk.main()
+                browser = Browser(client, downloads)
+                try:
+                    Gtk.main()
+                finally:
+                    for download, (temp, _) in list(browser.transfers.items()):
+                        download.cancel()
+                        temp.cleanup()
         finally:
             path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

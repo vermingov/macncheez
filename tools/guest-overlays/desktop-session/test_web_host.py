@@ -34,6 +34,18 @@ PAGE = """<!doctype html>
 
 class LocalPage(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path in ("/file", "/binary"):
+            self.send_response(200)
+            if self.path == "/file":
+                self.send_header("Content-Type", "text/plain")
+                self.send_header(
+                    "Content-Disposition", 'attachment; filename="example.txt"'
+                )
+            else:
+                self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(b"macncheez-test")
+            return
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/embedded")
@@ -66,6 +78,7 @@ class WebHostTest(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(renderer_home())
         self.path = home / "web"
+        self.downloads = home / "Mac home/Downloads"
         env = {
             "PATH": str(Path(shutil.which("xvfb-run")).parent) + ":/usr/bin:/bin",
             "HOME": str(home),
@@ -103,6 +116,7 @@ class WebHostTest(unittest.TestCase):
                 "-Es",
                 HOST,
                 self.path,
+                self.downloads,
             ],
             start_new_session=True,
             env=env,
@@ -228,6 +242,88 @@ class WebHostTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         scheme = "https" if tls else "http"
         return f"{scheme}://127.0.0.1:{server.server_port}"
+
+    def test_select_all(self):
+        self.navigate(
+            "html", html='<p>select this page</p><input id="entry" value="existing">'
+        )
+        self.send("selectAll")
+        self.assertIn("select this page", self.evaluate("getSelection().toString()"))
+        self.evaluate("entry.focus();entry.setSelectionRange(3,3)")
+        self.send("selectAll")
+        self.assertEqual(
+            self.evaluate("[entry.selectionStart,entry.selectionEnd]"), [0, 8]
+        )
+        self.send("key", text="z", code=6, flags=0)
+        self.assertEqual(self.evaluate("entry.value"), "z")
+
+    def wait_download(self, status="saved"):
+        for _ in range(50):
+            packet = json.loads(
+                self.read_packet_bytes(int.from_bytes(self.read_packet_bytes(4), "big"))
+            )
+            if packet["event"] == "download":
+                if packet["status"] != "started":
+                    self.assertEqual(packet["status"], status)
+                    return packet.get("name")
+            else:
+                self.assertIn(packet["event"], ("start", "finish", "state"), packet)
+        self.fail("No download result")
+
+    def test_downloads(self):
+        base = self.serve()
+        self.navigate("load", url=base + "/one")
+        self.downloads.mkdir(parents=True)
+        existing = self.downloads / "example.txt"
+        existing.write_bytes(b"keep")
+        (self.downloads / "example (1).txt").symlink_to("missing")
+        for path in ("/file", "/binary"):
+            self.send("load", url=base + path)
+            name = self.wait_download()
+            if path == "/file":
+                self.assertEqual(name, "example (2).txt")
+            self.assertEqual((self.downloads / name).read_bytes(), b"macncheez-test")
+            self.assertEqual(existing.read_bytes(), b"keep")
+            self.assertFalse((self.downloads / "missing").exists())
+            self.assertFalse(list(self.downloads.glob(".mc-download-*")))
+            self.assertEqual(self.evaluate("document.title"), "/one")
+
+    def test_browser_download_link(self):
+        base = self.serve()
+        self.navigate(
+            "html",
+            url=base + "/one",
+            html="""<a id="link" style="display:block;width:300px;height:200px"
+            download="result.txt">Save</a><script>link.href=URL.createObjectURL(new Blob(['exported']))</script>""",
+        )
+        for kind in ("down", "up"):
+            self.send("mouse", kind=kind, x=65, y=60, button=1)
+        name = self.wait_download()
+        self.assertEqual(name, "result.txt")
+        self.assertEqual((self.downloads / name).read_text(), "exported")
+
+    def test_link_download_preserves_source_page(self):
+        base = self.serve()
+        self.navigate(
+            "html",
+            url=base + "/one",
+            html="""<title>Source</title>
+          <a style="display:block;width:300px;height:200px" download="page.html" href="/two">Save</a>""",
+        )
+        for kind in ("down", "up"):
+            self.send("mouse", kind=kind, x=65, y=60, button=1)
+        name = self.wait_download()
+        self.assertEqual(name, "page.html")
+        self.assertIn(b"<title>/two</title>", (self.downloads / name).read_bytes())
+        self.assertEqual(self.evaluate("document.title"), "Source")
+
+    def test_failed_download(self):
+        base = self.serve()
+        self.downloads.parent.mkdir()
+        self.downloads.symlink_to(self.path.parent, target_is_directory=True)
+        self.send("load", url=base + "/file")
+        self.wait_download("failed")
+        self.assertFalse((self.downloads / "example.txt").exists())
 
     def test_history(self):
         base = self.serve()

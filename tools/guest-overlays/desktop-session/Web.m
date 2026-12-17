@@ -3,6 +3,7 @@
 #import <WebKit/WKWebView.h>
 
 extern void MCWebRegister(void);
+extern void MCWebSelectAll(WKWebView *web);
 static NSString *const appName = @"MacnCheez Web";
 static const CGFloat barHeight = 52;
 
@@ -211,6 +212,24 @@ static NSMenu *submenu(NSMenu *main, NSString *name) {
     return menu;
 }
 
+// Intercept the Linux shortcut before the field editor treats Control-A
+// as its Emacs binding. Command-A and the Edit menu share the same action.
+@interface WebWindow : NSWindow
+@end
+@implementation WebWindow
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSUInteger modifiers = [event modifierFlags] &
+        (NSCommandKeyMask | NSControlKeyMask | NSAlternateKeyMask | NSShiftKeyMask);
+    NSString *key = [[event charactersIgnoringModifiers] lowercaseString];
+    if ((modifiers == NSControlKeyMask || modifiers == NSCommandKeyMask) &&
+        ([key isEqual:@"a"] || [key isEqual:@"\001"])) {
+        [(id)[self delegate] selectAll:self];
+        return YES;
+    }
+    return [super performKeyEquivalent:event];
+}
+@end
+
 static char webState;
 
 @interface WebController : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate, WKNavigationDelegate> {
@@ -221,6 +240,7 @@ static char webState;
     WebAddress *address;
     NSButton *back, *forward, *reload;
     NSURL *requested;
+    NSString *downloadNotice;
 }
 @end
 
@@ -233,7 +253,7 @@ static char webState;
     [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
     [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
     [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-    [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [[edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"] setTarget:self];
     NSMenu *go = submenu(menu, @"Go");
     [[go addItemWithTitle:@"Open Location…" action:@selector(focus:) keyEquivalent:@"l"] setTarget:self];
     [[go addItemWithTitle:@"Back" action:@selector(back:) keyEquivalent:@"["] setTarget:self];
@@ -241,6 +261,13 @@ static char webState;
     [[go addItemWithTitle:@"Reload or Stop" action:@selector(refresh:) keyEquivalent:@"r"] setTarget:self];
     [[go addItemWithTitle:@"Start Page" action:@selector(home:) keyEquivalent:@""] setTarget:self];
     [NSApp setMainMenu:menu];
+}
+
+- (void)selectAll:(id)sender {
+    NSText *editor = [address currentEditor];
+    if (editor) [editor selectAll:sender];
+    else if (![web isHidden]) MCWebSelectAll(web);
+    else [address selectText:nil];
 }
 
 - (void)focus:(id)sender {
@@ -262,7 +289,7 @@ static char webState;
     [start setMessage:message];
     [start setHidden:NO];
     [start setNeedsDisplay:YES];
-    [window setTitle:appName];
+    [window setTitle:downloadNotice ?: appName];
     [reload setEnabled:requested != nil];
     [reload setTag:Reload];
     [reload setNeedsDisplay:YES];
@@ -285,7 +312,7 @@ static char webState;
     if (![start isHidden]) return;
     NSURL *url = [web URL] ?: requested;
     if (url && ![address currentEditor]) [address setStringValue:[url absoluteString]];
-    NSString *title = [web title];
+    NSString *title = downloadNotice ?: [web title];
     if (![title length]) title = [url host];
     [window setTitle:[title length] ? [NSString stringWithFormat:@"%@ — %@", title, appName] : appName];
     [back setEnabled:[web canGoBack]];
@@ -301,12 +328,36 @@ static char webState;
     else [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 }
 
+- (void)clearDownloadNotice {
+    [downloadNotice release];
+    downloadNotice = nil;
+    if ([start isHidden]) [self sync];
+    else [window setTitle:appName];
+}
+
+- (void)downloadChanged:(NSNotification *)note {
+    NSDictionary *info = [note userInfo];
+    NSString *status = info[@"status"];
+    NSString *text = @"Download failed";
+    BOOL pending = [status isEqual:@"started"];
+    if (pending) text = @"Downloading…";
+    else if ([status isEqual:@"saved"])
+        text = [NSString stringWithFormat:@"Saved to Downloads — %@", info[@"name"]];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(clearDownloadNotice) object:nil];
+    [downloadNotice release];
+    downloadNotice = [text copy];
+    [window setTitle:[NSString stringWithFormat:@"%@ — %@", text, appName]];
+    if (!pending) [self performSelector:@selector(clearDownloadNotice) withObject:nil afterDelay:5];
+}
+
 - (void)createView {
     WKWebViewConfiguration *config = [[[WKWebViewConfiguration alloc] init] autorelease];
     web = [[[WKWebView alloc] initWithFrame:[start frame] configuration:config] autorelease];
     if (!web) return;
     [web setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     [web setNavigationDelegate:self];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(downloadChanged:)
+        name:@"MCWebDownload" object:web];
     [web setHidden:YES];
     [[window contentView] addSubview:web];
     for (NSString *key in @[@"title", @"canGoBack", @"canGoForward"])
@@ -397,6 +448,10 @@ static char webState;
 - (void)windowWillClose:(NSNotification *)note {
     for (NSString *key in @[@"title", @"canGoBack", @"canGoForward"])
         [web removeObserver:self forKeyPath:key];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [downloadNotice release];
+    downloadNotice = nil;
     [web setNavigationDelegate:nil];
     [web stopLoading];
     [NSApp terminate:nil];
@@ -407,7 +462,7 @@ static char webState;
     NSRect screen = [[NSScreen mainScreen] visibleFrame];
     CGFloat width = MIN(1080, NSWidth(screen) * 0.88);
     CGFloat height = MIN(740, NSHeight(screen) * 0.84);
-    window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
+    window = [[WebWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                   NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];

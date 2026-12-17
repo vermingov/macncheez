@@ -56,6 +56,10 @@ def main(args):
             "GSETTINGS_BACKEND": "memory",
             "GIO_USE_VFS": "local",
         }
+        # Resolve the shared Mac home before switching to the disposable
+        # renderer profile. Never use the page URL to choose this directory.
+        data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+        downloads = data / "macncheez/desktop/Home/Downloads"
         host = sp.Popen(
             [
                 "dbus-run-session",
@@ -70,6 +74,7 @@ def main(args):
                 "-I",
                 Path(__file__).with_name("web_host.py"),
                 endpoint,
+                downloads,
             ],
             env=env,
             cwd=work,
