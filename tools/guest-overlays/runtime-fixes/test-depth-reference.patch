@@ -1,0 +1,87 @@
+--- a/test/air-depth-memcpy/shadersrc/air-depth-memcpy.ll
++++ b/test/air-depth-memcpy/shadersrc/air-depth-memcpy.ll
+@@ -4,7 +4,7 @@
+ ;
+ ;   kernel void sample_depth(device float* out [[buffer(0)]], depth2d<float> tex [[texture(0)]],
+ ;                            sampler s [[sampler(0)]], uint id [[thread_position_in_grid]]) {
+-;       out[id] = tex.sample(s, float2(float(id & 1) * 0.5 + 0.25, float(id >> 1) * 0.5 + 0.25), level(0));
++;       out[id] = tex.sample_compare(s, float2(float(id & 1) * 0.5 + 0.25, float(id >> 1) * 0.5 + 0.25), 0.5, level(0));
+ ;   }
+ ;
+ ;   kernel void copy16(device const float4* src [[buffer(0)]], device float4* dst [[buffer(1)]],
+@@ -12,7 +12,7 @@
+ ;       memcpy(&dst[id], &src[id], 16);    // a constant-length copy, which the compiler lowers to llvm.memcpy
+ ;   }
+ ;
+-; The depth sample has the form of the colour sample of test/sampler-lod, with a scalar result. Assemble and
++; The depth reference follows the coordinates in this comparison. Assemble and
+ ; wrap it as test/air-ops/README.md describes, with the functions kernel:sample_depth kernel:copy16.
+
+ source_filename = "air-depth-memcpy"
+@@ -31,7 +31,7 @@
+   %y = fadd float %yh, 2.500000e-01
+   %c0 = insertelement <2 x float> undef, float %x, i32 0
+   %coord = insertelement <2 x float> %c0, float %y, i32 1
+-  %d = tail call float @air.sample_depth_2d.f32(ptr addrspace(1) nocapture readonly %tex, ptr addrspace(2) nocapture readonly %s, <2 x float> %coord, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0)
++  %d = tail call float @air.sample_compare_depth_2d.f32(ptr addrspace(1) nocapture readonly %tex, ptr addrspace(2) nocapture readonly %s, i32 0, <2 x float> %coord, float 5.000000e-01, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0)
+   %idx = zext i32 %id to i64
+   %p = getelementptr inbounds float, ptr addrspace(1) %out, i64 %idx
+   store float %d, ptr addrspace(1) %p, align 4
+@@ -47,7 +47,7 @@
+   ret void
+ }
+
+-declare float @air.sample_depth_2d.f32(ptr addrspace(1) nocapture readonly, ptr addrspace(2) nocapture readonly, <2 x float>, i1, <2 x i32>, i1, float, float, i32)
++declare float @air.sample_compare_depth_2d.f32(ptr addrspace(1) nocapture readonly, ptr addrspace(2) nocapture readonly, i32, <2 x float>, float, i1, <2 x i32>, i1, float, float, i32)
+ declare void @llvm.memcpy.p1.p1.i64(ptr addrspace(1) noalias nocapture writeonly, ptr addrspace(1) noalias nocapture readonly, i64, i1 immarg)
+
+ attributes #0 = { norecurse nounwind }
+--- a/test/air-depth-memcpy/air-depth-memcpy.cpp
++++ b/test/air-depth-memcpy/air-depth-memcpy.cpp
+@@ -1,6 +1,6 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// Two AIR constructs in compute kernels: sampling a depth texture (air.sample_depth_*), which returns the
++// Two AIR constructs in compute kernels: comparing a depth texture (air.sample_compare_depth_*), which returns the
+ // depth as a scalar, and a constant-length llvm.memcpy between two device buffers.
+
+ #include "air-depth-memcpy.h"
+@@ -11,6 +11,7 @@
+ #include <cstring>
+ #include <iostream>
+ #include <thread>
++#include <atomic>
+ #include <vector>
+
+ #ifndef ENABLE_VALIDATION
+@@ -55,7 +56,7 @@
+ 	{
+ 		auto device = Indium::createSystemDefaultDevice();
+
+-		bool keepPollingDevice = true;
++		std::atomic<bool> keepPollingDevice{true};
+ 		std::thread devicePollingThread([device, &keepPollingDevice]() {
+ 			while (keepPollingDevice) {
+ 				device->pollEvents(UINT64_MAX);
+@@ -66,10 +67,11 @@
+ 			// a 2x2 depth texture; thread i samples the centre of texel (i & 1, i >> 1)
+ 			auto descriptor = Indium::TextureDescriptor::texture2DDescriptor(Indium::PixelFormat::Depth32Float, 2, 2, false);
+ 			auto texture = device->newTexture(descriptor);
+-			std::vector<float> depth { 0.125f, 0.25f, 0.5f, 1.0f };
++			std::vector<float> depth { 0.375f, 0.625f, 0.5f, 0.125f };
+ 			texture->replaceRegion(Indium::Region::make2D(0, 0, 2, 2), 0, depth.data(), 2 * sizeof(float));
+
+ 			Indium::SamplerDescriptor samplerDescriptor {};
++			samplerDescriptor.compareFunction = Indium::CompareFunction::LessEqual;
+ 			auto sampler = device->newSamplerState(samplerDescriptor);
+
+ 			std::vector<float> poison(4, -1.0f);
+@@ -78,7 +80,7 @@
+
+ 			std::vector<float> result(4);
+ 			std::memcpy(result.data(), output->contents(), result.size() * sizeof(float));
+-			ok = check("depth sample returns the depth of the texel", result, depth) && ok;
++			ok = check("depth comparison against reference 0.5", result, { 0, 1, 1, 0 }) && ok;
+ 		}
+
+ 		{

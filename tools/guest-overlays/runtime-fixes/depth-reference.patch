@@ -1,0 +1,17 @@
+--- a/src/iridium/air.cpp
++++ b/src/iridium/air.cpp
+@@ -3477,7 +3477,13 @@
+
+ 		std::vector<uint32_t> arguments { sampled, coordinates };
+ 		if (compare) {
+-			arguments.push_back(operand(3 + layerOperands));
++			// The reference follows the coordinates. Reusing the coordinate vector
++			// here makes an invalid Dref and can compare against the U coordinate.
++			unsigned reference = coordinatesIndex + 1 + layerOperands;
++			if (DynamicLLVM::LLVMGetTypeKind(DynamicLLVM::LLVMTypeOf(argument(reference))) != LLVMFloatTypeKind) {
++				throw ImpossibleResultID("depth comparison requires a scalar float reference");
++			}
++			arguments.push_back(operand(reference));
+ 		}
+ 		// image operands: Lod = 0x2, Grad = 0x4, ConstOffset = 0x8
+ 		uint32_t imageOperands = (gradients ? 0x4 : (explicitLod ? 0x2 : 0)) | (constOffsetOperand ? 0x8 : 0);

@@ -263,3 +263,41 @@ comparison-sampler, texture-view-blits and texture-uploads under
 synchronization validation. For fixtures that disable validation,
 enable the validation argument of Indium::init in a disposable build
 and set VK_LAYER_VALIDATE_SYNC=1.
+
+## Depth comparison sampling
+
+Apply `depth-reference.patch` to the Indium checkout after the threadgroup
+patch above. Rebuild Iridium with the generated translator identifier so
+the translation store cannot reuse previous output. Reverse this patch
+and rebuild to revert.
+
+```sh
+fixes="$PWD/tools/guest-overlays/runtime-fixes"
+translator=src/external/metal/deps/indium
+git -C "$translator" apply --check "$fixes/depth-reference.patch" &&
+    git -C "$translator" apply "$fixes/depth-reference.patch"
+```
+
+The [SPIR-V depth comparison instruction](https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html#OpImageSampleDrefExplicitLod)
+takes a scalar depth reference. The previous translator passed the
+coordinate vector again in the reference slot. A driver could end up
+comparing the horizontal coordinate with the stored depth.
+
+Run the original `air-depth-memcpy` test first. In a separate disposable
+checkout with the same translator, apply `test-depth-reference.patch`
+to vary its hand-written AIR and expected results. Reassemble the local
+fixture with an LLVM version compatible with the translator. From the
+root of that checkout run
+
+```sh
+git apply "$fixes/test-depth-reference.patch"
+cd test/air-depth-memcpy
+llvm-as shadersrc/air-depth-memcpy.ll -o air-depth-memcpy.air
+python3 ../air-ops/make-metallib.py air-depth-memcpy.air air-depth-memcpy.metallib kernel:sample_depth kernel:copy16
+```
+
+Rebuild the test including the generated fixture header. Run with
+`INDIUM_TEST_VALIDATION=1` and the Khronos validation layer available.
+Require `0 1 1 0` for the four comparisons with reference 0.5 and no
+shader validation errors. The previous code produced `1 0 1 0` on RADV.
+The ordinary depth sample and memory copy checks must also pass.
