@@ -129,7 +129,7 @@ class Surface(Gtk.DrawingArea):
         m.selection.clear()
         self.save()
 
-    def source(self, widget, key, dock=False):
+    def source(self, widget, key, dock=False, activate=None):
         widget.drag_source_set(
             Gdk.ModifierType.BUTTON1_MASK, TARGETS, Gdk.DragAction.COPY
         )
@@ -152,7 +152,7 @@ class Surface(Gtk.DrawingArea):
             if event.button != 3:
                 return False
             actions = [
-                ("Open", lambda: self.desktop.open(key)),
+                ("Open", activate or (lambda: self.desktop.open(key))),
                 None,
                 ("Add to Desktop", lambda: self.pin(key)),
             ]

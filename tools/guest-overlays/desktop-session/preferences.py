@@ -77,7 +77,7 @@ ACCESS_CSS = {
         #panel.backed { background: #101725; }
         #dock { background: #e4edf6; }
         #dock.dark, #pref-center { background: #202c3e; }
-        #spot-search, .search-filter:not(.selected), #search-list { background: @theme_base_color; }
+        #spot-search, .search-filter:not(.selected), #search-list, #apps-browser { background: @theme_base_color; }
     """,
     "contrast": """
         .pref-group, .entrycard, .pref-side, .pref-row switch, entry, menu, button.primary {

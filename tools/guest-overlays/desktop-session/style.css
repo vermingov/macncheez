@@ -11,6 +11,7 @@ button.flat:hover { background: alpha(@theme_fg_color,.09); }
 button.flat:active { background: alpha(@theme_fg_color,.17); }
 button.traffic { padding: 0; min-height: 13px; min-width: 13px; border-radius: 50%; border: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 #red { background: #ff605c; } #amber { background: #ffbd44; } #green { background: #28c840; }
+button.traffic { transition: box-shadow 110ms ease-out; }
 button.traffic:hover { box-shadow: inset 0 0 0 3px rgba(0,0,0,.2); }
 #panel { background: transparent; padding: 0 10px; }
 #panel.backed { background: rgba(14,22,44,.50); }
@@ -19,10 +20,10 @@ button.traffic:hover { box-shadow: inset 0 0 0 3px rgba(0,0,0,.2); }
 #panel button:hover, #panel button:checked { background: rgba(255,255,255,.21); }
 #panel label { font-size: 13px; font-weight: 500; }
 #panel #current { font-weight: 800; }
-#dock { padding: 11px 9px 5px; border-radius: 25px; border: 1px solid rgba(255,255,255,.55); background: linear-gradient(175deg,rgba(244,251,255,.47),rgba(213,239,250,.27)); box-shadow: inset 0 1px 2px rgba(255,255,255,.37), inset 0 -1px 2px rgba(255,255,255,.24); }
+#dock { padding: 1px 9px 5px; border-radius: 25px; border: 1px solid rgba(255,255,255,.55); background: linear-gradient(175deg,rgba(244,251,255,.47),rgba(213,239,250,.27)); box-shadow: inset 0 1px 2px rgba(255,255,255,.37), inset 0 -1px 2px rgba(255,255,255,.24); }
 #dock.dark { background: rgba(25,31,53,.75); }
-#dock button { padding: 0 7px; border-radius: 14px; }
-#dock button:hover { background: rgba(255,255,255,.26); }
+#dock button { padding: 0; border-radius: 14px; transition: background-color 120ms ease-out; }
+#dock button:hover { background: rgba(255,255,255,.10); }
 #dock button:active { background: rgba(15,15,34,.24); }
 #dock separator { background: rgba(20,35,60,.3); margin: 4px 6px 8px; }
 .dot { min-width: 5px; min-height: 5px; margin: 5px 0 0; border-radius: 50%; }
@@ -58,3 +59,23 @@ menu { border-radius: 12px; padding: 6px; } menuitem { padding: 6px 12px; border
 #search-results, #search-list viewport { background: transparent; }
 #search-results row { border-radius: 13px; padding: 1px 5px; }
 #search-results .match { font-size: 15px; font-weight: 600; }
+
+#apps-browser {
+    border: 1px solid alpha(white,.42);
+    border-radius: 30px;
+    background: linear-gradient(155deg,alpha(@theme_bg_color,.97),alpha(@theme_base_color,.94));
+    padding: 14px;
+    box-shadow: inset 0 1px alpha(white,.26), 0 12px 30px rgba(8,10,35,.23);
+}
+#apps-browser viewport, #apps-browser scrolledwindow { background: transparent; }
+#apps-browser button {
+    background: transparent; border: 0; padding: 6px 10px;
+    border-radius: 18px; box-shadow: none; text-shadow: none;
+    transition: background-color 110ms ease-out;
+}
+#apps-browser button:hover { background-color: alpha(@theme_fg_color,.09); }
+#apps-browser button.selected { background-color: alpha(@theme_fg_color,.13); }
+#apps-browser button.app-cell { padding: 9px 4px; border-radius: 16px; }
+#apps-browser button.app-cell.selected { background-color: alpha(@theme_selected_bg_color,.19); }
+#apps-browser button:active { background-color: alpha(@theme_fg_color,.2); }
+#apps-browser .app-name { font-size: 13px; font-weight: 500; }

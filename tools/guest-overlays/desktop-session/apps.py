@@ -73,6 +73,7 @@ class App:
     bundle: Path | None = None
     cpu: str = ""
     handles_web: bool = False
+    category: str = ""
 
     @property
     def note(self):
@@ -359,6 +360,7 @@ def registry():
                 path,
                 macho.select(path / "Contents/MacOS" / info["CFBundleExecutable"]),
                 declares_web(info),
+                info.get("LSApplicationCategoryType", ""),
             )
         except (OSError, ValueError, RuntimeError):
             return

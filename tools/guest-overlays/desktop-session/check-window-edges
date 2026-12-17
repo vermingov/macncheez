@@ -54,6 +54,7 @@ PY
 client=$!
 python3 -I - "$root/desktop-bin/swaymsg" <<'PY'
 import json
+import shutil
 import subprocess as sp
 import sys
 import time
@@ -84,6 +85,39 @@ def drag(x, y, dx, dy):
     sp.run(["./pointer"], input=commands, text=True, timeout=4, check=True, stdout=sp.DEVNULL)
 
 x, y, w, h = frame()
+# Compare the cursor silhouette against the same scene without its cursor.
+# Use an actual pointer device so seatop_default runs normal hover handling.
+if shutil.which("grim"):
+    def move(cx, cy):
+        pointer.stdin.write(f"abs {cx} {cy}\ngap 80\n")
+        pointer.stdin.flush()
+        assert pointer.stdout.readline().strip() == "ABS"
+        assert pointer.stdout.readline().strip() == "GAP"
+
+    def pointer_mask(dx):
+        px, py = x + dx, y + 15
+        region = f"{px - 22},{py - 22} 52x52"
+        def capture(*opts):
+            return sp.check_output(["grim", "-t", "ppm", "-g", region, *opts, "-"],
+                                   timeout=4).split(b"\n", 3)[-1]
+        move(x + 270, y + 15)
+        clean = capture("-c")
+        move(px, py)
+        drawn = capture("-c")
+        return {i // 3 for i, (a, b) in enumerate(zip(clean, drawn)) if abs(a - b) > 24}
+
+    pointer = sp.Popen(["./pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    assert pointer.stdout.readline().strip() == "READY"
+    default = pointer_mask(150)
+    buttons = [pointer_mask(dx) for dx in (19, 40, 61)]
+    assert default and all(buttons), (len(default), list(map(len, buttons)))
+    def overlap(a, b):
+        return len(a & b) / len(a | b)
+    assert all(overlap(buttons[0], mask) > .85 for mask in buttons)
+    assert overlap(default, buttons[0]) < .8
+    assert overlap(default, pointer_mask(145)) > .85
+    pointer.communicate(timeout=3)
+    print("PASS  All three controls change the pointer and restore it on exit")
 drag(x + 150, y + 15, 42, 26)
 frame((x + 42, y + 26, w, h))
 for i, j in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]:

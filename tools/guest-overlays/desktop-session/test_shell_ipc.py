@@ -39,6 +39,7 @@ class ShellIPCTests(unittest.TestCase):
         self.ui.current = Mock()
         self.ui.owner = Mock(return_value="demo")
         self.ui.build_dock = Mock()
+        self.ui.dock_icons = {}
         self.ui.stop = Mock()
 
         self.glib = self.enterContext(patch.object(shell, "GLib"))
@@ -115,8 +116,8 @@ class ShellIPCTests(unittest.TestCase):
         self.ui.open = Mock()
         self.idle()
         self.ui.open.assert_called_once_with("apps")
-        self.ui.internal["apps"] = window = Mock()
-        self.ui.owners[1] = "apps"
+        window = Mock()
+        self.ui.search = Mock(scope="Applications", window=window)
         self.assertFalse(self.ui.toggle_launcher())
         window.destroy.assert_called_once_with()
 

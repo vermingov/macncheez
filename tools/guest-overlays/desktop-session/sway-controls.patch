@@ -1,0 +1,27 @@
+--- a/include/sway/input/seat.h
++++ b/include/sway/input/seat.h
+@@ -256,0 +257 @@
++int titlebar_control_at(struct sway_container *cont, struct sway_cursor *cursor);
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -156,0 +157,16 @@
++// Called only for bare decorations, after the resize grips have priority.
++int titlebar_control_at(struct sway_container *cont, struct sway_cursor *cursor) {
++	const struct sway_container_state *frame = &cont->current;
++	if (!cont->view || !container_is_floating_or_child(cont) ||
++			container_is_fullscreen_or_child(cont) || frame->border != B_NORMAL ||
++			cont->title_width < 78 || cursor->active_constraint) {
++		return -1;
++	}
++	double x = cursor->cursor->x - frame->x;
++	double y = cursor->cursor->y - frame->y;
++	if (x < 9 || x >= 72 || y < 0 || y >= container_titlebar_height()) {
++		return -1;
++	}
++	return (int)(x - 9) / 21;
++}
++
+@@ -163 +179,2 @@
+-			cursor_set_image(cursor, "default", NULL);
++			bool control = titlebar_control_at(node->sway_container, cursor) >= 0;
++			cursor_set_image(cursor, control ? "pointer" : "default", NULL);

@@ -1,0 +1,137 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise Dock and Spotlight interactions in an isolated headless display.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+xml=${VIRTUAL_POINTER_XML:-/usr/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml}
+[[ -f $xml ]] || { echo "Set VIRTUAL_POINTER_XML to wlr-virtual-pointer-unstable-v1.xml" >&2; exit 2; }
+work=$(mktemp -d /tmp/mc-shell.XXXXXXXX)
+cleanup() {
+    if [[ -n ${client:-} ]]; then kill "$client" 2>/dev/null || true; wait "$client" 2>/dev/null || true; fi
+    if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
+    rm -r -- "$work"
+}
+trap cleanup EXIT
+protocol=wlr-virtual-pointer-unstable-v1
+wayland-scanner client-header "$xml" "$work/$protocol-client-protocol.h"
+wayland-scanner private-code "$xml" "$work/$protocol.c"
+cc -I"$work" "$here/../../../src/external/cocotron/tests/wayland-virtual-pointer.c" \
+    "$work/$protocol.c" -lwayland-client -lm -o "$work/pointer"
+tests="$here/../../../src/external/cocotron/tests"
+wayland-scanner client-header "$tests/wayland-virtual-keyboard.xml" "$work/virtual-keyboard-client.h"
+wayland-scanner private-code "$tests/wayland-virtual-keyboard.xml" "$work/keyboard.c"
+cc -I"$work" "$tests/virtual-keyboard-keys.c" "$work/keyboard.c" \
+    -lwayland-client -lxkbcommon -o "$work/keyboard"
+cd "$work"
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS
+export HOME=$work XDG_RUNTIME_DIR=$work XDG_CONFIG_HOME=$work XDG_DATA_HOME=$work
+# Cocotron's virtual pointer uses a 1920x1080 absolute coordinate range.
+export MC_SESSION=$work PATH="$root/desktop-bin:$PATH" MACNCHEEZ_ROOT=$work
+export GDK_BACKEND=wayland NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory G_DEBUG=fatal-criticals
+sed 's/1440x900/1920x1080/' "$here/desktop.conf" >config
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
+    "$root/desktop-bin/sway" -c "$work/config" >log 2>&1 &
+server=$!
+for _ in {1..120}; do [[ ! -s ready ]] || break; sleep .05; done
+test -s ready
+export WAYLAND_DISPLAY=wayland-1
+sockets=("$work"/sway-ipc.*.sock)
+test -S "${sockets[0]}"
+export SWAYSOCK=${sockets[0]}
+cd "$here"
+timeout 20 dbus-run-session -- python3 -Es - <<'PY'
+import os
+import subprocess as sp
+import shell
+from shell import GLib
+
+desktop = shell.Desktop()
+pointer = sp.Popen([os.environ["MC_SESSION"] + "/pointer"], text=True,
+                   stdin=sp.PIPE, stdout=sp.DEVNULL)
+def move(x, y, *actions):
+    print(f"abs {int(x)} {int(y)}", *actions, sep="\n", file=pointer.stdin, flush=True)
+
+def wait(ms):
+    run = GLib.MainLoop()
+    GLib.timeout_add(ms, run.quit)
+    run.run()
+
+def type_keys(*codes):
+    keys = [f"{key}:{state}" for key in codes for state in (1, 0)]
+    with sp.Popen([os.environ["MC_SESSION"] + "/keyboard", "30", *keys]) as process:
+        while process.poll() is None:
+            wait(25)
+        assert process.returncode == 0
+    wait(150)
+
+try:
+    wait(500)
+    dock = desktop.dock
+    icon = desktop.dock_icons["apps"]
+    button = icon.get_parent().get_parent()
+    assert button.get_event_window().get_cursor() is not None
+    dx, dy = icon.translate_coordinates(dock, 10, 20)
+    pos = (960 - dock.get_allocated_width() // 2 + dx,
+           1070 - dock.get_allocated_height() + dy)
+    move(*pos)
+    wait(350)
+    assert icon.level == 1 and not icon.ticking, (pos, icon.level)
+    move(10, 70)
+    wait(320)
+    assert icon.level == 0 and not icon.ticking
+    icon.bounce()
+    wait(180)
+    assert icon.lift > 0
+    wait(360)
+    assert icon.lift == 0 and not icon.ticking
+    desktop.theme.set_property("gtk-enable-animations", False)
+    icon.bounce()
+    move(*pos)
+    wait(150)
+    assert not icon.ticking and icon.level == icon.lift == 0
+    print("PASS  Dock hover, launch, idle and Reduce Motion")
+
+    desktop.toggle_launcher()
+    wait(300)
+    search = desktop.search
+    grid = search.apps
+    assert "settings" in grid.keys and "store" in grid.keys
+    assert grid.get_mapped() and search.window.get_focus() == search.entry
+    type_keys(106)  # Right
+    assert grid.selected == 1
+    grid.views[True].clicked()
+    assert grid.listing and grid.stride == 1
+    search.entry.set_text("no such application")
+    assert not grid.keys
+    search.entry.set_text("")
+    type_keys(31, 21, 31)  # sys
+    assert grid.keys == ["settings"]
+    type_keys(28)  # Return
+    wait(400)
+    assert desktop.search is None and "settings" in desktop.internal
+    window = desktop.internal["settings"]
+    controls = window.get_titlebar().get_children()[0].get_children()
+    assert len(controls) == 3 and all(c.get_event_window().get_cursor() for c in controls)
+    window.destroy()
+    print("PASS  Search, grid, list, keyboard activation and window controls")
+
+    desktop.toggle_launcher()
+    wait(300)
+    type_keys(1)  # Escape
+    assert desktop.search is None
+    desktop.toggle_launcher()
+    wait(350)
+    search = desktop.search
+    grid = search.apps
+    tile = grid.tiles[grid.keys.index("store")]
+    tx, ty = tile.translate_coordinates(search.window, tile.get_allocated_width() // 2, 35)
+    move(tx, ty, "gap 80", "button 272 1", "gap 80", f"abs {tx-30} {ty}", "gap 150",
+         "abs 160 360", "gap 200", "button 272 0")
+    wait(1000)
+    assert "store" in desktop.canvas.model.keys and desktop.search is None
+    print("PASS  Drag from Apps onto desktop")
+finally:
+    pointer.communicate(timeout=3)
+PY

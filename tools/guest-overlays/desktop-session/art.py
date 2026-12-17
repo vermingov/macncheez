@@ -150,7 +150,60 @@ def bundle_image(path, size):
         return loader.get_pixbuf()
 
 
+# Give the built-in tools a consistent silhouette at Dock and Apps sizes.
+TOOLS = {
+    "web-browser": (
+        "#3de0ff", "#1248df",
+        """<g fill="none" stroke="#fff" stroke-width="2.3">
+        <circle cx="32" cy="32" r="21"/>
+        <ellipse cx="32" cy="32" rx="9" ry="21"/>
+        <path d="M11 32H53M14 21Q32 26 50 21M14 43Q32 38 50 43"/>
+        </g>""",
+    ),
+    "utilities-terminal": (
+        "#535766", "#151622",
+        """<rect x="7" y="8" width="50" height="48" rx="11" fill="#141623" stroke="#a9b5c3"/>
+        <path d="M17 21L29 32L17 43" stroke="white" fill="none" stroke-width="4" stroke-linecap="round"/>
+        <path d="M32 43H46" stroke="#54ecab" stroke-width="4" stroke-linecap="round"/>""",
+    ),
+    "accessories-text-editor": (
+        "#fff", "#cae4ff",
+        """<path d="M15 15H48M15 23H42M15 31H35M15 39H29M15 47H23" stroke="#6491c5" stroke-width="2"/>
+        <g transform="rotate(36 41 36)"><rect x="36" y="9" width="10" height="46" rx="4" fill="#23467c"/>
+        <path d="M36 17H46V50H36Z" fill="#1683ff"/><path d="M36 50L41 60L46 50" fill="#343a46"/>
+        <path d="M36 46H46" stroke="#fff" stroke-width="3"/></g>""",
+    ),
+    "utilities-log-viewer": (
+        "#555a65", "#15151b",
+        """<path d="M11 15H37M11 23H51M11 41H47M11 49H30" stroke="#9eafbf" stroke-width="2.5"/>
+        <path d="M7 32H20L25 26L30 39L36 16L42 32H57" fill="none" stroke="#ffce49" stroke-width="3"/>""",
+    ),
+    "chess": (
+        "#deb783", "#7d4227",
+        """<path d="M2 32H32V2H46Q62 2 62 18V32H32V62H18Q2 62 2 46Z" fill="#47230c" opacity=".42"/>
+        <path d="M18 13H24V19H29V13H35V19H40V13H46V25L41 29V40L46 45V51H18V45L23 40V29L18 25Z"
+        fill="#fff5db" stroke="#683c22" stroke-width="1.5"/><path d="M23 29H41M23 40H41" stroke="#ab7045" stroke-width="2"/>""",
+    ),
+}
+
+
+def tool_icon(source, size):
+    start, end, mark = TOOLS[source]
+    return svg(
+        f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <defs><linearGradient id="t" x2="0" y2="1"><stop stop-color="{start}"/>
+        <stop offset="1" stop-color="{end}"/></linearGradient></defs>
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#t)"/>
+        {mark}
+        <rect x="2.7" y="2.7" width="58.6" height="58.6" rx="15.3" fill="none"
+        stroke="white" stroke-opacity=".35" stroke-width="1.4"/></svg>""",
+        size, size,
+    )
+
+
 def icon(key, source, size):
+    if source in TOOLS:
+        return tool_icon(source, size)
     if source == "system-file-manager":
         return svg(
             """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">

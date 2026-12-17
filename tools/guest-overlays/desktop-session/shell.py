@@ -2,6 +2,7 @@
 """MacnCheez Desktop session shell. All IPC is scoped to the nested compositor."""
 
 import json
+import math
 import os
 import signal
 import subprocess as sp
@@ -119,6 +120,80 @@ def button(content, action, css="flat", tip=None):
 
 def image(key, source, size):
     return Gtk.Image.new_from_pixbuf(icon(key, source, size))
+
+
+def hand(widget):
+    def ready(button):
+        button.get_event_window().set_cursor(
+            Gdk.Cursor.new_from_name(button.get_display(), "pointer")
+        )
+
+    widget.connect("realize", ready)
+
+
+class DockIcon(Gtk.DrawingArea):
+    # Grow into the existing padding. Neither the hit boxes nor the compositor's
+    # reserved work area should move underneath an approaching pointer.
+    def __init__(self, key, source, size, trigger):
+        super().__init__()
+        self.size = size
+        self.pixbuf = icon(key, source, size + 12)
+        self.set_size_request(size + 14, size + 12)
+        self.level = self.target = self.lift = 0
+        self.last = self.launch_time = None
+        self.ticking = False
+        self.connect("draw", self.paint)
+        hand(trigger)
+        trigger.connect("enter-notify-event", self.hover, 1)
+        trigger.connect("leave-notify-event", self.hover, 0)
+        trigger.connect("drag-begin", self.hover, 0)
+
+    def animate(self):
+        if not self.ticking:
+            self.ticking = True
+            self.last = GLib.get_monotonic_time()
+            self.add_tick_callback(self.step)
+
+    def hover(self, _, event, target):
+        self.target = target
+        self.animate()
+        return False
+
+    def bounce(self):
+        self.launch_time = GLib.get_monotonic_time()
+        self.animate()
+
+    def step(self, _, clock):
+        now = clock.get_frame_time()
+        elapsed = max(0, now - self.last)
+        self.last = now
+        if not self.get_settings().get_property("gtk-enable-animations"):
+            self.level = self.lift = 0
+            self.launch_time = None
+            self.ticking = False
+        else:
+            self.level += (self.target - self.level) * (1 - math.exp(-elapsed / 40000))
+            if abs(self.target - self.level) < 0.01:
+                self.level = self.target
+            if self.launch_time is not None:
+                t = max(0, now - self.launch_time) / 400000
+                self.lift = 4 * t * (1 - t) if t < 1 else 0
+                if t >= 1:
+                    self.launch_time = None
+            self.ticking = self.launch_time is not None or self.level != self.target
+        self.queue_draw()
+        return self.ticking
+
+    def paint(self, _, cr):
+        scale = (self.size + self.level * 10 * (1 - self.lift)) / max(
+            self.pixbuf.get_width(), self.pixbuf.get_height()
+        )
+        x = (self.get_allocated_width() - self.pixbuf.get_width() * scale) / 2
+        y = self.get_allocated_height() - self.pixbuf.get_height() * scale
+        cr.translate(round(x), round(y - 12 * self.lift))
+        cr.scale(scale, scale)
+        Gdk.cairo_set_source_pixbuf(cr, self.pixbuf, 0, 0)
+        cr.paint()
 
 
 def layer(name, level, anchors, reserve=True):
@@ -856,6 +931,7 @@ class Desktop:
             self.dock.get_child().destroy()
         row = box()
         row.set_name("dock")
+        self.dock_icons = {}
         if self.prefs["dark"]:
             style(row, "dark")
         for key in pins + extra:
@@ -863,28 +939,22 @@ class Desktop:
                 add(row, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
             app = self.apps[key]
             tile = box(True)
-            add(tile, image(key, app.icon, size))
+            trigger = button(tile, lambda k=key: self.open(k), tip=app.name)
+            self.dock_icons[key] = add(tile, DockIcon(key, app.icon, size, trigger))
             dot = style(Gtk.Box(halign=Gtk.Align.CENTER), "dot")
             if key in active:
                 style(dot, "active")
             add(tile, dot)
-            add(
-                row,
-                self.canvas.source(
-                    button(tile, lambda k=key: self.open(k), tip=app.name),
-                    key,
-                    dock=True,
-                ),
-            )
+            add(row, self.canvas.source(trigger, key, dock=True))
         add(row, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         for key, name, base in [
             ("downloads", "Downloads", HOME / "Downloads"),
             ("trash", "Trash", HOME / ".Trash"),
         ]:
             tile = box(True)
-            add(tile, image(key, "", size))
-            add(tile, style(Gtk.Box(halign=Gtk.Align.CENTER), "dot"))
             trigger = style(Gtk.Button(), "flat")
+            add(tile, DockIcon(key, "", size, trigger))
+            add(tile, style(Gtk.Box(halign=Gtk.Align.CENTER), "dot"))
             trigger.set_tooltip_text(name)
             trigger.add(tile)
             trigger.connect(
@@ -933,10 +1003,12 @@ class Desktop:
                     "This app is running. Use the Window menu to select a window.",
                 )
             return
+        if key in ("apps", "search", "store", "settings") and key in self.dock_icons:
+            self.dock_icons[key].bounce()
         if key == "search":
             self.spotlight()
         elif key == "apps":
-            self.app_grid(key)
+            self.app_grid()
         elif key == "settings":
             self.open_settings()
         elif key == "store":
@@ -1020,6 +1092,8 @@ class Desktop:
             self.notifications.post("Launch failed", self.apps[key].name, key)
             self.message("Launch failed", str(exc))
         self.build_dock()
+        if key in self.running and key in self.dock_icons:
+            self.dock_icons[key].bounce()
 
     def mission_control(self):
         if self.search is not None:
@@ -1091,6 +1165,7 @@ class Desktop:
         ]:
             control = style(Gtk.Button(), "traffic")
             control.set_valign(Gtk.Align.CENTER)
+            hand(control)
             control.set_name(color)
             control.set_tooltip_text(tip)
             control.connect("clicked", lambda _, fn=action: fn())
@@ -1112,82 +1187,19 @@ class Desktop:
         return window, content
 
     def toggle_launcher(self):
-        if self.search is not None:
+        if self.search is not None and self.search.scope == "Applications":
             self.search.window.destroy()
-        if self.overview is not None:
-            self.overview.window.destroy()
-        if "apps" in self.internal and self.owners.get(self.active) == "apps":
-            self.internal["apps"].destroy()
         else:
             self.open("apps")
         return False
 
-    def app_grid(self, key):
+    def app_grid(self):
+        if self.overview is not None:
+            self.overview.window.destroy()
         self.apps = registry()
-        window, body = self.window(key, 810, 544)
-        entry = add(body, Gtk.SearchEntry(placeholder_text="Search applications"))
-        scroll = add(body, Gtk.ScrolledWindow(), True)
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        flow = Gtk.FlowBox(
-            selection_mode=Gtk.SelectionMode.NONE,
-            homogeneous=True,
-            valign=Gtk.Align.START,
-        )
-        flow.set_min_children_per_line(1)
-        flow.set_max_children_per_line(6)
-        scroll.add(flow)
-        results = []
-
-        def select(k):
-            window.destroy()
-            self.open(k)
-
-        def refresh(*_):
-            results.clear()
-            for item in flow.get_children():
-                item.destroy()
-            for k, app in sorted(
-                self.apps.items(), key=lambda pair: pair[1].name.casefold()
-            ):
-                if (
-                    k in ("apps", "search")
-                    or entry.get_text().casefold() not in app.name.casefold()
-                ):
-                    continue
-                results.append(k)
-                tile = box(True, 4)
-                add(tile, image(k, app.icon, 54))
-                title = add(tile, Gtk.Label(label=app.name))
-                title.set_max_width_chars(15)
-                title.set_ellipsize(Pango.EllipsizeMode.END)
-                add(
-                    tile,
-                    style(
-                        Gtk.Label(label=app.note),
-                        "muted",
-                    ),
-                )
-                flow.add(
-                    self.canvas.source(
-                        style(
-                            button(
-                                tile,
-                                lambda app_key=k: select(app_key),
-                                tip=app.name + " · " + app.note,
-                            ),
-                            "tile",
-                        ),
-                        k,
-                    )
-                )
-            flow.show_all()
-
-        self.refreshers[key] = refresh
-        entry.connect("changed", refresh)
-        entry.connect("activate", lambda *_: results and select(results[0]))
-        refresh()
-        window.show_all()
-        entry.grab_focus()
+        if self.search is not None:
+            self.search.window.destroy()
+        self.search = Search(self, layer, background, scope="Applications")
 
     def choose(self, title, folder=False, disk=False):
         dialog = Gtk.FileChooserDialog(

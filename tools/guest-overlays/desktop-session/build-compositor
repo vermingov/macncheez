@@ -13,6 +13,7 @@ cd sway-1.12
 patch -p1 < "$here/sway-desktop.patch"
 patch -p1 < "$here/sway-axis.patch"
 patch -p1 < "$here/sway-pointer.patch"
+patch -p1 < "$here/sway-controls.patch"
 cp "$here/mc_pointer.c" sway/input/
 cp "$here/mc_pointer.h" include/
 cp "$here/mc_preview.c" sway/commands/

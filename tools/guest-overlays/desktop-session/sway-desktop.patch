@@ -79,17 +79,15 @@
 +		return WLR_EDGE_NONE;
 +	}
 +
-@@ -371,0 +405,25 @@
+@@ -371,0 +405,23 @@
 +	// Handle the three server-side titlebar controls before starting a drag.
 +	if (titlebar_left_btn_pressed && state == WL_POINTER_BUTTON_STATE_PRESSED &&
-+			cont->view && is_floating_or_child && !is_fullscreen_or_child &&
-+			cont->current.border == B_NORMAL && cont->title_width >= 78) {
-+		double x = cursor->cursor->x - cont->current.x;
-+		double y = cursor->cursor->y - cont->current.y;
-+		if (x >= 9 && x < 72 && y >= 0 && y < container_titlebar_height()) {
-+			if (x < 30) {
++			is_floating_or_child && !is_fullscreen_or_child) {
++		int control = titlebar_control_at(cont, cursor);
++		if (control >= 0) {
++			if (control == 0) {
 +				view_close(cont->view);
-+			} else if (x < 51) {
++			} else if (control == 1) {
 +				if (cont->scratchpad) {
 +					root_scratchpad_hide(cont);
 +				} else {
@@ -105,7 +103,7 @@
 +		}
 +	}
 +
-@@ -614,0 +673,7 @@
+@@ -614,0 +671,7 @@
 +	// The larger resize grip extends slightly over the client surface.
 +	// Use the same test for hover and press so the cursor previews the drag.
 +	if (surface && node && node->type == N_CONTAINER &&
