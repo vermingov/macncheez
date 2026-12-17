@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise the launcher with a temporary guest app, without reading user files.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+rt="$PWD/runtime/opt/darling"
+export PATH="$rt/bin:$PATH"
+dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/darling-run.XXXXXXXX")
+data=$(mktemp -d "$HOME/.darling-run.XXXXXXXX")
+export DPREFIX=$dir/prefix
+cleanup() {
+    [[ ! -f $DPREFIX/.init.pid ]] || DARLING_ROOTLESS=1 darling shutdown </dev/null >/dev/null 2>&1 || true
+    rm -rf -- "$data" "$dir"
+}
+trap cleanup EXIT
+app="$data/Window Test.app"
+mkdir -p "$app/Contents/MacOS"
+cp "$rt/libexec/darling/bin/bash" "$app/Contents/MacOS/Window Test"
+printf '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Window Test</string></dict></plist>\n' >"$app/Contents/Info.plist"
+if env -u DISPLAY -u WAYLAND_DISPLAY "$here/run-app" "$app" --version 2>/dev/null; then
+    echo "Missing display accepted" >&2
+    exit 1
+fi
+printf host >"$data/input"
+"$here/run-app" "$app" --noprofile --norc -c '
+    set -eu
+    test "$2" = "argument with spaces"
+    test "$(cat "$HOME/LinuxHome/$1/input")" = host
+    if [[ $3 == /home/* ]]; then test "$(cat "$3/input")" = host; fi
+    case "$DARLING_APPKIT_BACKEND" in
+        wayland) test -n "$WAYLAND_DISPLAY"; test -z "${DISPLAY:-}" ;;
+        x11) test -n "$DISPLAY"; test -z "${WAYLAND_DISPLAY:-}" ;;
+        *) exit 1 ;;
+    esac
+    printf guest >"$HOME/LinuxHome/$1/output"
+' test "${data##*/}" "argument with spaces" "$data"
+[[ $(cat "$data/output") == guest ]]
+echo 'Desktop selection, argument quoting and host file round trip passed'

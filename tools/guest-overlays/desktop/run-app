@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Launch a trusted application in a dedicated Darling prefix on the Linux desktop.
+set -euo pipefail
+ulimit -c 0
+: "${DPREFIX:?Choose a dedicated absolute Darling prefix}"
+[[ $DPREFIX == /* && $# -ge 1 ]] || { echo "Usage: DPREFIX=/path/to/prefix run-app /path/to/Bundle.app [arguments...]" >&2; exit 2; }
+bundle=$(realpath -e -- "$1")
+shift
+name=$(python3 -I - "$bundle" <<'PY'
+import plistlib, sys
+from pathlib import Path
+path = Path(sys.argv[1]) / 'Contents' / 'Info.plist'
+with path.open('rb') as f:
+    name = plistlib.load(f)['CFBundleExecutable']
+if not isinstance(name, str) or not name or Path(name).name != name or '\n' in name:
+    sys.exit('Invalid bundle executable')
+print(name)
+PY
+)
+exe="$bundle/Contents/MacOS/$name"
+[[ -f $exe && -x $exe ]] || { echo "Missing bundle executable" >&2; exit 1; }
+case ${WAYLAND_DISPLAY:-} in
+    /*) socket=$WAYLAND_DISPLAY ;;
+    ?*) socket=${XDG_RUNTIME_DIR:?}/$WAYLAND_DISPLAY ;;
+    *) socket= ;;
+esac
+if [[ -S $socket ]]; then
+    export DARLING_APPKIT_BACKEND=wayland GDK_BACKEND=wayland
+    unset DISPLAY XAUTHORITY
+elif [[ -n ${DISPLAY:-} ]]; then
+    export DARLING_APPKIT_BACKEND=x11 GDK_BACKEND=x11
+    unset WAYLAND_DISPLAY
+else
+    echo "No Linux desktop display available" >&2
+    exit 1
+fi
+umask 077
+mkdir -p "$(dirname "$DPREFIX")"
+exec 8>"$DPREFIX.run-lock"
+flock -n 8 || { echo "This application prefix is busy" >&2; exit 1; }
+export DARLING_ROOTLESS=1
+unset DARLING_NONROOT
+# Initialize the overlay before adding any paths. Leave existing mappings alone.
+if [[ ! -d $DPREFIX/Users ]]; then
+    darling shell /usr/bin/true 8>&- </dev/null
+    darling shutdown 8>&- </dev/null
+fi
+trap 'darling shutdown 8>&- </dev/null >/dev/null 2>&1 || true' EXIT
+if [[ ! -e $DPREFIX/home && ! -L $DPREFIX/home && -d /home ]]; then
+    ln -s /Volumes/SystemRoot/home "$DPREFIX/home"
+fi
+cd "$bundle/Contents/MacOS"
+darling exec "$exe" "$@" 8>&- </dev/null

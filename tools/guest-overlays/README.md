@@ -597,3 +597,53 @@ The guest uses the existing OpenSwiftUI [App.main](https://developer.apple.com/d
 An independent program using the same public APIs as a third-party application reproduced an out-of-range trap. Run build/test-lifecycle on the same isolated Xvfb setup as build/test-menu. It enters through SwiftUI.App.main, checks both delegate calls and identity on a later run loop turn, activates a menu button, hides the status item and restores it. This exercises the guest status bar. Mixed window and menu applications and publication to a Linux desktop tray remain unverified.
 
 The three shell checks for accessibility and workspace events are in this directory. Invoke them from the private runtime directory after building, for example `darling-src/tools/guest-overlays/check-accessibility.sh`. The workspace scripts require dbus-run-session, xvfb-run, Xauth and GNU timeout. The connected accessibility test also needs Bubblewrap with user namespaces and the Linux packages described in the accessibility client section.
+
+## Run a bundle on the Linux desktop
+
+Use `desktop/run-app` with a trusted, compatible application and an absolute,
+dedicated `DPREFIX`. The launcher selects Darling's Wayland backend for a live
+Wayland socket, or its X11 backend for an X session. The compositor manages
+the individual windows. No nested display server is started. The application
+has the invoking user's filesystem access. The prefix is for application state
+and does not provide a security boundary.
+
+From the directory containing the private runtime, set up the Linux environment
+and choose a bundle. Arguments following the bundle are passed through to its
+executable. Bash, Python 3, GNU coreutils and util-linux flock are required.
+
+```bash
+export PATH="$PWD/runtime/opt/darling/bin:$PATH"
+export DPREFIX="$HOME/.local/share/darling/example"
+darling-src/tools/guest-overlays/desktop/run-app "/path/to/Example.app"
+```
+
+The launcher reads CFBundleExecutable with Python plistlib and runs the binary
+directly. It acquires a per-prefix lock and shuts down the dedicated guest after
+the main executable exits. Use a separate prefix for each concurrent launch.
+Darling maps LinuxHome and the standard XDG folders. On hosts with /home the
+launcher also links the guest /home to /Volumes/SystemRoot/home if the prefix
+has no existing entry there. Other Linux paths remain accessible through
+/Volumes/SystemRoot. The macOS runtime retains its own /usr, /System and /bin.
+
+Run `desktop/test-run-app` from the same directory in a graphical login. It uses
+a disposable app containing Darling's Bash, checks rejection without a display,
+argument boundaries and Linux file access in both directions. Run it again
+under `env -u WAYLAND_DISPLAY xvfb-run -a` to exercise X11.
+
+## FileHandle bounded reads and bilinear image scaling
+
+The Foundation overlay implements Swift [FileHandle.read(upToCount:)](https://developer.apple.com/documentation/foundation/filehandle/read(uptocount:))
+using the Foundation error-returning read operation. A successful empty block
+becomes nil. The guest test `build/test-pipe` uses known bytes sent through a
+pipe and checks zero-length and bounded reads, a short final read, EOF and
+errors after closing the handle.
+
+The [MPSImageBilinearScale](https://developer.apple.com/documentation/metalperformanceshaders/mpsimagebilinearscale)
+overlay uses a Metal compute encoder and a linear sampler for distinct 2D
+textures. It supports implicit resizing, copied scale transforms, offsets,
+destination clipping and zero or clamp edge modes. It requires a working Metal
+device and runtime shader compilation. In-place processing, array textures and
+other resampling kernels are outside this implementation. The fixture in
+`build/test-bilinear` interpolates a hand-generated two-axis color ramp, checks
+clipped writes and tests a reduction to a single pixel. Run both binaries with
+the private launcher as described in the build section.
