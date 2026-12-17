@@ -1,6 +1,6 @@
 # MacnCheez Desktop
 
-Launch **MacnCheez Desktop** from the Linux application menu or run `macncheez desktop`. The usual app launchers still open independent windows. Close an app before moving its profile between desktop and native modes.
+Launch **MacnCheez Desktop** from the Linux application menu or run `macncheez desktop`. The usual app launchers still open independent windows. Close an app before moving its profile between desktop and native modes. Launching the desktop again on Hyprland focuses its existing window, even on a different workspace. The launcher checks the mapped window’s class and PID and confirms the focus change. A new desktop session can open one registered app by setting `MACNCHEEZ_START_APP` to its exact registry key, typically its absolute .app path. This is a one-time request and is removed from the guest environment.
 
 The desktop runs a private nested Wayland compositor and D-Bus session. The shell, App Store, search and System Settings are MacnCheez components built with GTK. Mac applications run as Mach-O executables through the compatibility layer. Apple’s operating system, store client, Apple ID and purchase services are outside the scope of this project.
 
@@ -42,7 +42,7 @@ MacnCheez Web is the default for HTTP and HTTPS inside the desktop. Open it from
 
 Type a URL or search term in the address bar. Text searches go to DuckDuckGo on submission. The browser has a single view, back, forward, stop, reload and a start page. It uses a private Mach-O build of the project's WKWebView code. A separate [WebKitGTK](https://webkitgtk.org/) process renders pages in a disposable Xvfb display. The renderer uses ephemeral website storage. Closing the app discards the session. Downloads, popups, file selection, authentication dialogs, script dialogs and permission requests are disabled. A blocked subframe leaves the main document visible. Renderer errors identify network, certificate and policy failures without printing the failed URL. The software renderer snapshots up to 1920 × 1200 at roughly eight frames per second.
 
-The desktop registers a browser with Launch Services in Finder's profile. For ordinary single web URLs, the Intel desktop launcher connects guest Launch Services to the desktop's private socket. This includes `open https://example.org` in iTerm. The bridge preserves explicit application choices, non-web URLs and mixed requests. It uses a temporary re-export in the app profile and leaves the base runtime unchanged. Third-party browsers must handle URL arguments on launch and Launch Services events while running. Some direct API paths, custom adapters and ARM64 clients lack forwarding.
+The desktop registers a browser with Launch Services in Finder's profile. For ordinary single web URLs, the Intel desktop launcher connects guest Launch Services to the desktop's private socket. This includes `open https://example.org` in iTerm. The bridge preserves non-web URLs and mixed requests. It uses a temporary re-export in the app profile and leaves the base runtime unchanged. Third-party browsers must handle URL arguments on launch and Launch Services events while running. The overlay exposes the selected browser to other Intel profiles through Launch Services queries by HTTP(S) URL, scheme and bundle identifier. A URL sent explicitly to that browser uses the same desktop route. Other explicit destinations remain with Launch Services. A browser in a separate guest profile has no local running-application object to return. Custom adapters and ARM64 clients can lack forwarding.
 
 The renderer is private to MacnCheez Web. It does not supply Safari, Apple system WebKit or the dependencies checked by [Zephium 1.0.5](https://github.com/zephium-browser/Zephium/blob/v1.0.5/desktop/src/platform/macos.rs#L127-L168). See the [installer inventory](COMPONENTS.md) for what was compared.
 
@@ -68,6 +68,10 @@ On hosts supporting the Wayland ext or wlr data-control protocol, use Super V, r
 | End session immediately, discarding unsaved changes | Ctrl Alt Shift Escape |
 
 Use the cheese menu to quit after saving work. The outer window belongs to the host compositor. Host shortcuts can take priority over nested bindings.
+
+### Fullscreen on Hyprland
+
+On Hyprland 0.57 with Lua, load `hyprland-fullscreen.lua` from your host configuration using `dofile` with its absolute path. It defines a [shortcut submap](https://github.com/hyprwm/hyprland-wiki/blob/main/content/configuring/core/binds/submaps.md) only for the focused, fullscreen MacnCheez Desktop window. Mac apps receive Super as Command. Super Space opens Spotlight, Super Tab switches windows and Super M minimizes. **Super F** leaves the outer fullscreen and **Ctrl Alt Escape** is the fallback. Other Linux shortcuts, including the usual Super L screen lock, resume on exit or focus loss. The module leaves other submaps alone. Run `lua test_fullscreen.lua` to check transitions without a live compositor.
 
 ## Build and install
 

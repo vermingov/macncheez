@@ -1,0 +1,20 @@
+--- a/QuartzCore/CALayerContext.m
++++ b/QuartzCore/CALayerContext.m
+@@ -69,7 +69,16 @@
+         [self release];
+         return nil;
+     }
+-
++
++    // Alpha storage alone is insufficient. Our compositor draws premultiplied
++    // layers over the window below, so request blending before CGL creates
++    // the drawable. Leave application-owned CGL contexts at their defaults.
++    GLint opaque = 0;
++    if (CGLSetParameter(_glContext, kCGLCPSurfaceOpacity, &opaque) != kCGLNoError) {
++        [self release];
++        return nil;
++    }
++
+     _frame = rect;
+     _clipRect = CGRectInfinite;
+     _deleteTextureIds = [[NSMutableArray alloc] init];

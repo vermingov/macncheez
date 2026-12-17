@@ -1,0 +1,64 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the QuartzCore category and guest check without installing either.
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+coco="$here/../../../src/external/cocotron"
+core=${DARLING_SRC:?Set DARLING_SRC to your configured Darling source tree}
+out=${DARLING_BUILD:?Set DARLING_BUILD to its configured build directory}
+runtime=$(realpath runtime/opt/darling)
+root="$runtime/libexec/darling"
+fw=/System/Library/Frameworks/QuartzCore.framework/Versions/A
+original=build/QuartzCore.original
+[[ -f $original ]] || original="$root$fw/QuartzCore"
+source="$coco/QuartzCore/CALayerContext.m"
+method='/^- initWithFrame: (CGRect) rect {/,/^}/p'
+# Do not silently override an updated initializer or change another build's ABI.
+echo "7132f44c1faac99037d5d47da0278033a8312d6fc270c56d7c64716c1e4d715d  $original" | sha256sum --check -
+sed -n "$method" "$source" | sha256sum | grep -qx '48e367d719bd3c201a8decbffa7b27c11613c820f4bb0f6b02cf089bd5d8c331  -' ||
+    { echo 'Review changed Cocotron CALayerContext initializer before rebuilding.' >&2; exit 1; }
+
+mkdir -p build
+stage=$(mktemp -d "$PWD/build/layer-transparency.XXXXXXXX")
+tmp=$(mktemp -d /tmp/mclayer.XXXXXXXX)
+trap 'rm -r -- "$tmp"' EXIT
+patch --batch --fuzz=0 -o "$tmp/CALayerContext.m" "$source" < "$here/layer-transparency.patch"
+{
+    echo '#import <Foundation/Foundation.h>'
+    echo '#import <QuartzCore/CALayerContext.h>'
+    echo '#import <QuartzCore/CARenderer.h>'
+    echo '@implementation CALayerContext (SurfaceTransparency)'
+    sed -n "$method" "$tmp/CALayerContext.m"
+    echo '@end'
+} >"$tmp/SurfaceTransparency.m"
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O1 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -I"$coco/QuartzCore/include"
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include"
+    -c -Wno-nullability-completeness)
+ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains
+    -platform_version macos 26.4 26.4 -syslibroot "$root" -L"$root/usr/lib"
+    -F"$root/System/Library/Frameworks" -lSystem -lobjc -framework Foundation
+    -framework CoreGraphics -framework OpenGL)
+"${cc[@]}" -Wno-objc-protocol-method-implementation "$tmp/SurfaceTransparency.m" -o "$tmp/layer.o"
+"${cc[@]}" "$here/test-layer-transparency.m" -o "$tmp/test.o"
+"${ld[@]}" -framework AppKit -framework QuartzCore "$tmp/test.o" -o "$stage/test-layer-transparency"
+
+# LLVM's install-name tool cannot handle the nightly's load commands. Use
+# Darling's cctools in a temporary prefix with no display or desktop bus.
+llvm-lipo -thin x86_64 "$original" -output "$stage/QCBase"
+(
+    export HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_DATA_HOME="$tmp/data"
+    export DPREFIX="$tmp/p" DARLING_ROOTLESS=1 PATH="$runtime/bin:$PATH"
+    unset DARLING_NONROOT DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS
+    trap 'timeout -s KILL 12 darling shutdown </dev/null >/dev/null 2>&1 || :; chmod -R u+rwX "$tmp"' EXIT
+    timeout -s KILL 30 darling shell /usr/bin/install_name_tool -id "$fw/QCBase" "/Volumes/SystemRoot$stage/QCBase" </dev/null
+)
+"${ld[@]}" -dylib -install_name "$fw/QuartzCore" -compatibility_version 1.2 -current_version 1.11 \
+    -reexport_library "$stage/QCBase" "$tmp/layer.o" -o "$tmp/QuartzCore.x86_64"
+llvm-lipo "$original" -replace x86_64 "$tmp/QuartzCore.x86_64" -output "$stage/QuartzCore"
+chmod 644 "$stage/QCBase" "$stage/QuartzCore"
+printf 'Staged QuartzCore, QCBase and test-layer-transparency in %s\n' "$stage"

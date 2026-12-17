@@ -80,6 +80,30 @@ class ShellIPCTests(unittest.TestCase):
             self.assertFalse(self.ui.scanning)
             self.assertEqual(scan.call_count, 5)
 
+    def test_guest_receives_only_selected_web_handler(self):
+        from pathlib import Path
+
+        from apps import App
+
+        self.ui.running, self.ui.started = {}, {}
+        self.ui.portal = Mock(endpoint=Path("/example/links"))
+        self.ui.prefs = {"browser": "selected"}
+        folder = Path(__file__).resolve().parent
+        with patch.dict(os.environ, {"MACNCHEEZ_WEB_BUNDLE": "stale"}):
+            for valid in (True, False):
+                self.ui.apps["selected"] = App(
+                    "Web", "", bundle=folder, handles_web=valid
+                )
+                self.ui.launch("demo", ["example"])
+                env = self.stream.call_args.kwargs["env"]
+                self.assertEqual(
+                    env["MACNCHEEZ_URL_SOCKET"], "/Volumes/SystemRoot/example/links"
+                )
+                self.assertEqual(
+                    env.get("MACNCHEEZ_WEB_BUNDLE"),
+                    "/Volumes/SystemRoot" + str(folder) if valid else None,
+                )
+
     def test_snapshot_applied_on_main_loop(self):
         self.read.assert_not_called()
         self.worker()

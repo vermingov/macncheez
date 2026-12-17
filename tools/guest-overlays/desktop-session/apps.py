@@ -397,7 +397,16 @@ def open_in_browser(app, url):
     prefix = app_prefix(str(app.bundle.resolve()))
     if not (prefix / ".init.pid").is_file():
         raise RuntimeError("The browser is no longer running.")
-    env = dict(os.environ, DPREFIX=str(prefix), DARLING_ROOTLESS="1")
+    # This is the final delivery to a running browser. A guest prefix can
+    # retain its launch environment, so override both forwarding variables
+    # explicitly or open -a will send the link back to Desktop.browse.
+    env = dict(
+        os.environ,
+        DPREFIX=str(prefix),
+        DARLING_ROOTLESS="1",
+        MACNCHEEZ_URL_SOCKET="",
+        MACNCHEEZ_WEB_BUNDLE="",
+    )
     env.pop("DARLING_NONROOT", None)
     sp.run(
         [

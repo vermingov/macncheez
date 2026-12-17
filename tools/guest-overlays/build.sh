@@ -4,6 +4,10 @@
 # directory containing the runtime, guest launcher and persistent build cache.
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
+# Stage this optional framework in isolation. Never stop a running prefix.
+if [[ ${1:-} == --layer-transparency ]]; then
+    exec "$src/desktop/build-layer-transparency"
+fi
 root="$PWD/runtime/opt/darling/libexec/darling"
 swift=/usr/lib/swift
 frameworks=/System/Library/Frameworks

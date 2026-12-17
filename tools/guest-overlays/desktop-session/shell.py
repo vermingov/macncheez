@@ -949,6 +949,19 @@ class Desktop:
             env["MACNCHEEZ_URL_SOCKET"] = "/Volumes/SystemRoot" + str(
                 self.portal.endpoint
             )
+            # Each guest profile can ask for its default browser before
+            # requesting that Launch Services open a link.
+            env.pop("MACNCHEEZ_WEB_BUNDLE", None)
+            browser = self.apps.get(self.prefs["browser"])
+            if (
+                browser
+                and browser.handles_web
+                and browser.bundle
+                and browser.bundle.is_dir()
+            ):
+                env["MACNCHEEZ_WEB_BUNDLE"] = "/Volumes/SystemRoot" + str(
+                    browser.bundle.resolve()
+                )
             if key in (FINDER, WEB):
                 env["MACNCHEEZ_APPEARANCE"] = "dark" if self.prefs["dark"] else "light"
             if key == FINDER:
@@ -1269,7 +1282,10 @@ class Desktop:
 
 if __name__ == "__main__":
     GLib.set_prgname("macncheez-shell")
+    initial_app = os.environ.pop("MACNCHEEZ_START_APP", None)
     desktop = Desktop()
+    if initial_app in desktop.apps:
+        GLib.idle_add(desktop.open, initial_app)
     try:
         Gtk.main()
     finally:

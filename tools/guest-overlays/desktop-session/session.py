@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run the compositor and shell as a pair, bound to one nested output."""
 
+import json
 import os
 import signal
 import subprocess as sp
@@ -21,6 +22,55 @@ FOLDERS = {
     "VIDEOS": "Movies",
     "PUBLICSHARE": "Public",
 }
+
+
+def activate():
+    """Raise the outer host window without starting another compositor."""
+    if not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
+        return False
+
+    def request(*args):
+        return sp.check_output(["hyprctl", *args], timeout=1, stderr=sp.DEVNULL)
+
+    try:
+        # A second launch can race the first window being mapped.
+        for delay in (0, 0.1, 0.3):
+            if delay:
+                time.sleep(delay)
+            clients = json.loads(request("-j", "clients"))
+            if not isinstance(clients, list):
+                return False
+            matches = [
+                c.get("pid")
+                for c in clients
+                if isinstance(c, dict)
+                and c.get("class") == "macncheez-desktop"
+                and c.get("mapped") is True
+            ]
+            if matches:
+                break
+        if len(matches) != 1 or type(matches[0]) is not int or matches[0] <= 0:
+            return False
+        pid = matches[0]
+        try:
+            ok = request("dispatch", f'hl.dsp.focus({{ window = "pid:{pid}" }})')
+        except sp.CalledProcessError:
+            ok = b""
+        if ok.strip() != b"ok":
+            request("dispatch", "focuswindow", f"pid:{pid}")
+        for delay in (0, 0.1, 0.2):
+            if delay:
+                time.sleep(delay)
+            active = json.loads(request("-j", "activewindow"))
+            if (
+                isinstance(active, dict)
+                and active.get("pid") == pid
+                and active.get("class") == "macncheez-desktop"
+            ):
+                return True
+    except (OSError, sp.SubprocessError, ValueError):
+        return False
+    return False
 
 
 def desktop_home(home, config):
@@ -183,6 +233,10 @@ def start(directory):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--activate"]:
+        if activate():
+            sys.exit(0)
+        sys.exit("MacnCheez Desktop is already open. Check your other workspaces.")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with tempfile.TemporaryDirectory(
         prefix="mcd-", dir=os.environ["XDG_RUNTIME_DIR"]

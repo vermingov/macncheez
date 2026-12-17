@@ -10,6 +10,7 @@ browser=$(realpath -e "${1:-$root/desktop-catalog/Browser.app/Contents/MacOS/Bro
 [[ -x $browser && -x $guest ]] || { echo 'Build the catalog and runtime first.' >&2; exit 1; }
 
 unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS DARLING_NONROOT
+unset MACNCHEEZ_URL_SOCKET MACNCHEEZ_WEB_BUNDLE
 work=$(mktemp -d /tmp/mnc-browser.XXXXXXXX)
 export HOME="$work/home" XDG_RUNTIME_DIR="$work" XDG_DATA_HOME="$work/data"
 export DPREFIX="$work/prefix" DARLING_ROOTLESS=1
@@ -23,8 +24,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Register two disposable, executable Mac bundles, one with each scheme in
-# its own claim, plus a third bundle that only accepts HTTP.
+# The desktop choice is never registered in this profile. It must remain
+# discoverable while the private link bridge is active.
 python3 -I - "$work" "$browser" <<'PY'
 import plistlib
 import shutil
@@ -34,6 +35,7 @@ from pathlib import Path
 for name, types in (
     ("First Browser", [["http", "https"]]),
     ("Second", [["http"], ["https"]]),
+    ("Desktop Browser", [["http", "https"]]),
     ("Incomplete", [["http"]]),
 ):
     contents = Path(sys.argv[1]) / (name + ".app") / "Contents"
@@ -83,6 +85,18 @@ echo 'PASS  HTTP and HTTPS selection, rejection of invalid apps and persistence 
 "$guest" shutdown </dev/null
 export MACNCHEEZ_ROOT="$root"
 python3 -Es "$here/finder.py" links-on
+core=${DARLING_SRC:-"$root/build/roblox-mac/core"}
+out=${DARLING_BUILD:-"$root/build/roblox-mac/out"}
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+rt="$root/runtime/opt/darling/libexec/darling"
+clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE \
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers" \
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include" \
+    -c "$here/test-browser.m" -o "$work/test.o"
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
+    -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc \
+    -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation \
+    -framework CoreServices -framework CoreFoundation "$work/test.o" -o "$work/test-browser"
 python3 -I - "$guest" "$work" <<'WEB_LINK'
 import os
 from pathlib import Path
@@ -101,7 +115,24 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
     sp.run([guest, "exec", program, url], env=env, stdin=sp.DEVNULL, check=True, timeout=16)
     if receiver.recv(8193).decode() != url:
         sys.exit("Link changed during handoff")
+    env["MACNCHEEZ_WEB_BUNDLE"] = "/Volumes/SystemRoot" + work + "/Desktop Browser.app"
+    sp.run([guest, "exec", Path(work) / "test-browser"], env=env,
+           stdin=sp.DEVNULL, check=True, timeout=16)
+    for url in ("https://example.invalid/simple", "https://example.invalid/options",
+                "http://example.invalid/async", "https://example.invalid/selected",
+                "https://example.invalid/by-id"):
+        if receiver.recv(8193) != url.encode():
+            sys.exit("Unexpected NSWorkspace handoff")
+    receiver.setblocking(False)
+    try:
+        receiver.recv(8193)
+    except BlockingIOError:
+        pass
+    else:
+        sys.exit("Explicit app choice was ignored")
 WEB_LINK
 "$guest" shutdown </dev/null
+MACNCHEEZ_WEB_BUNDLE="$apps/Desktop Browser.app" run_browser --check "$second"
+"$guest" shutdown </dev/null
 python3 -Es "$here/finder.py" links-off
-echo 'PASS  Mac open delivered the complete URL to the private desktop'
+echo 'PASS  Mac open, browser discovery, exact browser choice, NSWorkspace handoff and original defaults'

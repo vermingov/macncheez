@@ -12,6 +12,6 @@ command -v sway >/dev/null && command -v swaymsg >/dev/null || {
     echo 'Install Sway and swaymsg for MacnCheez Desktop.' >&2
     exit 1
 }
-exec 7>"$XDG_RUNTIME_DIR/macncheez-desktop.lock"
-flock -n 7 || { echo "MacnCheez Desktop is already open." >&2; exit 1; }
+exec 7>>"$XDG_RUNTIME_DIR/macncheez-desktop.lock"
+flock -n 7 || exec python3 -I "$here/session.py" --activate 7>&-
 dbus-run-session -- python3 -Es "$here/session.py" 7>&-

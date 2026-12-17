@@ -19,8 +19,8 @@ cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DAR
 fw=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A
 dest="$catalog/Browser.app/Contents/Frameworks"
 mkdir -p "$dest"
-"${cc[@]}" -c "$here/OpenWeb.c" -o "$tmp/open.o"
-"${cc[@]}" -D_LSOpenFromURLSpecWithParameters=MCOpen -c "$core/src/frameworks/CoreServices/src/LaunchServices/LSOpen.m" -o "$tmp/roles.o"
+"${cc[@]}" -DLS_BASE_PATH="\"$fw/LSBase\"" -c "$here/OpenWeb.c" -o "$tmp/open.o"
+"${cc[@]}" -c "$core/src/frameworks/CoreServices/src/LaunchServices/LSOpen.m" -o "$tmp/roles.o"
 llvm-lipo -thin x86_64 "$rt$fw/LaunchServices" -output "$tmp/LSBase"
 # LLVM's install-name tool cannot handle LC_REEXPORT_DYLIB. Use our
 # runtime's cctools in a disposable prefix, never a running desktop.
