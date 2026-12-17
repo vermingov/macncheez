@@ -1,0 +1,96 @@
+diff --git a/src/linux/fs.c b/src/linux/fs.c
+index 94fea59..d804b65 100644
+--- a/src/linux/fs.c
++++ b/src/linux/fs.c
+@@ -34,9 +34,8 @@
+ int
+ evfilt_fs_copyout(struct kevent64_s *dst, struct knote *src, void *ptr)
+ {
+-    struct epoll_event * const ev = (struct epoll_event *) ptr;
++    (void)ptr;
+ 
+-    epoll_event_dump(ev);
+     kevent_int_to_64(&src->kev, dst);
+ 
+ 	// TODO: filter out events
+diff --git a/src/linux/machport.c b/src/linux/machport.c
+index d8b6e81..2a06dfb 100644
+--- a/src/linux/machport.c
++++ b/src/linux/machport.c
+@@ -460,10 +460,9 @@ int
+ linux_machport_copyout_qos(struct kevent64_s *dst, struct knote *kn, void *ptr,
+         struct kevent_qos_s *qos, struct kevent_data_area *data)
+ {
+-    struct epoll_event * const ev = (struct epoll_event *) ptr;
++    (void)ptr;
+     struct linux_machport_event *pending;
+ 
+-    epoll_event_dump(ev);
+     kevent_int_to_64(&kn->kev, dst);
+ 
+     if (!mp_has_work(kn) && kn->kdata.kn_dupfd >= 0) {
+diff --git a/src/linux/proc.c b/src/linux/proc.c
+index 0271e17..620e97b 100644
+--- a/src/linux/proc.c
++++ b/src/linux/proc.c
+@@ -34,7 +34,7 @@
+ int
+ evfilt_proc_copyout(struct kevent64_s *dst, struct knote *src, void *ptr)
+ {
+-    struct epoll_event * const ev = (struct epoll_event *) ptr;
++    (void)ptr;
+ 	dserver_kqchan_call_notification_t notification;
+ 	dserver_kqchan_call_proc_read_t call;
+ 	dserver_kqchan_reply_proc_read_t reply;
+@@ -55,7 +55,6 @@ evfilt_proc_copyout(struct kevent64_s *dst, struct knote *src, void *ptr)
+ 	};
+ 	struct cmsghdr* reply_cmsg;
+ 
+-	epoll_event_dump(ev);
+ 	kevent_int_to_64(&src->kev, dst);
+ 
+ 	// first, read the notification.
+diff --git a/src/linux/write.c b/src/linux/write.c
+index 3316a2a..3962e79 100644
+--- a/src/linux/write.c
++++ b/src/linux/write.c
+@@ -88,7 +88,6 @@ evfilt_socket_copyout(struct kevent64_s *dst, struct knote *src, void *ptr)
+ {
+     struct epoll_event * const ev = (struct epoll_event *) ptr;
+ 
+-    epoll_event_dump(ev);
+     kevent_int_to_64(&src->kev, dst);
+ #if defined(HAVE_EPOLLRDHUP)
+     if (ev->events & EPOLLRDHUP || ev->events & EPOLLHUP)
+diff --git a/test/alloc-reentrancy.c b/test/alloc-reentrancy.c
+index c3fbfcd..ac37fc0 100644
+--- a/test/alloc-reentrancy.c
++++ b/test/alloc-reentrancy.c
+@@ -3,6 +3,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/event.h>
++#include <sys/socket.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+ 
+@@ -12,6 +13,19 @@ int main(void) {
+     int kq = kqueue();
+     assert(kq >= 0);
+ 
++    // A writable socket exercises the copyout path while the queue is locked.
++    // Run before timers so the first access to thread-local storage is observable.
++    int pair[2];
++    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
++    struct kevent64_s write_event;
++    EV_SET64(&write_event, pair[0], EVFILT_WRITE, EV_ADD | EV_ONESHOT, 0, 0, 0, 0, 0);
++    struct timespec deadline = { 2, 0 };
++    assert(kevent64(kq, &write_event, 1, &write_event, 1, 0, &deadline) == 1);
++    assert(write_event.filter == EVFILT_WRITE && write_event.ident == (uint64_t)pair[0]);
++    assert(!(write_event.flags & EV_ERROR));
++    close(pair[0]);
++    close(pair[1]);
++
+     puts("step 2: kevent64 add 300 timers");
+     enum { N_TIMERS = 300 };
+     struct kevent64_s kev[N_TIMERS];

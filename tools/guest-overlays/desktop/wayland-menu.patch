@@ -1,0 +1,12 @@
+--- a/AppKit/Wayland.backend/WaylandDisplay.m
++++ b/AppKit/Wayland.backend/WaylandDisplay.m
+@@ -1709,5 +1709,8 @@
+         BOOL strips = [NSWindow _usesInWindowMenuBar];
+
+-        if (strips && !_CGSNativeConnectionPlacesMenuBar())
++        // An explicit window preference must never claim desktop space,
++        // even while a full-size content view cannot carry a menu strip.
++        if (strips && (_CGSMenuBarStyle() == kCGSMenuBarStyleWindow ||
++                       !_CGSNativeConnectionPlacesMenuBar()))
+             return;
+         _appMenu = [[WaylandAppMenu alloc] initWithDisplay: self exporting: !strips];

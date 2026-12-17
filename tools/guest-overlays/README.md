@@ -2,13 +2,17 @@
 
 This branch builds selected frameworks against a private Darling installation at revision fdb097292dcbbd89ac3bfc3816b2846006d3a406. The AVFAudio sink and CoreMedia byte replacement also participate in the corresponding CMake targets. The small build uses the same sources with public ABI declarations in place of a full SDK. It requires a disposable, unprivileged x86-64 runtime. Do not point it at a system installation.
 
-## Wayland resize
+For source builds, see [kernel and Metal fixes](runtime-fixes/README.md) for the optional event queue and shader translator patches.
+
+## Wayland resize and menu placement
 
 The optional Wayland change keeps the first paint and changes to window decorations synchronous. On subsequent resizes the window still receives its size and expose notifications immediately. The backend queues the invalidated views for AppKit's next display pass, allowing an incoming layer update to share the redraw.
 
-For the private December 15 x86-64 runtime, initialize `src/external/cocotron` in the checkout and install GNU patch. With the guest stopped, run `darling-src/tools/guest-overlays/build.sh --wayland-resize` from the directory described below. This builds only the Wayland overlay. It checks the original backend and configure handler against the tested revisions, uses the backend's exported ivar offsets, and preserves the other architectures. To revert, stop the guest and restore `build/Wayland.original` as `Wayland` in the private AppKit Wayland backend's `Contents/MacOS` directory.
+For the private December 15 x86-64 runtime, initialize `src/external/cocotron` in the checkout and install GNU patch. With the guest stopped, run `darling-src/tools/guest-overlays/build.sh --wayland-resize` from the directory described below. This builds only the Wayland overlay. It checks the original backend and configure and menu handlers against the tested revisions, uses the backend's exported ivar offsets, and preserves the other architectures. To revert, stop the guest and restore `build/Wayland.original` as `Wayland` in the private AppKit Wayland backend's `Contents/MacOS` directory.
 
-For a source build, apply `desktop/wayland-resize.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies the patch to a temporary copy. It leaves the submodule checkout clean.
+For a source build, apply `desktop/wayland-resize.patch` and `desktop/wayland-menu.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies both patches to temporary copies. It leaves the submodule checkout clean.
+
+The Wayland overlay also honors an explicit `DarlingMenuBarStyle` of `window` without creating a desktop panel when there is no eligible window. Set that string in the guest preferences domain `org.darlinghq.AppKit` before launch. A full-size content view or borderless window has no room for a strip, so menu-only commands may be unavailable in this mode. The default `auto` and explicit `screen` behavior are unchanged. Test focus changes on a compositor with layer shell and verify its available work area stays constant in window mode.
 
 To check the result, drag a resizable layer-backed window horizontally and diagonally, reverse direction, then stop. Verify that controls and content follow the new size and repaint completely when the drag ends. Repeat with a single maximize and restore. With a disposable Wayland display, compare the number of distinct viewport dimensions committed during the same sequence of compositor size requests. Repeated commits of one size count once until it changes.
 

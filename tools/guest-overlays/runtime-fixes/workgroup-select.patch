@@ -1,0 +1,89 @@
+diff --git a/private-include/iridium/spirv.hpp b/private-include/iridium/spirv.hpp
+index 3303b20..c3c2509 100644
+--- a/private-include/iridium/spirv.hpp
++++ b/private-include/iridium/spirv.hpp
+@@ -106,6 +106,7 @@ namespace Iridium {
+ 			ImageMSArray = 48,
+ 			StorageImageReadWithoutFormat = 55,
+ 			StorageImageWriteWithoutFormat = 56,
++			VariablePointers = 4442,
+ 			PhysicalStorageBufferAddresses = 5347,
+ 			AtomicFloat32AddEXT = 6033,
+ 		};
+diff --git a/src/iridium/air.cpp b/src/iridium/air.cpp
+index 6d42e28..8c56ad4 100644
+--- a/src/iridium/air.cpp
++++ b/src/iridium/air.cpp
+@@ -5759,12 +5759,26 @@ void Iridium::AIR::Function::analyze(SPIRV::Builder& builder, OutputInfo& output
+ 				} break;
+ 
+ 				case LLVMSelect: {
+-					auto type = llvmTypeToSPIRVType(builder, DynamicLLVM::LLVMTypeOf(inst));
+-					auto resID = builder.encodeOp(SPIRV::Opcode::Select, type, {
+-						llvmValueToResultID(builder, DynamicLLVM::LLVMGetOperand(inst, 0)),
+-						llvmValueToResultID(builder, DynamicLLVM::LLVMGetOperand(inst, 1)),
+-						llvmValueToResultID(builder, DynamicLLVM::LLVMGetOperand(inst, 2)),
+-					});
++					auto condition = llvmValueToResultID(builder, DynamicLLVM::LLVMGetOperand(inst, 0));
++					auto yes = llvmValueToResultID(builder, DynamicLLVM::LLVMGetOperand(inst, 1));
++					auto no = llvmValueToResultID(builder, DynamicLLVM::LLVMGetOperand(inst, 2));
++					auto result = DynamicLLVM::LLVMTypeOf(inst);
++					SPIRV::ResultID type;
++					if (DynamicLLVM::LLVMGetTypeKind(result) == LLVMPointerTypeKind &&
++							DynamicLLVM::LLVMGetPointerAddressSpace(result) == 3) {
++						// AIR's opaque threadgroup pointers have no pointee in the LLVM type.
++						// Both alternatives must have the same concrete Workgroup pointer type.
++						type = builder.lookupResultType(yes);
++						auto pointer = builder.reverseLookupType(type);
++						if (!pointer || pointer->backingType != SPIRV::Type::BackingType::Pointer ||
++								pointer->pointerStorageClass != SPIRV::StorageClass::Workgroup ||
++								type != builder.lookupResultType(no))
++							throw ImpossibleResultID("select requires matching threadgroup pointer types");
++						builder.requireCapability(SPIRV::Capability::VariablePointers);
++					} else {
++						type = llvmTypeToSPIRVType(builder, result);
++					}
++					auto resID = builder.encodeOp(SPIRV::Opcode::Select, type, { condition, yes, no });
+ 
+ 					builder.associateExistingResultID(resID, reinterpret_cast<uintptr_t>(inst));
+ 					builder.setResultType(resID, type);
+diff --git a/test/air-calls/air-calls.cpp b/test/air-calls/air-calls.cpp
+index 12eb7ce..97f2974 100644
+--- a/test/air-calls/air-calls.cpp
++++ b/test/air-calls/air-calls.cpp
+@@ -123,6 +123,22 @@ LLVMValueRef addIncrement(Module& m, const char* name = "increment") {
+ 	return f;
+ }
+ 
++// Select the address of a threadgroup object in an inlined helper. AIR has opaque
++// pointers, so the two alternatives can refer to objects of different types.
++void selectShared(Module& m, LLVMTypeRef secondType) {
++	auto a = LLVMAddGlobalInAddressSpace(m.m, m.i32, "first", 3);
++	auto b = LLVMAddGlobalInAddressSpace(m.m, secondType, "second", 3);
++	auto helper = m.add("choose", m.kernelType);
++	m.begin(helper);
++	auto x = LLVMBuildLoad2(m.b, m.i32, LLVMGetParam(helper, 0), "");
++	auto cond = LLVMBuildICmp(m.b, LLVMIntEQ, x, LLVMConstInt(m.i32, 0, 0), "");
++	auto dest = LLVMBuildSelect(m.b, cond, a, b, "");
++	LLVMBuildStore(m.b, x, dest);
++	LLVMBuildRetVoid(m.b);
++	m.begin(m.kernel);
++	m.call(helper, { m.param() });
++}
++
+ }
+ 
+ int main() {
+@@ -131,6 +147,12 @@ int main() {
+ 	}
+ 
+ 	std::vector<Case> cases {
++		{ "helper selects matching threadgroup pointers", [](Module& m) {
++			selectShared(m, m.i32);
++		}, "" },
++		{ "helper selects mismatched threadgroup pointers", [](Module& m) {
++			selectShared(m, LLVMFloatTypeInContext(m.c));
++		}, "select requires matching threadgroup pointer types" },
+ 		{ "a kernel without calls", [](Module& m) { m.begin(m.kernel); }, "" },
+ 		{ "a call of a noinline helper that stores through a pointer parameter", [](Module& m) {
+ 			auto f = addStore(m);

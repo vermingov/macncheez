@@ -14,7 +14,15 @@ typedef struct { Point origin; Size size; } NSRect;
 @interface NSNumber:NSObject
 - (NSUInteger)unsignedIntegerValue;
 @end
+@class NSMenu;
+typedef long CFIndex;
+extern CFIndex CFArrayGetCount(const void *);
+extern const void *CFArrayGetValueAtIndex(const void *, CFIndex);
+enum { kCGSMenuBarStyleWindow = 1 };
+extern int _CGSMenuBarStyle(void);
+extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
 @interface NSWindow:NSObject
++ (BOOL)_usesInWindowMenuBar;
 - (void)platformWindow:(id)window frameChanged:(NSRect)frame didSize:(BOOL)didSize;
 - (void)platformWindowExposed:(id)window inRect:(NSRect)rect;
 - (void)platformWindowDeactivated:(id)window checkForAppDeactivation:(BOOL)check;
@@ -23,7 +31,16 @@ typedef struct { Point origin; Size size; } NSRect;
 - (void)display;
 - (void)setViewsNeedDisplay:(BOOL)value;
 @end
-@interface WaylandDisplay:NSObject
+@class WaylandDisplay;
+@interface WaylandAppMenu:NSObject
+- (instancetype)initWithDisplay:(WaylandDisplay *)display exporting:(BOOL)exporting;
+- (void)setMainMenu:(NSMenu *)menu;
+@end
+@interface WaylandDisplay:NSObject {
+    WaylandAppMenu *_appMenu;
+    void *_windows;
+}
+- (void)flush;
 - (void)windowActivated:(id)window;
 - (void)applicationFocusMayHaveLeft;
 @end
@@ -36,6 +53,7 @@ typedef struct { Point origin; Size size; } NSRect;
     NSUInteger _pendingActivationReports;
     BOOL _reportForced;
 }
+- (void)updateApplicationMenu;
 - (void)flushBuffer;
 - (void)reportActivationDisplayingIfNeeded:(BOOL)value;
 @end
