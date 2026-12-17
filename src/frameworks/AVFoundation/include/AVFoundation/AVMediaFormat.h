@@ -30,3 +30,4 @@ extern NSString *const AVMediaCharacteristicAudible;
 extern const AVFileType AVFileTypeMPEG4;
 extern const AVFileType AVFileTypeQuickTimeMovie;
 extern AVFileType const AVFileTypeAppleM4A;
+extern AVFileType const AVFileTypeAppleM4V;

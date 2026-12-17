@@ -2,6 +2,7 @@
 // Share method bodies with the CMake build. Use the nightly's exported
 // non-fragile ivar offsets and its existing ownership conventions.
 #import "WriterABI.h"
+NSString *const AVFileTypeAppleM4V = @"com.apple.m4v-video";
 extern BOOL AVAWWriteMetadata(AVAWMux *, NSArray *);
 #define STATE(instance) ((_AVAssetWriterState *)[(instance) valueForKey:@"internal"])
 @implementation AVAssetWriter (FileCreation)

@@ -1,0 +1,88 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build and test on a fresh copy. Do not mix slices into the live desktop.
+set -euo pipefail
+src=$(dirname "$(dirname "$(realpath "$0")")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$src/../../..")}
+cd "$base"
+rb=${MACNCHEEZ_BUILD:-$base/build/roblox-mac}
+root=$base/runtime/opt/darling/libexec/darling
+work=$(mktemp -d "$base/build/extensions.XXXXXXXX")
+echo "Staging in $work"
+cp -a --reflink=auto "$base/runtime" "$work/runtime"
+stage=$work/runtime/opt/darling/libexec/darling
+cmd=$base/runtime/opt/darling/bin/darling
+export DPREFIX=$work/guest DARLING_ROOTLESS=1
+unset DARLING_NONROOT
+trap '"$cmd" shutdown </dev/null >/dev/null 2>&1 || :' EXIT
+core=$rb/core
+out=$rb/out
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -Wno-protocol
+    -Wno-mismatched-parameter-types -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -fobjc-exceptions -Wno-deprecated-declarations -isystem "$core/src/include"
+    -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains
+    -platform_version macos 26.4 26.4 -syslibroot "$root" -L"$root/usr/lib"
+    -F"$root/System/Library/Frameworks" -lSystem -lobjc -framework Foundation)
+frameworks=/System/Library/Frameworks
+for name in Contacts CoreImage EventKit Metadata; do
+    fw=$frameworks/$name.framework/Versions/A
+    if [[ $name == Metadata ]]; then
+        fw=$frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A
+    fi
+    llvm-lipo -thin x86_64 "$root$fw/$name" -output "$stage$fw/Base$name"
+    "$cmd" shell /usr/bin/install_name_tool -id "$fw/Base$name" "/Volumes/SystemRoot$stage$fw/Base$name" </dev/null
+    "${cc[@]}" -c "$src/keys/$name.m" -o "$work/$name.o"
+    "${ld[@]}" -dylib -install_name "$fw/$name" -current_version 1 -compatibility_version 1 \
+        -reexport_library "$stage$fw/Base$name" "$work/$name.o" -o "$stage$fw/$name"
+done
+
+fw=$frameworks/CFNetwork.framework/Versions/A
+"${cc[@]}" -fobjc-arc -c "$src/foundation/DownloadProgress.m" -o "$work/download.o"
+"$cmd" shell /usr/bin/ld -syslibroot "$root" -arch x86_64 -dylib -macosx_version_min 10.15 \
+    -install_name "$fw/CFNetwork" -compatibility_version 1.0 -current_version 807.0.4 \
+    -reexport_library "$root$fw/CFNetworkBase" -upward_library "$root$frameworks/Foundation.framework/Versions/C/Foundation" \
+    -reexported_symbols_list "$src/foundation/net-services.exports" "$work/download.o" \
+    "$root/usr/lib/libSystem.B.dylib" "$root/usr/lib/libobjc.A.dylib" -o "$stage$fw/CFNetwork" </dev/null
+"$cmd" shutdown </dev/null
+trap - EXIT
+
+fw=$frameworks/AppKit.framework/Versions/C
+for part in LineBreak AnchorPreference; do
+    "${cc[@]}" -fobjc-arc -c "$src/$part.m" -o "$work/$part.o"
+done
+"${ld[@]}" -dylib -install_name "$fw/AppKit" -current_version 1499.11 -compatibility_version 45 \
+    -reexport_library "$root$fw/AppKitBase" build/{InsertionIndicator,ResizeCursor,SharingPanel,RunningApplications,WorkspaceOpen}.o \
+    "$work"/{LineBreak,AnchorPreference}.o -framework CoreServices -framework Accessibility -o "$stage$fw/AppKit"
+
+fw=$frameworks/AVFoundation.framework/Versions/A
+"${cc[@]}" -DDARLING_STANDALONE_OVERLAY -I"$src/../../src/frameworks/AVFoundation/src" \
+    -c "$src/WriterMethods.m" -o "$work/WriterMethods.o"
+"${ld[@]}" -framework CoreMedia -framework CoreVideo -dylib -install_name "$fw/AVFoundation" \
+    -current_version 2 -compatibility_version 1 build/{Interleaving,Metadata}.o "$work/WriterMethods.o" \
+    "$root/usr/lib/native/"lib{avformat,avutil}.dylib -reexport_library "$root$fw/AVBase" \
+    -reexport_framework AVFAudio -o "$stage$fw/AVFoundation"
+
+swift=/usr/lib/swift
+lib=$swift/libswiftFoundation.dylib
+frontend=("$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library -module-name Foundation
+          -package-name swift-foundation -Xcc "-fmodule-map-file=$src/foundation/module.modulemap"
+          -import-underlying-module "$src/../../src/external/swift/overlays/Foundation/String.swift")
+"${frontend[@]}" -primary-file "$src/Transform.swift" -o "$work/Transform.o"
+"${ld[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 -current_version 1349.0 \
+    build/{Archive,Session,Read,Write,FilePath,Predicates,Comparator,Directory,BundleStrings,Localizations,SignatureCache,IDNA,Encoding}.o \
+    "$work/Transform.o" -framework CoreFoundation -licucore -L"$root$swift" -lswiftCore -lswift_Concurrency \
+    -reexport_library "$root$swift/libURLBase.dylib" -o "$stage$lib"
+"${frontend[@]}" "$src/Transform.swift" -primary-file "$src/test-transform.swift" -o "$work/TestTransform.o"
+"${cc[@]}" -fobjc-arc -c "$src/check-extensions.m" -o "$work/check-extensions.o"
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4 \
+    -syslibroot "$stage" -L"$stage/usr/lib" -F"$stage$frameworks" -lSystem -lobjc -framework Foundation \
+    -framework AppKit -framework CFNetwork -framework CoreServices -framework AVFoundation -framework Contacts \
+    -framework CoreImage -framework EventKit -L"$stage$swift" -lswiftCore -lswiftFoundation \
+    "$work"/{TestTransform,check-extensions}.o -o "$work/check-extensions"
+cmd=$work/runtime/opt/darling/bin/darling
+export DPREFIX=$work/test
+trap '"$cmd" shutdown </dev/null >/dev/null 2>&1 || :' EXIT
+timeout 15 "$cmd" exec "$work/check-extensions" </dev/null
