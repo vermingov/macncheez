@@ -6,18 +6,38 @@ The desktop runs a private nested Wayland compositor and D-Bus session. The shel
 
 ## Use the desktop
 
-- Open Applications from the Dock or press Alt Space to search. Finder can browse the guest home and its LinuxHome link. Host file permissions apply.
-- Use System Settings for the shell appearance, wallpaper, Dock size, clock and desktop shortcuts. The guest System Preferences bundle has its own settings.
-- The App Store offers three locally built Mac utilities. Calculator, Stopwatch and Converter are Objective-C AppKit applications. Get installs a bundle in `~/Applications`. Open starts it through the runtime.
-- Use **Install .app** to select a trusted, unpacked Intel or universal Mac bundle. The installer checks metadata and executable headers, rejects special files and escaping symlinks, and refuses existing destinations. It does not authenticate publishers or check whether every framework is implemented. Imported apps run with access to your files.
-- Finder uses a separate prefix. Its Applications folder contains the stock applications and generated Mac launcher bundles for apps with dedicated profiles. The guest launcher signals an installed application by ID. The host chooses the command from its own application list. Use the Dock or search if Finder has not refreshed yet.
+- Open Applications from the Dock or press Alt Space to search applications, files and actions. Use the arrow keys to select a result and Enter to open it. File previews and file search are limited to supported local items.
+- Drag on the wallpaper to select shortcuts together. Drag the selection to move it. Right-click for layout options. Removing a shortcut leaves its app installed. Drag Dock icons to reorder them and use their context menus to pin or remove apps. Downloads and Trash open as stacks.
+- Click the clock for notifications or open Control Center for quick changes. System Settings controls appearance, wallpaper, Desktop & Dock, the menu bar and accessibility. Appearance changes apply to the shell, window decorations, Finder and MacnCheez Web. Other Mac apps can have independent settings.
+- Finder uses a separate guest profile. Its Applications folder includes stock apps and launcher bundles for installed apps with dedicated profiles. The launcher sends an ID to the desktop, which chooses the command from its application list. LinuxHome and shared folders use the permissions of your Linux account.
+- The App Store offers three locally built Objective-C AppKit utilities. Get installs Calculator, Stopwatch or Converter in `~/Applications`. Open starts it through the runtime.
+- Use **Install .app** to select a trusted, unpacked Mac bundle. The installer checks metadata and executable headers, rejects special files and escaping symlinks, and refuses existing destinations. It does not authenticate publishers. Only run trusted apps. They have access to your files.
+- Intel and universal apps use the x86-64 runtime when an Intel slice exists. Apple Silicon programs require the [separate ARM64 runtime](../desktop/arm64-runtime/) and [experimental translator](../desktop/arm64/). Basic programs and Wayland connection tests work. ARM64 AppKit windows still need protocol marshalling, callbacks and keyboard support.
 - The optional Roblox and DeepSeek adapters require separate local installations and launch scripts. No third-party apps or profiles are bundled here.
+
+### Web links and browsing
+
+MacnCheez Web is the default for HTTP and HTTPS inside the desktop. Open it from Applications or Spotlight. Set another installed handler in **System Settings → Desktop & Dock → Default web browser**. The Linux browser setting stays unchanged.
+
+Type a URL or search term in the address bar. Text searches go to DuckDuckGo on submission. The browser has a single view, back, forward, stop, reload and a start page. It uses a private Mach-O build of the project's WKWebView code. A separate [WebKitGTK](https://webkitgtk.org/) process renders pages in a disposable Xvfb display. The renderer uses ephemeral website storage. Closing the app discards the session. Downloads, popups, file selection, authentication dialogs, script dialogs and permission requests are disabled. The software renderer snapshots up to 1920 × 1200 at roughly eight frames per second.
+
+The desktop registers a browser with Launch Services in Finder's profile. For ordinary single web URLs, the Intel desktop launcher connects guest Launch Services to the desktop's private socket. This includes `open https://example.org` in iTerm. The bridge preserves explicit application choices, non-web URLs and mixed requests. It uses a temporary re-export in the app profile and leaves the base runtime unchanged. Third-party browsers must handle URL arguments on launch and Launch Services events while running. Some direct API paths, custom adapters and ARM64 clients lack forwarding.
+
+The renderer is private to MacnCheez Web. It does not supply Safari, Apple system WebKit or the dependencies checked by [Zephium 1.0.5](https://github.com/zephium-browser/Zephium/blob/v1.0.5/desktop/src/platform/macos.rs#L127-L168). See the [installer inventory](COMPONENTS.md) for what was compared.
+
+### Clipboard
+
+On hosts supporting the Wayland ext or wlr data-control protocol, use Super V or **Edit → Paste** in iTerm to paste Linux clipboard text. The helper offers text to the guest on demand. Guest applications can request it. Primary selections, images, files and entries marked as KDE password-manager secrets are excluded. Copying in the guest leaves the Linux clipboard unchanged. Launch with `MACNCHEEZ_CLIPBOARD=0 macncheez desktop` to disable the bridge.
 
 ## Controls
 
 | Action | Shortcut |
 | --- | --- |
-| Search applications | Alt Space |
+| Spotlight | Alt Space |
+| Filter applications, files or actions | Ctrl 1, Ctrl 2, Ctrl 3 |
+| Mission Control | Ctrl Up |
+| Show or hide the guest menu layer | Alt F9 |
+| Center a window | Ctrl Alt C |
 | Switch windows | Alt Tab |
 | Minimize, restore | Alt M, then select the Dock icon or Window menu |
 | Move, resize | Alt with left or right drag |
@@ -35,20 +55,24 @@ Use the [private runtime layout](../README.md). Place the checkout under `$MACNC
 This optional desktop was tested on x86-64 CachyOS. Install dependencies on an Arch-based machine using the appropriate wlroots 0.20 package for your distribution.
 
 ```sh
-sudo pacman -S --needed base-devel clang lld curl meson ninja wayland wayland-protocols wlroots0.20 libinput libevdev libxkbcommon libdrm libxcb xcb-util-wm pango cairo pixman json-c pcre2 python python-gobject python-cairo gtk3 gtk-layer-shell librsvg papirus-icon-theme dbus util-linux desktop-file-utils
+sudo pacman -S --needed base-devel clang llvm lld curl meson ninja wayland wayland-protocols wlroots0.20 libinput libevdev libxkbcommon libdrm libxcb xcb-util-wm pango cairo pixman json-c pcre2 python python-gobject python-cairo gtk3 gtk-layer-shell librsvg papirus-icon-theme dbus util-linux desktop-file-utils webkit2gtk-4.1 xorg-server-xvfb xorg-xauth grim wl-clipboard
 cd tools/guest-overlays/desktop-session
 ./build-compositor
 ./build-catalog
-python3 -m unittest -v test_apps
+python3 -m unittest -v
+./check-browser
+./check-web
 ./install-launcher
 ```
 
-The compositor script verifies the Sway 1.12 source archive, applies the desktop title and window-control patch and installs private binaries and the Sway license under `desktop-bin`. The utility build writes to `desktop-catalog`. The installer registers a per-user entry and `~/.local/bin/macncheez-desktop`. The shell keeps preferences in the XDG data directory under `macncheez/desktop`. No Linux package store is used by the desktop.
+The compositor build verifies the Sway 1.12 source archive, applies the desktop patch, and installs the private compositor, data-control helper and licenses under `desktop-bin`. The catalog build requires a matching universal runtime with cctools and installs the apps, appearance and Launch Services helpers under `desktop-catalog`. To fix OpenGL surfaces covered by a later backing layer, build the [Wayland backend overlay](../README.md#wayland-resize-subwindow-ordering-and-menu-placement). The launcher installer adds a per-user entry and `~/.local/bin/macncheez-desktop`. Settings live under `macncheez/desktop` in the XDG data directory.
 
 ## Verification and limits
 
-Test on a disposable outer Wayland display using a temporary home and XDG data directory. Verify that only one MacnCheez Desktop window appears on the outer display. Install the three utilities, calculate 7 + 2, convert one kilometre to miles, and pause and reset the stopwatch. Open Finder and check Applications, minimize and restore a window, exercise the fullscreen escape, and reopen the desktop to check preferences. Test individual app profiles separately from active sessions.
+`check-browser` uses temporary bundles and a private guest profile. It tests HTTP and HTTPS registration across restarts, invalid inputs and delivery through the guest's `open` command. `check-web` starts the actual browser on a private compositor and checks a loopback page's JavaScript title, painted colors and clean exit. Run `../desktop/check-wayland-order` to test OpenGL layering and `../desktop/check-dual-arch` after installing the optional ARM64 runtime.
 
-Framework compatibility varies. The included Chess bundle can show a black board. A cold launch of DeepSeek alongside another large app has failed to load its welcome page in testing. Close the failed instance and relaunch separately. Some apps keep a process after closing their last window. This desktop does not provide complete macOS system services or full app compatibility.
+For an interactive check, use a temporary home and a disposable outer Wayland display. Verify one outer window. Move and select shortcuts, restore a minimized window, check the fullscreen escape and relaunch to verify saved preferences. Open Finder and Web together, switch appearances and check both windows. Paste a harmless command into iTerm. Open two different local web links in succession and verify the second page appears in the same browser. Play a move in Chess, then resize and toggle fullscreen. The board and pieces should stay visible.
 
-The desktop source uses the repository GPL license. The separate Sway patch targets MIT-licensed Sway. Runtime dependencies include wlroots (MIT), GTK and GTK Layer Shell (LGPL), PyGObject (LGPL), Pycairo (LGPL or MPL), Papirus icons (GPL), and D-Bus (AFL or GPL).
+Some apps keep a process after closing their last window. A cold launch of DeepSeek alongside another large app has failed to load its welcome page in testing. Close the failed instance and relaunch separately.
+
+The desktop source uses the repository GPL license. The separate Sway patch targets MIT-licensed Sway. Runtime dependencies include wlroots (MIT), GTK and GTK Layer Shell (LGPL), PyGObject (LGPL), Pycairo (LGPL or MPL), Papirus icons (GPL), D-Bus (AFL or GPL), Xvfb (X.Org licenses) and WebKitGTK (LGPL and BSD-style licenses).

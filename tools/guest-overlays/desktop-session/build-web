@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+core=${DARLING_SRC:-"$base/build/roblox-mac/core"}
+out=${DARLING_BUILD:-"$base/build/roblox-mac/out"}
+rt=${DARLING_ROOT:-"$base/runtime/opt/darling/libexec/darling"}
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+catalog="$base/desktop-catalog"
+dest="$catalog/MacnCheez Web.app/Contents"
+mkdir -p "$dest/MacOS"
+tmp=$(mktemp -d "$catalog/.web.XXXXXXXX")
+trap 'rm -r -- "$tmp"' EXIT
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -I"$core/src/frameworks/WebKit/include" -I"$core/src/frameworks/WebKit/src"
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+"${cc[@]}" -c "$here/DesktopAppearance.m" -o "$tmp/Frames.o"
+"${cc[@]}" -c "$here/Web.m" -o "$tmp/Web.o"
+"${cc[@]}" -fobjc-arc -c "$here/WKRender.m" -o "$tmp/WKRender.o"
+# Earlier runtimes expose stub classes. Link the open-source WKWebView
+# implementation in a private framework, leaving the system framework alone.
+ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains
+    -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc
+    -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation
+    -framework CoreServices -framework CoreFoundation -framework Security)
+mkdir -p "$tmp/wk" "$dest/Frameworks"
+wk="$core/src/frameworks/WebKit/src"
+pids=()
+for item in WKNavigation WKPreferences WKScriptMessage WKUnavailableWebViewBackend \
+          WKUserContentController WKUserScript WKWebView WKWebViewConfiguration WKWebsiteDataStore \
+          WKBackForwardList WKBackForwardListItem WKProcessPool WKError WKHTTPCookieStore WKWebsiteDataRecord; do
+    flags=(-fobjc-arc)
+    case "$item" in
+        WKBackForward*|WKProcessPool|WKError|WKHTTPCookieStore|WKWebsiteDataRecord) flags=() ;;
+    esac
+    "${cc[@]}" "${flags[@]}" -c "$wk/$item.m" -o "$tmp/wk/$item.o" &
+    pids+=("$!")
+done
+status=0
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+((status == 0)) || exit 1
+"${ld[@]}" -dylib -install_name '@executable_path/../Frameworks/MacnCheezWebKit.dylib' \
+    "$tmp/wk/"*.o -o "$tmp/MacnCheezWebKit.dylib"
+"${ld[@]}" "$tmp/Web.o" "$tmp/Frames.o" "$tmp/WKRender.o" "$tmp/MacnCheezWebKit.dylib" -o "$tmp/Web"
+mv -T "$tmp/MacnCheezWebKit.dylib" "$dest/Frameworks/MacnCheezWebKit.dylib"
+cp "$here/Web.plist" "$tmp/Info.plist"
+mv -T "$tmp/Web" "$dest/MacOS/Web"
+mv -T "$tmp/Info.plist" "$dest/Info.plist"

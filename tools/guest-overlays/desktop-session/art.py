@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Resolution independent wallpaper and launcher artwork."""
 
+from pathlib import Path
+
 from gi.repository import GdkPixbuf, GLib, Gtk
 
 PALETTES = {
+    "Glacier": (),
     "Solstice": (
         "#30277b",
         "#d578ae",
@@ -46,6 +49,16 @@ def svg(markup, width, height):
 
 
 def wallpaper(name, width, height):
+    if name == "Glacier":
+        template = Path(__file__).with_name("glacier.svg").read_text()
+        return svg(
+            template.replace(
+                'width="1600" height="1000" viewBox',
+                f'width="{width}" height="{height}" viewBox',
+            ),
+            width,
+            height,
+        )
     if name not in PALETTES:
         try:
             pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(name, width, -1, True)
@@ -99,7 +112,99 @@ def wallpaper(name, width, height):
     )
 
 
+def bundle_image(path, size):
+    """Use a bounded PNG element, even on hosts without an ICNS loader."""
+    with path.open("rb") as stream:
+        if stream.read(4) != b"icns":
+            return None
+        total = int.from_bytes(stream.read(4), "big")
+        if not 16 <= total <= 16 * 1024 * 1024:
+            return None
+        candidates = []
+        for _ in range(128):
+            offset = stream.tell()
+            if offset + 8 > total:
+                break
+            header = stream.read(8)
+            length = int.from_bytes(header[4:], "big")
+            if length < 8 or offset + length > total:
+                break
+            if 32 <= length <= 2 * 1024 * 1024:
+                prefix = stream.read(24)
+                if prefix.startswith(b"\x89PNG\r\n\x1a\n") and len(prefix) == 24:
+                    w = int.from_bytes(prefix[16:20], "big")
+                    h = int.from_bytes(prefix[20:24], "big")
+                    if w == h and 0 < w <= 1024:
+                        candidates.append(
+                            (w < size, abs(w - size), offset + 8, length - 8)
+                        )
+            stream.seek(offset + length)
+        if not candidates:
+            return None
+        _, _, pos, count = min(candidates)
+        stream.seek(pos)
+        loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+        loader.set_size(size, size)
+        loader.write(stream.read(count))
+        loader.close()
+        return loader.get_pixbuf()
+
+
 def icon(key, source, size):
+    if source == "system-file-manager":
+        return svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <defs><linearGradient id="t" x2=".2" y2="1"><stop stop-color="#65efff"/><stop offset="1" stop-color="#1682fa"/></linearGradient></defs>
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#t)"/>
+        <path d="M37 2H46Q62 2 62 18V46Q62 62 46 62H34Q30 49 32 34H24Q26 18 37 2Z" fill="#e1f4ff"/>
+        <path d="M17 18V25M45 18V25M12 38Q30 55 52 36" stroke="#12225e" stroke-width="2.7" fill="none" stroke-linecap="round"/>
+        </svg>""",
+            size,
+            size,
+        )
+    if key == "downloads":
+        return svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <path fill="#84ceff" d="M2 14Q2 8 8 8H23L30 14H56Q62 14 62 20V50Q62 56 56 56H8Q2 56 2 50Z"/>
+        <rect x="5" y="17" width="54" height="30" rx="4" fill="white"/>
+        <rect x="2" y="20" width="60" height="36" rx="6" fill="#56b9f1"/>
+        <circle cx="32" cy="38" r="13" fill="#217aba"/>
+        <path d="M32 29V46M25 39L32 46L39 39" stroke="#93eaff" stroke-width="2.6" fill="none"/></svg>""",
+            size,
+            size,
+        )
+    if key == "trash":
+        return svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <defs><linearGradient id="t"><stop stop-color="#dae5fc"/><stop offset=".35" stop-color="#ecf1ff"/><stop offset=".9" stop-color="#98aac8"/><stop offset="1" stop-color="#e0e6f4"/></linearGradient></defs>
+        <path d="M10 10L15 56Q32 63 49 56L54 10Z" fill="url(#t)" stroke="white" opacity=".92"/>
+        <ellipse cx="32" cy="10" rx="22" ry="6" stroke="#fff" stroke-width="2" fill="#72839d"/>
+        <path d="M19 19L22 53M28 20L29 54M37 20L36 54M46 19L43 53" stroke="#647899" opacity=".43" stroke-width="2"/></svg>""",
+            size,
+            size,
+        )
+    if key == "settings":
+        return svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <defs><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#f8f8ff"/><stop offset="1" stop-color="#8993a2"/></linearGradient></defs>
+        <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#metal)"/>
+        <circle cx="32" cy="32" r="24" fill="#303541" stroke="white"/>
+        <circle cx="32" cy="32" r="20" fill="none" stroke-width="6" stroke="#adb9c8" stroke-dasharray="2.3 2.19"/>
+        <circle cx="32" cy="32" r="15" fill="none" stroke="url(#metal)" stroke-width="4"/>
+        <path d="M32 17V32L19 39M32 32L45 39" fill="none" stroke="url(#metal)" stroke-width="5"/>
+        <circle cx="32" cy="32" r="5" fill="#363747" stroke="white" stroke-width="2"/></svg>""",
+            size,
+            size,
+        )
+    if key == "center":
+        return svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+        <path d="M5 2h14a4 4 0 0 1 0 8H5a4 4 0 0 1 0-8Zm0 1.6a2.4 2.4 0 0 0 0 4.8 2.4 2.4 0 0 0 0-4.8Z" fill="#fff" fill-rule="evenodd"/>
+        <rect x="1.8" y="14" width="20.4" height="7.2" rx="3.6" stroke="white" fill="none" stroke-width="1.8"/>
+        <circle cx="18" cy="17.6" r="2" fill="white"/></svg>""",
+            size,
+            size,
+        )
     if key == "apps":
         colors = [
             "#ff7156",
@@ -134,6 +239,10 @@ def icon(key, source, size):
         )
     try:
         if source.startswith("/"):
+            if source.endswith(".icns"):
+                image = bundle_image(Path(source), size)
+                if image is not None:
+                    return image
             return GdkPixbuf.Pixbuf.new_from_file_at_scale(source, size, size, True)
         return Gtk.IconTheme.get_default().load_icon(
             source, size, Gtk.IconLookupFlags.FORCE_SIZE

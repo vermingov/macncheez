@@ -99,3 +99,118 @@
 +++ b/include/sway/tree/view.h
 @@ -140,0 +141 @@
 +	struct wl_listener request_minimize;
+--- a/sway/desktop/transaction.c
++++ b/sway/desktop/transaction.c
+@@ -2,0 +3 @@
++#include <math.h>
+@@ -167,0 +169,36 @@
++// A floating view can be positioned by the client, the seat or an output
++// change. Constrain the decorated frame before taking the transaction snapshot.
++static void keep_titlebar_accessible(struct sway_container *con, bool server_request) {
++	struct sway_container_state *frame = &con->pending;
++	struct sway_workspace *ws = frame->workspace;
++	if (!ws || !con->view || con->node.destroying || frame->fullscreen_mode ||
++			ws->width <= 0 || ws->height <= 0 || !container_is_floating(con)) {
++		return;
++	}
++
++	// Bound compositor-initiated sizes, including decorations, without
++	// asking a fixed-size client for less than its minimum on every commit.
++	if (server_request && (frame->width > ws->width || frame->height > ws->height)) {
++		double min_w, min_h, max_w, max_h;
++		view_get_constraints(con->view, &min_w, &max_w, &min_h, &max_h);
++		double dx = fmax(0, fmin(frame->width - ws->width,
++				frame->content_width - fmax(80, min_w)));
++		double dy = fmax(0, fmin(frame->height - ws->height,
++				frame->content_height - fmax(60, min_h)));
++		frame->width -= dx;
++		frame->height -= dy;
++		frame->content_width -= dx;
++		frame->content_height -= dy;
++	}
++
++	// Keep controls and a draggable section visible. Allow moving the
++	// lower part of a tall window past the Dock, as on a Mac.
++	double right = ws->x + ws->width - fmin(160, frame->width);
++	double bottom = ws->y + ws->height - fmin(60, frame->height);
++	double x = fmax(ws->x, fmin(frame->x, right));
++	double y = fmax(ws->y, fmin(frame->y, bottom));
++	if (x != frame->x || y != frame->y) {
++		container_floating_translate(con, x - frame->x, y - frame->y);
++	}
++}
++
+@@ -209,0 +247 @@
++		keep_titlebar_accessible(node->sway_container, server_request);
+--- a/sway/commands.c
++++ b/sway/commands.c
+@@ -125,0 +126,2 @@
++	{ "mc_menu", cmd_mc_menu },
++	{ "mc_preview", cmd_mc_preview },
+--- a/include/sway/commands.h
++++ b/include/sway/commands.h
+@@ -156,0 +157,2 @@
++sway_cmd cmd_mc_menu;
++sway_cmd cmd_mc_preview;
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -76,0 +77 @@
++	'commands/mc_preview.c',
+--- a/sway/desktop/layer_shell.c
++++ b/sway/desktop/layer_shell.c
+@@ -11,0 +12,2 @@
++#include "sway/commands.h"
++#include "sway/config.h"
+@@ -55,0 +58,30 @@
++// The guest backend names its fallback layer "menubar". It may outlive
++// the last application window. Only the desktop shell owns a reserved bar.
++static bool is_guest_menu(struct wlr_layer_surface_v1 *layer) {
++	return layer->namespace && strcmp(layer->namespace, "menubar") == 0 &&
++		layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP;
++}
++
++struct cmd_results *cmd_mc_menu(int argc, char **argv) {
++	struct sway_seat *seat = config->handler_context.seat;
++	struct sway_workspace *ws = seat ? seat_get_focused_workspace(seat) : NULL;
++	if (!ws || !ws->output || argc != 1 ||
++			(strcmp(argv[0], "toggle") && strcmp(argv[0], "hide"))) {
++		return cmd_results_new(CMD_INVALID, "Expected mc_menu toggle|hide on a desktop");
++	}
++	bool toggle = strcmp(argv[0], "toggle") == 0;
++	struct wlr_scene_node *node;
++	wl_list_for_each_reverse(node, &ws->output->layers.shell_top->children, link) {
++		struct sway_layer_surface *surface =
++			scene_descriptor_try_get(node, SWAY_SCENE_DESC_LAYER_SHELL);
++		if (surface && is_guest_menu(surface->layer_surface) &&
++				surface->layer_surface->surface->mapped) {
++			surface->menu_revealed = toggle && !surface->menu_revealed;
++			wlr_scene_node_set_enabled(node, surface->menu_revealed);
++			toggle = false;
++		}
++	}
++	cursor_rebase_all();
++	return cmd_results_new(CMD_SUCCESS, NULL);
++}
++
+@@ -74,0 +107,15 @@
++		if (is_guest_menu(surface->layer_surface)) {
++			// Complete the handshake even while hidden. Give the optional
++			// strip a private area so its exclusive zone never moves windows.
++			struct wlr_box popup = *usable_area;
++			if (popup.width > 784) {
++				popup.width = 784;
++			}
++			if (popup.y < full_area->y + 30) {
++				popup.y = full_area->y + 30;
++			}
++			wlr_scene_layer_surface_v1_configure(surface->scene, full_area, &popup);
++			wlr_scene_node_set_enabled(node, surface->menu_revealed &&
++				surface->layer_surface->surface->mapped);
++			continue;
++		}
+@@ -306,0 +354 @@
++	surface->menu_revealed = false;
+--- a/include/sway/layers.h
++++ b/include/sway/layers.h
+@@ -15,0 +16 @@
++	bool menu_revealed;

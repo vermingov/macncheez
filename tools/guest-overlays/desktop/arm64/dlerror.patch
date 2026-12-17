@@ -1,0 +1,63 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -449,0 +450,2 @@
++	case ELFCALL_INDEX(dlerror):
++		return emu_arm64_hostlib_error(&guest_vm);
+--- a/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
+@@ -199 +199,12 @@
+-uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
++// Keep guest diagnostics thread-local and separate from the host dynamic linker.
++static _Thread_local const char* pending_error;
++static uintptr_t intern_string(struct emu_arm64_vm* vm, const char* text);
++
++uintptr_t emu_arm64_hostlib_error(struct emu_arm64_vm* vm)
++{
++	const uintptr_t error = intern_string(vm, pending_error);
++	pending_error = NULL;
++	return error;
++}
++
++static uintptr_t lookup_open(struct emu_arm64_vm* vm, uintptr_t address)
+@@ -223,0 +235,8 @@
++}
++
++uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
++{
++	const uintptr_t result = lookup_open(vm, address);
++	if (!result)
++		pending_error = "ARM64 ELF library unavailable";
++	return result;
+@@ -1366 +1385 @@
+-uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
++static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
+@@ -1438,0 +1458,8 @@
++}
++
++uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
++{
++	const uintptr_t result = lookup_symbol(vm, token, address);
++	if (!result)
++		pending_error = "ARM64 ELF symbol unavailable";
++	return result;
+--- a/src/startup/mldr/emu/arm64/emu_arm64_hostlib.h
++++ b/src/startup/mldr/emu/arm64/emu_arm64_hostlib.h
+@@ -17,0 +18 @@
++uintptr_t emu_arm64_hostlib_error(struct emu_arm64_vm* vm);
+--- a/tests/mldr/arm64_hostlib.c
++++ b/tests/mldr/arm64_hostlib.c
+@@ -81,0 +82,9 @@
++	assert(!emu_arm64_hostlib_error(&vm));
++	assert(!emu_arm64_hostlib_open(&vm, 0));
++	char message[64];
++	uintptr_t error = emu_arm64_hostlib_error(&vm);
++	assert(error && !emu_arm64_vm_read_string(&vm, error, message, sizeof(message)));
++	assert(!strcmp(message, "ARM64 ELF library unavailable"));
++	assert(!emu_arm64_vm_write(&vm, error, "X", 1));
++	assert(!emu_arm64_hostlib_error(&vm));
++
+@@ -86,0 +96,4 @@
++	error = emu_arm64_hostlib_error(&vm);
++	assert(error && !emu_arm64_vm_read_string(&vm, error, message, sizeof(message)));
++	assert(!strcmp(message, "ARM64 ELF symbol unavailable"));
++	assert(!emu_arm64_hostlib_error(&vm));

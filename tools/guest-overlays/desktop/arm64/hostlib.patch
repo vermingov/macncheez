@@ -1,0 +1,6 @@
+--- a/src/startup/mldr/CMakeLists.txt
++++ b/src/startup/mldr/CMakeLists.txt
+@@ -496,0 +497,3 @@
++	find_package(FFmpeg REQUIRED)
++	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
++	target_sources(mldr PRIVATE emu/arm64/emu_arm64_hostlib.c)

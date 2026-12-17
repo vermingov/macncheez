@@ -10,7 +10,10 @@ import subprocess as sp
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.parsers.expat import ExpatError
+
+import macho
 
 HOME = Path.home()
 ROOT = Path(os.environ["MACNCHEEZ_ROOT"])
@@ -25,6 +28,7 @@ FINDER = str((SYSTEM / "System/Library/CoreServices/Finder.app").resolve())
 TEXTEDIT = str((SYSTEM / "Applications/TextEdit.app").resolve())
 TERMINAL = str((SYSTEM / "Applications/Utilities/iTerm.app").resolve())
 CATALOG = ROOT / "desktop-catalog"
+WEB = str((CATALOG / "MacnCheez Web.app").resolve())
 STORE = {
     str((APPS / f"{name}.app").resolve()): (name, description, art)
     for name, description, art in [
@@ -51,31 +55,24 @@ class App:
     kind: str = "MacnCheez"
     executable: str = ""
     bundle: Path | None = None
+    cpu: str = ""
+    handles_web: bool = False
 
     @property
     def note(self):
-        if self.executable == "Chess":
-            return "Board may render black"
+        if self.cpu == "arm64":
+            return "Apple Silicon · Experimental"
         return self.kind
 
 
 def intel_executable(binary):
-    """Recognize Intel 64-bit Mach-O and universal executable headers."""
-    with binary.open("rb") as stream:
-        header = stream.read(8)
-        if header == bytes.fromhex("cffaedfe07000001"):
-            return True
-        stride = {bytes.fromhex("cafebabe"): 20, bytes.fromhex("cafebabf"): 32}.get(
-            header[:4]
-        )
-        count = int.from_bytes(header[4:], "big")
-        if not stride or not 1 <= count <= 64:
-            return False
-        for _ in range(count):
-            entry = stream.read(stride)
-            if len(entry) == stride and entry[:4] == bytes.fromhex("01000007"):
-                return True
-    return False
+    return "x86_64" in macho.architectures(binary)
+
+
+def runtime(bundle):
+    if macho.executable(bundle)[1] == "arm64":
+        return Path(os.getenv("MACNCHEEZ_ARM64_RUNTIME", ROOT / "runtime-arm64"))
+    return ROOT / "runtime"
 
 
 def bundle_info(bundle):
@@ -88,7 +85,11 @@ def bundle_info(bundle):
         if not isinstance(name, str) or Path(name).name != name or not name:
             return None
         binary = bundle / "Contents/MacOS" / name
-        if binary.is_file() and os.access(binary, os.X_OK) and intel_executable(binary):
+        if (
+            binary.is_file()
+            and os.access(binary, os.X_OK)
+            and macho.architectures(binary)
+        ):
             return data
     except (
         OSError,
@@ -104,7 +105,9 @@ def bundle_info(bundle):
 
 def install_bundle(bundle, destination=APPS):
     if not bundle_info(bundle) or bundle.is_symlink():
-        raise ValueError("Select a Mac .app with an Intel 64-bit executable.")
+        raise ValueError(
+            "Select a Mac .app with an Intel 64-bit or Apple Silicon executable."
+        )
     destination.mkdir(parents=True, exist_ok=True)
     target = destination / bundle.name
     if target.exists() or target.is_symlink():
@@ -127,6 +130,35 @@ def install_bundle(bundle, destination=APPS):
             raise ValueError("The copied app is incomplete.")
         staged.rename(target)
     return target
+
+
+def declares_web(info):
+    types = info.get("CFBundleURLTypes")
+    if not isinstance(types, list) or not info.get("CFBundleIdentifier"):
+        return False
+    schemes = {
+        scheme.casefold()
+        for item in types
+        if isinstance(item, dict)
+        for group in [item.get("CFBundleURLSchemes")]
+        if isinstance(group, list)
+        for scheme in group
+        if isinstance(scheme, str)
+    }
+    return {"http", "https"} <= schemes
+
+
+def bundle_icon(path, info):
+    name = info.get("CFBundleIconFile")
+    if isinstance(name, str) and name and Path(name).name == name:
+        image = (
+            path
+            / "Contents/Resources"
+            / (name if name.endswith(".icns") else name + ".icns")
+        )
+        if image.is_file() and image.resolve().is_relative_to(path.resolve()):
+            return str(image)
+    return "application-x-executable"
 
 
 def registry():
@@ -161,10 +193,14 @@ def registry():
         "iTerm": "utilities-terminal",
         "System Preferences": "preferences-system",
         "Finder": "system-file-manager",
+        "MacnCheez Web": "web-browser",
     }
     icons.update({name: art for name, _, art in STORE.values()})
     system = SYSTEM / "Applications"
-    bundles = [SYSTEM / "System/Library/CoreServices/Finder.app"]
+    bundles = [
+        SYSTEM / "System/Library/CoreServices/Finder.app",
+        CATALOG / "MacnCheez Web.app",
+    ]
     for folder in (
         system,
         system / "Utilities",
@@ -184,13 +220,63 @@ def registry():
             continue
         apps[key] = App(
             path.stem,
-            icons.get(path.stem, "application-x-executable"),
+            icons.get(path.stem) or bundle_icon(path, info),
             (LAUNCHER, "run", path),
             "macOS",
             info["CFBundleExecutable"],
             path,
+            macho.select(path / "Contents/MacOS" / info["CFBundleExecutable"]),
+            declares_web(info),
         )
     return apps
+
+
+def web_address(text):
+    if not text or len(text) > 8192 or any(ord(c) < 33 or ord(c) == 127 for c in text):
+        return False
+    try:
+        parts = urlsplit(text)
+        return bool(
+            parts.scheme in ("https", "http")
+            and parts.hostname
+            and not parts.username
+            and not parts.password
+            and "\\" not in text
+            and parts.port != 0
+        )
+    except ValueError:
+        return False
+
+
+def app_prefix(key):
+    digest = hashlib.sha256(os.fsencode(key)).hexdigest()[:20]
+    return DATA.parent / "apps" / digest
+
+
+def open_in_browser(app, url):
+    if not app.handles_web or not app.bundle or not web_address(url):
+        raise ValueError("Invalid browser or web address.")
+    prefix = app_prefix(str(app.bundle.resolve()))
+    if not (prefix / ".init.pid").is_file():
+        raise RuntimeError("The browser is no longer running.")
+    env = dict(os.environ, DPREFIX=str(prefix), DARLING_ROOTLESS="1")
+    env.pop("DARLING_NONROOT", None)
+    sp.run(
+        [
+            runtime(app.bundle) / "opt/darling/bin/darling",
+            "exec",
+            runtime(app.bundle) / "opt/darling/libexec/darling/usr/bin/open",
+            "-a",
+            "/Volumes/SystemRoot" + str(app.bundle.resolve()),
+            url,
+        ],
+        env=env,
+        check=True,
+        timeout=10,
+        stdin=sp.DEVNULL,
+        stdout=sp.DEVNULL,
+        stderr=sp.DEVNULL,
+    )
 
 
 def quit_guest(key, process):
@@ -205,15 +291,17 @@ def quit_guest(key, process):
     elif key == FINDER:
         prefix = DATA / "finder"
     elif key.startswith("/"):
-        digest = hashlib.sha256(os.fsencode(key)).hexdigest()[:20]
-        prefix = DATA.parent / "apps" / digest
+        prefix = app_prefix(key)
     else:
         return process.terminate()
+    rt = ROOT / "runtime"
+    if key.startswith("/") and Path(key).is_dir():
+        rt = runtime(Path(key))
     env = dict(os.environ, DPREFIX=str(prefix), DARLING_ROOTLESS="1")
     env.pop("DARLING_NONROOT", None)
     if process.poll() is None:
         sp.run(
-            [ROOT / "runtime/opt/darling/bin/darling", "shutdown"],
+            [rt / "opt/darling/bin/darling", "shutdown"],
             env=env,
             timeout=8,
             check=True,

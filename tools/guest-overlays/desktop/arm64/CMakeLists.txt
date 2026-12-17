@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.18)
+project(macncheez_host C CXX ASM)
+enable_testing()
+set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+set(CMAKE_INSTALL_PREFIX "/opt/darling")
+set(CMAKE_INSTALL_LIBDIR "lib")
+add_compile_definitions(INSTALL_PREFIX="/opt/darling" _GNU_SOURCE MLDR_BUILD)
+set(DARLING_EMU_GUESTS i386 arm64)
+set(DARLING_EMU_COMPAT32 ON)
+set(DARLING_EMU_DEFINITIONS DARLING_EMU_COMPAT32=1 DARLING_EMU=1 DARLING_EMU_GUEST_I386=1 DARLING_EMU_GUEST_ARM64=1 DARLING_EMU_BACKEND_LIB="libdarling-fexcore.so" DARLING_EMU_BACKEND_PAGE_SIZE=4096)
+# build-loader copies matching RPC wrappers and signal definitions from the configured build.
+add_custom_target(generate_dserver_rpc_wrappers)
+add_custom_target(rtsig_h)
+include_directories(src/startup src/external/darlingserver/include "${CMAKE_BINARY_DIR}/src/external/darlingserver/include" "${CMAKE_BINARY_DIR}/src/include" "${CMAKE_BINARY_DIR}/src/startup")
+add_subdirectory(src/startup/mldr)
+
+# The upstream fixtures use asserts both to invoke operations and check results.
+foreach(test IN ITEMS mldr_dynarmic_test mldr_arm64_hostlib_test mldr_arm64_vm_test)
+    target_compile_options(${test} PRIVATE -UNDEBUG)
+endforeach()
+
+option(MACNCHEEZ_ARM64_WAYLAND "Bridge ARM64 Wayland display and event queue operations" OFF)
+if(MACNCHEEZ_ARM64_WAYLAND)
+    find_path(WAYLAND_INCLUDE_DIR wayland-client-core.h REQUIRED)
+    foreach(target IN ITEMS mldr mldr_arm64_hostlib_test)
+        target_compile_definitions(${target} PRIVATE MACNCHEEZ_ARM64_WAYLAND=1)
+        target_include_directories(${target} PRIVATE "${WAYLAND_INCLUDE_DIR}")
+    endforeach()
+endif()

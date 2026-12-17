@@ -1,0 +1,91 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Link the project's display implementation and Network proxy objects into
+# the arm64 slices of a clean private stage. Leave other slices intact.
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../..")}
+stage=$(realpath "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
+rt=$(realpath "$stage/opt/darling/libexec/darling")
+core=${DARLING_SRC:?Set DARLING_SRC to your configured Darling source tree}
+out=${DARLING_BUILD:?Set DARLING_BUILD to its configured build directory}
+coco=$(realpath "$here/../../../../src/external/cocotron")
+network="$here/../../network"
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+cg=/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+net=/usr/lib/libnetwork.dylib
+cgbase=/usr/lib/libCGDisplayBase.dylib
+netbase=/usr/lib/libNWBase.dylib
+if [[ $stage == "$(realpath "$root/runtime")" || $rt != "$stage"/* || ! -f $rt/lib/libdarling-dynarmic.so ]]; then
+    echo "Use a separate staged runtime with the ARM loader installed." >&2
+    exit 1
+fi
+for dest in "$cg" "$net" "$cgbase" "$netbase"; do
+    [[ ! -L $rt$dest && $(realpath -m "$rt$dest") == "$rt"/* ]]
+done
+if [[ -e $rt$cgbase || -e $rt$netbase ]]; then
+    echo "The stage already contains display or network overlays. Start with a clean stage." >&2
+    exit 1
+fi
+mkdir "$stage/contract-tests"
+work=$(mktemp -d "$root/build/mc-contracts.XXXXXXXX")
+cd "$work"
+tool="$stage/opt/darling/bin/darling"
+export HOME="$work" XDG_RUNTIME_DIR="$work" XDG_DATA_HOME="$work/data"
+export DPREFIX="$work/p" DARLING_ROOTLESS=1
+unset DARLING_NONROOT WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK
+export PATH="$stage/opt/darling/bin:$PATH"
+shutdown() {
+    timeout -s KILL 12 "$tool" shutdown </dev/null >/dev/null 2>&1 || :
+}
+cleanup() {
+    shutdown
+    chmod -R u+rwX "$work"
+    rm -r -- "$work"
+}
+trap cleanup EXIT
+llvm-lipo -thin arm64 "$rt$cg" -output CGBase
+llvm-lipo -thin arm64 "$rt$net" -output NetBase
+timeout -s KILL 35 "$tool" shell /usr/bin/install_name_tool -id "$cgbase" "/Volumes/SystemRoot$PWD/CGBase" </dev/null
+timeout -s KILL 35 "$tool" shell /usr/bin/install_name_tool -id "$netbase" "/Volumes/SystemRoot$PWD/NetBase" </dev/null
+shutdown
+compile=(clang -target arm64-apple-macos26.4 -nostdinc -O1 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -I"$coco/CoreGraphics/include" -I"$coco/CoreGraphics" -I"$coco"
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include"
+    -include Foundation/Foundation.h -c -Wno-nullability-completeness)
+ld=(ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -F"$rt/System/Library/Frameworks"
+    -framework Foundation -framework CoreFoundation -lSystem -lobjc)
+"${compile[@]}" "$coco/CoreGraphics/CGDirectDisplay.m" -o display.o
+"${compile[@]}" "$coco/CoreGraphics/CGDisplayConfiguration.m" -o configuration.o
+"${compile[@]}" "$network/ProxyConfiguration.m" -o proxy.o
+"${ld[@]}" -dylib -install_name "$cg" -compatibility_version 64.0 -current_version 1070.22 \
+    display.o configuration.o -framework IOKit -reexport_library CGBase -o CoreGraphics
+"${ld[@]}" -dylib -install_name "$net" -compatibility_version 1.0 -current_version 1.0 \
+    proxy.o -reexport_library NetBase -o libnetwork.dylib
+llvm-lipo "$rt$cg" -replace arm64 CoreGraphics -output CoreGraphics.fat
+llvm-lipo "$rt$net" -replace arm64 libnetwork.dylib -output network.fat
+install -m644 CGBase "$rt$cgbase"
+install -m644 NetBase "$rt$netbase"
+chmod 755 CoreGraphics.fat
+chmod 644 network.fat
+mv CoreGraphics.fat "$rt$cg"
+mv network.fat "$rt$net"
+
+# Exercise the exact installed ABI and test real mode transitions against an
+# in-memory screen, even when the host only has one available display mode.
+"${compile[@]}" "$network/test-proxy-configuration.m" -o test-proxy.o
+"${ld[@]}" test-proxy.o -framework Network -o "$stage/contract-tests/test-proxy"
+"${compile[@]}" "$here/test-display.m" -o test-display.o
+"${ld[@]}" test-display.o -framework CoreGraphics -o "$stage/contract-tests/test-display"
+"${compile[@]}" -DCGSMainConnectionID=fixtureMain -D_CGSConnectionForID=fixtureConnection \
+    "$coco/CoreGraphics/CGDirectDisplay.m" -o fixture.o
+"${compile[@]}" "$here/test-display-switch.m" -o test-display-switch.o
+"${ld[@]}" test-display-switch.o fixture.o configuration.o -framework IOKit -framework CoreGraphics \
+    -o "$stage/contract-tests/test-display-switch"
+for name in test-proxy test-display test-display-switch; do
+    timeout -s KILL 45 "$tool" exec "$stage/contract-tests/$name" </dev/null
+done

@@ -676,12 +676,18 @@ wayland_resize() {
     patch --batch --fuzz=0 -o build/WaylandDisplay.m "$display" < "$src/desktop/wayland-menu.patch"
     patch --batch --fuzz=0 -o build/WaylandShortcuts.m "$source" < "$src/desktop/wayland-shortcuts.patch"
     patch --batch --fuzz=0 -o build/WaylandActivation.m "$source" < "$src/desktop/wayland-motion.patch"
+    if grep -q 'orderSubWindows:' "$source"; then
+        echo 'Review upstream Wayland subwindow ordering before applying this overlay.' >&2
+        exit 1
+    fi
+    patch --batch --fuzz=0 -o build/WaylandOrder.m "$source" < "$src/desktop/wayland-order.patch"
     patch --batch --fuzz=0 -o build/WaylandWindow.m "$source" < "$src/desktop/wayland-resize.patch"
     {
         sed -n '1,/\*\//p' "$source"
         echo '#import "WaylandABI.h"'
         echo '@implementation WaylandWindow (ResizeDisplay)'
         sed -n "$method" build/WaylandWindow.m
+        sed -n '/^- (void) orderSubWindows: (NSArray \*) subwindows {/,/^}/p' build/WaylandOrder.m
         sed -n "$activation" build/WaylandActivation.m
         sed -n "$shortcuts" build/WaylandShortcuts.m
         echo '@end'

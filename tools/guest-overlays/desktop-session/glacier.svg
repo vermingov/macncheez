@@ -1,0 +1,43 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2=".07" y2="1">
+      <stop stop-color="#020445"/><stop offset=".20" stop-color="#2717c3"/>
+      <stop offset=".43" stop-color="#9868f8"/><stop offset=".56" stop-color="#aba0f9"/>
+      <stop offset=".70" stop-color="#1751ca"/><stop offset=".85" stop-color="#002e9c"/><stop offset="1" stop-color="#001250"/>
+    </linearGradient>
+    <linearGradient id="lens" x1=".26" y1=".04" x2=".61" y2=".84">
+      <stop stop-color="#034de1"/><stop offset=".063" stop-color="#001592"/>
+      <stop offset=".15" stop-color="#2551cd"/><stop offset=".28" stop-color="#6975ed"/>
+      <stop offset=".365" stop-color="#2349bc"/><stop offset=".48" stop-color="#07156b"/>
+      <stop offset=".535" stop-color="#000641"/><stop offset=".59" stop-color="#002aab"/>
+      <stop offset=".78" stop-color="#155df9"/><stop offset="1" stop-color="#758bfa"/>
+    </linearGradient>
+    <radialGradient id="blue" cx=".49" cy=".98" r=".88">
+      <stop stop-color="#071973"/><stop offset=".44" stop-color="#001979"/>
+      <stop offset=".72" stop-color="#174dde"/><stop offset=".9" stop-color="#00b8ff"/><stop offset="1" stop-color="#7ff7ff"/>
+    </radialGradient>
+    <linearGradient id="ice" x1=".7" x2=".9" y1=".12" y2=".95">
+      <stop stop-color="#f8eaff"/><stop offset=".15" stop-color="#a8bdff"/>
+      <stop offset=".40" stop-color="#687fea"/><stop offset=".78" stop-color="#3044ad"/>
+      <stop offset="1" stop-color="#13156c"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" x2="1" y1=".8" y2=".21">
+      <stop stop-color="#b5caff"/><stop offset=".26" stop-color="#60faff"/>
+      <stop offset=".47" stop-color="#35e4ff"/><stop offset=".72" stop-color="#c5e0ff"/>
+      <stop offset="1" stop-color="#104aff"/>
+    </linearGradient>
+    <linearGradient id="base" x2=".1" y2="1">
+      <stop stop-color="#d697ff" stop-opacity=".12"/><stop offset=".4" stop-color="#659eff" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#0e2077"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <path d="M-50 790 C401 715 558 210 849 102 S1390 44 1750 183 V1050 H-50Z" fill="#1926bd" opacity=".31"/>
+  <path d="M-90 939 C435 720 580 207 1130 40 Q1500 -79 1730 4 V1090 H-90Z" fill="url(#lens)" stroke="url(#rim)" stroke-width="4"/>
+  <path d="M-30 961 C495 795 628 183 1220 4 C940 135 824 311 715 481 S333 886 -30 961" fill="#53bfff" opacity=".32"/>
+  <path d="M-60 802 C301 736 614 884 964 463 S1414 70 1695 51 C1285 96 1245 303 1063 510 S588 980 -60 935Z" fill="#92dfff" opacity=".24"/>
+  <path d="M-100 897 C583 749 792 610 1037 352 C801 727 695 759 1249 897 L1450 1070 H-100Z" fill="url(#blue)" stroke="url(#rim)" stroke-width="3"/>
+  <path d="M566 1052 C1179 684 1227 785 1649 360 L1674 1052Z" fill="url(#ice)" stroke="#ceecff" stroke-width="4"/>
+  <path d="M-50 934 C312 738 705 839 1006 637 C854 828 516 880 610 1082 H-50Z" fill="url(#base)" stroke="url(#rim)" stroke-width="2"/>
+</svg>

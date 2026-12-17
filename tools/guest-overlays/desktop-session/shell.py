@@ -18,6 +18,9 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 from gi.repository import GtkLayerShell as Layer
 
 import finder
+import frame_theme
+import notifications
+import preferences
 from apps import (
     CATALOG,
     DATA,
@@ -26,12 +29,21 @@ from apps import (
     STORE,
     TERMINAL,
     TEXTEDIT,
+    WEB,
+    app_prefix,
     bundle_info,
     install_bundle,
+    open_in_browser,
     quit_guest,
     registry,
 )
-from art import PALETTES, icon, wallpaper
+from arrange import POSITIONS, Arrangement
+from art import icon, wallpaper
+from documents import stack
+from overview import Overview
+from spotlight import Search
+from surface import Surface
+from web_portal import LinkPortal
 
 HERE = Path(__file__).resolve().parent
 SESSION = Path(os.environ["MC_SESSION"])
@@ -39,11 +51,32 @@ SETTINGS = DATA / "settings.json"
 Edge = Layer.Edge
 BOTH = (Edge.LEFT, Edge.RIGHT)
 DEFAULTS = {
-    "wallpaper": "Solstice",
+    "wallpaper": "Glacier",
     "dark": False,
-    "size": 54,
+    "browser": WEB,
+    "size": 44,
     "clock24": True,
     "desktop": True,
+    "shortcuts": ["apps", FINDER],
+    "dock": [
+        FINDER,
+        "apps",
+        WEB,
+        TEXTEDIT,
+        "roblox",
+        "deepseek",
+        TERMINAL,
+        "store",
+        "settings",
+    ],
+    "positions": {},
+    "icon_size": 56,
+    "snap": False,
+    "reveal": True,
+    "panel_bg": False,
+    "accent": "Blue",
+    "accessibility": {},
+    "controls": ["dark", "desktop", "snap", "panel_bg", "size", "icon_size"],
 }
 
 
@@ -133,9 +166,12 @@ class Desktop:
             for key, value in DEFAULTS.items():
                 if type(prefs.get(key)) is type(value):
                     self.prefs[key] = prefs[key]
+            self.prefs["icon_size"] = min(80, max(40, self.prefs["icon_size"]))
             self.prefs["size"] = min(72, max(36, self.prefs["size"]))
         except (OSError, ValueError, AttributeError):
             pass
+        if not self.prefs["browser"]:
+            self.prefs["browser"] = WEB
         self.theme = Gtk.Settings.get_default()
         self.theme.set_property("gtk-theme-name", "Adwaita")
         self.theme.set_property("gtk-icon-theme-name", "Papirus")
@@ -143,20 +179,33 @@ class Desktop:
         css = Gtk.CssProvider()
         css.load_from_path(str(HERE / "style.css"))
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, 800)
+        preferences.apply_theme(self)
+        ipc(frame_theme.command(self.prefs["dark"]))
+        self.changing_appearance = False
+        self.search = self.overview = None
+        self.notifications = notifications.Center(self)
         self.running, self.internal, self.views, self.owners = {}, {}, {}, {}
         self.mapped, self.refreshers = set(), {}
+        self.pending_links = {}
         self.busy, self.apps = set(), registry()
+        self.portal = LinkPortal(self)
         self.active = self.pending = self.wall_cache = None
         self.started = {}
+        self.hidden = []
+        self.arrangement = Arrangement()
         self.build_background()
         self.build_panel()
         self.dock = layer("dock", Layer.Layer.TOP, [Edge.BOTTOM])
         Layer.set_margin(self.dock, Edge.BOTTOM, 10)
+        self.dock.connect("size-allocate", lambda *_: self.canvas.queue_draw())
         self.build_dock()
         self.update()
         Thread(target=self.watch, daemon=True).start()
         GLib.timeout_add_seconds(1, self.tick)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, self.spotlight)
+        GLib.unix_signal_add(
+            GLib.PRIORITY_DEFAULT, signal.SIGUSR2, self.mission_control
+        )
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.stop)
         (SESSION / "pid").write_text(str(os.getpid()))
 
@@ -175,50 +224,82 @@ class Desktop:
         for refresh in list(self.refreshers.values()):
             refresh()
 
-    def set_pref(self, key, value):
-        self.prefs[key] = value
+    def write_prefs(self):
         temp = SETTINGS.with_suffix(".tmp." + str(os.getpid()))
         temp.write_text(json.dumps(self.prefs))
         temp.replace(SETTINGS)
+
+    def sync_appearance(self):
+        dark = self.prefs["dark"]
+        ipc(frame_theme.command(dark))
+        targets = [
+            (key, self.running[key]) for key in (FINDER, WEB) if key in self.running
+        ]
+        if self.changing_appearance or not targets:
+            return
+        self.changing_appearance = True
+
+        def done(_, error):
+            self.changing_appearance = False
+            if self.prefs["dark"] != dark:
+                self.sync_appearance()
+            elif error:
+                self.notifications.post(
+                    "Appearance",
+                    "Couldn’t update the application appearance",
+                    "settings",
+                )
+            return False
+
+        def apply():
+            for key, process in targets:
+                if process.poll() is None:
+                    prefix = finder.PREFIX if key == FINDER else app_prefix(key)
+                    if (prefix / ".init.pid").is_file():
+                        finder.set_appearance(dark, prefix)
+
+        background(apply, done)
+
+    def set_pref(self, key, value):
+        self.prefs[key] = value
+        self.write_prefs()
+        if key == "browser" and FINDER in self.running:
+            app = self.apps.get(value)
+
+            def updated(_, error):
+                if error:
+                    self.notifications.post(
+                        "Default web browser", "Couldn’t update Finder", FINDER
+                    )
+                return False
+
+            background(lambda: finder.set_browser(app), updated)
+        if key == "panel_bg":
+            self.panel_style()
+        if key == "desktop" and not value:
+            self.canvas.cancel()
+            self.canvas.model.selection.clear()
         if key == "dark":
             self.theme.set_property("gtk-application-prefer-dark-theme", value)
+            self.sync_appearance()
         if key in ("size", "dark"):
             self.build_dock()
-        self.shortcuts.set_visible(self.prefs["desktop"])
         self.canvas.queue_draw()
         self.tick()
+        preferences.sync(self)
 
     def build_background(self):
         self.back = layer(
             "wallpaper", Layer.Layer.BACKGROUND, [*BOTH, Edge.TOP, Edge.BOTTOM], False
         )
-        overlay = Gtk.Overlay()
-        self.canvas = Gtk.DrawingArea()
-        self.canvas.connect("draw", self.paint)
-        overlay.add(self.canvas)
-        self.shortcuts = box(True, 12, 20)
-        self.shortcuts.set_margin_top(52)
-        self.shortcuts.set_halign(Gtk.Align.END)
-        self.shortcuts.set_valign(Gtk.Align.START)
-        for key, name, art in [
-            ("apps", "Applications", "view-app-grid-symbolic"),
-            (FINDER, "Finder", "system-file-manager"),
-        ]:
-            if key != "apps" and FINDER not in self.apps:
-                continue
-            tile = box(True, 3)
-            add(tile, image(key, art, 48))
-            add(tile, Gtk.Label(label=name))
-            item = add(self.shortcuts, button(tile, lambda k=key: self.open(k)))
-            item.set_name("desktop-icon")
-        overlay.add_overlay(self.shortcuts)
-        self.back.add(overlay)
+        Layer.set_keyboard_mode(self.back, Layer.KeyboardMode.ON_DEMAND)
+        self.canvas = Surface(self)
+        self.back.add(self.canvas)
         self.back.connect(
             "size-allocate",
             lambda *_: self.build_dock() if hasattr(self, "dock") else None,
         )
         self.back.show_all()
-        self.shortcuts.set_visible(self.prefs["desktop"])
 
     def paint(self, area, cr):
         w, h = area.get_allocated_width(), area.get_allocated_height()
@@ -232,19 +313,25 @@ class Desktop:
         trigger = Gtk.Button()
         trigger.add(label(content) if isinstance(content, str) else content)
 
-        def popup(_, event):
+        def make_menu(rows):
             menu = Gtk.Menu()
-            for item in items():
+            for item in rows:
                 if item is None:
                     menu.append(Gtk.SeparatorMenuItem())
                 else:
                     name, fn = item
                     entry = Gtk.MenuItem(label=name)
-                    if fn:
+                    if isinstance(fn, list):
+                        entry.set_submenu(make_menu(fn))
+                    elif fn:
                         entry.connect("activate", lambda _, action=fn: action())
                     else:
                         entry.set_sensitive(False)
                     menu.append(entry)
+            return menu
+
+        def popup(_, event):
+            menu = make_menu(items())
             menu.attach_to_widget(trigger, None)
             menu.connect("selection-done", lambda m: GLib.idle_add(m.destroy))
             menu.show_all()
@@ -256,9 +343,17 @@ class Desktop:
         trigger.connect("button-press-event", popup)
         return trigger
 
+    def panel_style(self):
+        ctx = self.panel.get_style_context()
+        if self.prefs["panel_bg"]:
+            ctx.add_class("backed")
+        else:
+            ctx.remove_class("backed")
+
     def build_panel(self):
         self.top = layer("panel", Layer.Layer.TOP, [*BOTH, Edge.TOP])
-        panel = box()
+        self.panel = panel = box()
+        self.panel_style()
         panel.set_name("panel")
         logo = image("", str(HERE / "macncheez-desktop.svg"), 21)
         add(
@@ -299,6 +394,49 @@ class Desktop:
         add(
             panel,
             self.menu(
+                "Edit",
+                lambda: [
+                    (
+                        "Select All",
+                        self.canvas.select_all if self.prefs["desktop"] else None,
+                    ),
+                    (
+                        "Open Selection",
+                        self.canvas.open_selection
+                        if self.canvas.model.selection
+                        else None,
+                    ),
+                    (
+                        "Remove from Desktop",
+                        self.canvas.remove if self.canvas.model.selection else None,
+                    ),
+                ],
+            ),
+        )
+        add(
+            panel,
+            self.menu(
+                "View",
+                lambda: [
+                    ("Clean Up", self.canvas.arrange),
+                    ("Sort by Name", lambda: self.canvas.arrange(True)),
+                    None,
+                    (
+                        "Hide Desktop Icons"
+                        if self.prefs["desktop"]
+                        else "Show Desktop Icons",
+                        lambda: self.set_pref("desktop", not self.prefs["desktop"]),
+                    ),
+                    (
+                        "Show All Windows" if self.hidden else "Show Desktop",
+                        self.show_desktop,
+                    ),
+                ],
+            ),
+        )
+        add(
+            panel,
+            self.menu(
                 "Go",
                 lambda: [
                     ("Finder", lambda: self.open(FINDER)),
@@ -321,25 +459,17 @@ class Desktop:
                 tip="Spotlight   Alt Space",
             ),
         )
-        add(
-            panel,
-            button(
-                Gtk.Image.new_from_icon_name("preferences-system-symbolic", 1),
-                lambda: self.open("settings"),
-                tip="System Settings",
-            ),
-        )
+        quick = style(Gtk.Button(), "flat")
+        quick.add(image("center", "", 19))
+        quick.set_tooltip_text("Control Center")
+        quick.connect("clicked", lambda w: preferences.control_center(self, w))
+        add(panel, quick)
         self.clock = label("")
-        add(
-            panel,
-            self.menu(
-                self.clock,
-                lambda: [
-                    (datetime.now().strftime("%A, %d %B %Y"), None),
-                    ("Clock Settings…", lambda: self.open("settings")),
-                ],
-            ),
-        )
+        clock = style(Gtk.Button(), "flat")
+        clock.add(self.clock)
+        clock.set_tooltip_text("Notification Center")
+        clock.connect("clicked", lambda w: self.notifications.show(w))
+        add(panel, clock)
         self.tick()
         self.top.add(panel)
         self.top.show_all()
@@ -366,7 +496,9 @@ class Desktop:
             if code is not None:
                 del self.running[key]
                 self.started.pop(key, None)
+                self.pending_links.pop(key, None)
                 if code and key not in self.mapped and key in self.apps:
+                    self.notifications.post("Launch failed", self.apps[key].name, key)
                     self.message(
                         self.apps[key].name + " couldn’t start",
                         "Close any other instance and try again. This app may require unsupported macOS features.",
@@ -387,9 +519,30 @@ class Desktop:
 
     def window_menu(self):
         items = [
+            ("Mission Control    Ctrl ↑", self.mission_control),
+            ("Toggle Background App Menu    Alt F9", lambda: ipc("mc_menu toggle")),
             ("Minimize     Alt M", self.minimize if self.active else None),
             ("Full Screen     Alt F10", self.fullscreen if self.active else None),
         ]
+        if self.active and not self.views[self.active]["fullscreen_mode"]:
+            items.append(
+                (
+                    "Move & Resize",
+                    [(name, lambda mode=name: self.tile(mode)) for name in POSITIONS]
+                    + [
+                        None,
+                        (
+                            "Return to Previous Size",
+                            (lambda: self.tile("Restore"))
+                            if self.active in self.arrangement.previous
+                            else None,
+                        ),
+                    ],
+                )
+            )
+        items.append(
+            ("Show All Windows" if self.hidden else "Show Desktop", self.show_desktop)
+        )
         if self.views:
             items.append(None)
         for vid, view in self.views.items():
@@ -401,6 +554,31 @@ class Desktop:
                 )
             )
         return items
+
+    def tile(self, mode):
+        command = self.arrangement.move(self.views.get(self.active), mode)
+        if command:
+            ipc(command)
+
+    def show_desktop(self):
+        # Only restore windows this action hid. Preserve preexisting minimized apps.
+        if self.hidden:
+            commands = [
+                f"[con_id={i}] scratchpad show"
+                for i in self.hidden
+                if self.views.get(i, {}).get("hidden")
+            ]
+            self.hidden = []
+        else:
+            self.hidden = [
+                i
+                for i, v in self.views.items()
+                if not v["hidden"] and not v["fullscreen_mode"]
+            ]
+            self.hidden.sort(key=lambda i: i == self.active)
+            commands = [f"[con_id={i}] move scratchpad" for i in self.hidden]
+        if commands:
+            ipc("; ".join(commands))
 
     def focus(self, vid):
         if vid in self.views:
@@ -469,13 +647,23 @@ class Desktop:
         except (sp.SubprocessError, ValueError):
             return self.stop()
         self.views = {v["id"]: v for v in windows(tree)}
+        if self.overview is not None and set(self.overview.ids) != self.views.keys():
+            self.overview.window.destroy()
+        self.arrangement.update(tree, self.views)
+        self.hidden = [i for i in self.hidden if self.views.get(i, {}).get("hidden")]
         self.owners = {i: self.owner(v) for i, v in self.views.items()}
         self.mapped.update(self.owners.values())
+        for key in self.pending_links.keys() & self.mapped:
+            url = self.pending_links.pop(key)
+            if self.prefs["browser"] == key:
+                self.browse(url)
         self.active = next((i for i, v in self.views.items() if v["focused"]), None)
         app = self.apps.get(self.owners.get(self.active))
         self.current.set_text(
             app.name
             if app
+            else "Quick Look"
+            if self.owners.get(self.active) == "preview"
             else self.views.get(self.active, {}).get("app_id") or "Finder"
         )
         self.build_dock()
@@ -483,24 +671,36 @@ class Desktop:
 
     dock_state = None
 
+    def change_dock(self, key, target=None, remove=False):
+        if key == FINDER or key not in self.apps or key == target:
+            return False
+        pins = self.dock_keys()
+        index = pins.index(target) if target in pins else len(pins)
+        if key in pins:
+            pins.remove(key)
+        if not remove:
+            pins.insert(max(1, index), key)
+        self.prefs["dock"] = pins
+        self.write_prefs()
+        self.build_dock()
+        return False
+
+    def dock_keys(self):
+        keys = [FINDER, *self.prefs["dock"]]
+        return list(
+            dict.fromkeys(k for k in keys if isinstance(k, str) and k in self.apps)
+        )
+
     def build_dock(self):
-        pins = [
-            FINDER,
-            "apps",
-            TEXTEDIT,
-            "roblox",
-            "deepseek",
-            TERMINAL,
-            "store",
-            "settings",
-        ]
-        pins = [k for k in pins if k in self.apps]
+        pins = self.dock_keys()
         active = set(self.owners.values()) | set(self.running)
         extra = [k for k in self.apps if k in active and k not in pins]
         width = self.back.get_allocated_width()
         if width < 100:
             width = 900
-        size = min(self.prefs["size"], max(24, (width - 72) // len(pins + extra) - 8))
+        size = min(
+            self.prefs["size"], max(24, (width - 96) // (len(pins + extra) + 2) - 14)
+        )
         state = (pins, extra, active, size, self.prefs["dark"])
         if self.dock_state == state:
             return
@@ -512,7 +712,7 @@ class Desktop:
         if self.prefs["dark"]:
             style(row, "dark")
         for key in pins + extra:
-            if key == "store" or (extra and key == extra[0]):
+            if extra and key == extra[0]:
                 add(row, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
             app = self.apps[key]
             tile = box(True)
@@ -521,7 +721,32 @@ class Desktop:
             if key in active:
                 style(dot, "active")
             add(tile, dot)
-            add(row, button(tile, lambda k=key: self.open(k), tip=app.name))
+            add(
+                row,
+                self.canvas.source(
+                    button(tile, lambda k=key: self.open(k), tip=app.name),
+                    key,
+                    dock=True,
+                ),
+            )
+        add(row, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        for key, name, base in [
+            ("downloads", "Downloads", HOME / "Downloads"),
+            ("trash", "Trash", DATA.parent.parent / "Trash/files"),
+        ]:
+            tile = box(True)
+            add(tile, image(key, "", size))
+            add(tile, style(Gtk.Box(halign=Gtk.Align.CENTER), "dot"))
+            trigger = style(Gtk.Button(), "flat")
+            trigger.set_tooltip_text(name)
+            trigger.add(tile)
+            trigger.connect(
+                "clicked",
+                lambda w, folder=base, title=name: stack(
+                    self, w, folder, title, background
+                ),
+            )
+            add(row, trigger)
         self.dock.add(row)
         self.dock.show_all()
 
@@ -545,12 +770,15 @@ class Desktop:
             elif (
                 key in self.apps and self.apps[key].kind == "macOS" and key != "roblox"
             ):
-                if self.message(
-                    "Quit " + self.apps[key].name + "?",
-                    "The app is running without a visible window. Quit its MacnCheez session? Unsaved changes will be lost.",
-                    "Quit",
+                process = self.running[key]
+                if (
+                    self.message(
+                        "Quit " + self.apps[key].name + "?",
+                        "The app is running without a visible window. Quit its MacnCheez session? Unsaved changes will be lost.",
+                        "Quit",
+                    )
+                    and self.running.get(key) is process
                 ):
-                    process = self.running[key]
                     background(lambda: quit_guest(key, process), self.stopped)
             else:
                 self.message(
@@ -558,10 +786,12 @@ class Desktop:
                     "This app is running. Use the Window menu to select a window.",
                 )
             return
-        if key in ("apps", "search"):
+        if key == "search":
+            self.spotlight()
+        elif key == "apps":
             self.app_grid(key)
         elif key == "settings":
-            self.settings()
+            self.open_settings()
         elif key == "store":
             self.store()
         elif key in self.apps:
@@ -572,23 +802,81 @@ class Desktop:
             self.message("Couldn’t quit the application", error)
         return False
 
+    def browse(self, url):
+        key = self.prefs["browser"]
+        app = self.apps.get(key)
+        if not app or not app.handles_web:
+            self.open_settings("desktop")
+            return
+        process = self.running.get(key)
+        if process is not None and process.poll() is not None:
+            del self.running[key]
+            self.started.pop(key, None)
+            self.pending_links.pop(key, None)
+            process = None
+        if process is None:
+            self.launch(key, (*app.command, url))
+            return
+        # Until the first window maps there may be no Launch Services
+        # receiver. Keep the latest destination for the single view.
+        if (
+            key not in self.mapped
+            and GLib.get_monotonic_time() - self.started[key] < 45_000_000
+        ):
+            self.pending_links[key] = url
+            return
+        for vid, app_key in self.owners.items():
+            if app_key == key:
+                self.focus(vid)
+                break
+        background(lambda: open_in_browser(app, url), self.browsed)
+
+    def browsed(self, _, error):
+        if error:
+            self.notifications.post(
+                "Couldn’t open web address", "Check the default browser", "settings"
+            )
+        return False
+
     def launch(self, key, command):
         self.mapped.discard(key)
         try:
             env = os.environ.copy()
             env.pop("DPREFIX", None)
+            env["MACNCHEEZ_URL_SOCKET"] = "/Volumes/SystemRoot" + str(
+                self.portal.endpoint
+            )
+            if key in (FINDER, WEB):
+                env["MACNCHEEZ_APPEARANCE"] = "dark" if self.prefs["dark"] else "light"
             if key == FINDER:
+                env["MACNCHEEZ_WEB_HANDLER"] = self.prefs["browser"]
                 command = ["python3", "-Es", HERE / "finder.py"]
             self.started[key] = GLib.get_monotonic_time()
             self.running[key] = sp.Popen(
                 command, env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL
             )
         except OSError as exc:
+            self.notifications.post("Launch failed", self.apps[key].name, key)
             self.message("Launch failed", str(exc))
         self.build_dock()
 
+    def mission_control(self):
+        if self.search is not None:
+            self.search.window.destroy()
+        if self.overview is not None:
+            self.overview.window.destroy()
+        else:
+            self.overview = Overview(self, layer, ipc)
+        return True
+
     def spotlight(self):
-        self.open("search")
+        if self.overview is not None:
+            self.overview.window.destroy()
+        if self.search is not None:
+            self.search.window.destroy()
+        else:
+            self.apps = registry()
+            self.search = Search(self, layer, background)
         return True
 
     def message(self, title, detail, confirm=None):
@@ -623,15 +911,15 @@ class Desktop:
         self.message(
             "MacnCheez Desktop",
             "A desktop for macOS applications running through MacnCheez.\n\n"
-            "Alt Space     Search applications\nAlt Tab         Switch windows\nAlt M            Minimize to the Dock\n"
+            "Alt Space     Spotlight\nCtrl ↑            Mission Control\nAlt F9           Background app menu\nAlt Tab         Switch windows\nAlt M            Minimize to the Dock\n"
             "Alt F4           Close window\nAlt F10         Toggle fullscreen\n"
             "Alt + drag with left or right mouse to move or resize.\n\n"
             "Ctrl Alt Esc releases the pointer and leaves fullscreen.\n"
             "Ctrl Alt Shift Esc ends the entire desktop session.",
         )
 
-    def window(self, key, width, height):
-        window = Gtk.Window(title=self.apps[key].name)
+    def window(self, key, width, height, title=None):
+        window = Gtk.Window(title=title or self.apps[key].name)
         self.internal[key] = window
         header = Gtk.HeaderBar(title=window.get_title())
         controls = box(False, 8)
@@ -664,8 +952,7 @@ class Desktop:
 
     def app_grid(self, key):
         self.apps = registry()
-        search = key == "search"
-        window, body = self.window(key, 660 if search else 810, 360 if search else 544)
+        window, body = self.window(key, 810, 544)
         entry = add(body, Gtk.SearchEntry(placeholder_text="Search applications"))
         scroll = add(body, Gtk.ScrolledWindow(), True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -704,22 +991,21 @@ class Desktop:
                 add(
                     tile,
                     style(
-                        Gtk.Label(
-                            label=app.note
-                            if app.kind == app.note
-                            else "Limited graphics"
-                        ),
+                        Gtk.Label(label=app.note),
                         "muted",
                     ),
                 )
                 flow.add(
-                    style(
-                        button(
-                            tile,
-                            lambda app_key=k: select(app_key),
-                            tip=app.name + " · " + app.note,
+                    self.canvas.source(
+                        style(
+                            button(
+                                tile,
+                                lambda app_key=k: select(app_key),
+                                tip=app.name + " · " + app.note,
+                            ),
+                            "tile",
                         ),
-                        "tile",
+                        k,
                     )
                 )
             flow.show_all()
@@ -755,50 +1041,8 @@ class Desktop:
         dialog.destroy()
         return value
 
-    def settings(self):
-        window, body = self.window("settings", 620, 480)
-        add(body, label("Appearance", "title"))
-        for title, key in [
-            ("Dark appearance", "dark"),
-            ("Show desktop icons", "desktop"),
-            ("24-hour clock", "clock24"),
-        ]:
-            row = add(body, style(box(), "entrycard"))
-            add(row, label(title), True)
-            switch = add(row, Gtk.Switch(active=self.prefs[key]))
-            switch.connect(
-                "notify::active", lambda sw, _, k=key: self.set_pref(k, sw.get_active())
-            )
-        row = add(body, style(box(False, 24), "entrycard"))
-        add(row, label("Dock size"))
-        slider = add(
-            row, Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 36, 72, 2), True
-        )
-        slider.set_draw_value(False)
-        slider.set_value(self.prefs["size"])
-        slider.connect(
-            "value-changed", lambda s: self.set_pref("size", int(s.get_value()))
-        )
-        row = add(body, box())
-        add(row, label("Wallpaper", "subtitle"), True)
-
-        def choose_wallpaper():
-            path = self.choose("Choose Wallpaper")
-            if path:
-                self.set_pref("wallpaper", path)
-
-        add(row, button("Choose Photo…", choose_wallpaper))
-        previews = add(body, box(False, 8))
-        for name in PALETTES:
-            tile = box(True, 6)
-            add(tile, Gtk.Image.new_from_pixbuf(wallpaper(name, 144, 82)))
-            add(tile, Gtk.Label(label=name))
-            add(
-                previews,
-                button(tile, lambda n=name: self.set_pref("wallpaper", n)),
-                True,
-            )
-        window.show_all()
+    def open_settings(self, page=None):
+        preferences.settings(self, page)
 
     def import_app(self):
         chosen = self.choose("Select a trusted .app folder", True)
@@ -808,7 +1052,7 @@ class Desktop:
         if not bundle_info(bundle):
             self.message(
                 "Choose an application",
-                "Select a Mac .app folder with an Intel 64-bit or universal executable.",
+                "Select a Mac .app folder with an Intel 64-bit or Apple Silicon executable.",
             )
         elif self.message(
             "Install " + bundle.name + "?",
@@ -827,10 +1071,16 @@ class Desktop:
         def finished(result, error):
             self.busy.remove(key)
             if error:
+                self.notifications.post("Couldn’t install the app", error)
                 self.message("Couldn’t install the app", error)
             elif key not in STORE:
                 self.message("Application installed", str(result))
             self.reload_apps()
+            if not error:
+                appkey = str(Path(result).resolve())
+                self.notifications.post(
+                    "Application installed", Path(result).stem, appkey
+                )
             return False
 
         background(task, finished)
@@ -917,4 +1167,7 @@ class Desktop:
 if __name__ == "__main__":
     GLib.set_prgname("macncheez-shell")
     desktop = Desktop()
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        desktop.portal.close()

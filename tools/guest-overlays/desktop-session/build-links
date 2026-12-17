@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+core=${DARLING_SRC:-"$base/build/roblox-mac/core"}
+out=${DARLING_BUILD:-"$base/build/roblox-mac/out"}
+rt=${DARLING_ROOT:-"$base/runtime/opt/darling/libexec/darling"}
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+catalog="$base/desktop-catalog"
+mkdir -p "$catalog"
+tmp=$(mktemp -d /tmp/mclink.XXXXXXXX)
+ulimit -c 0
+trap 'rm -r -- "$tmp"' EXIT
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -I"$core/src/frameworks/WebKit/include" -I"$core/src/frameworks/WebKit/src"
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+fw=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A
+dest="$catalog/Browser.app/Contents/Frameworks"
+mkdir -p "$dest"
+"${cc[@]}" -c "$here/OpenWeb.c" -o "$tmp/open.o"
+"${cc[@]}" -D_LSOpenFromURLSpecWithParameters=MCOpen -c "$core/src/frameworks/CoreServices/src/LaunchServices/LSOpen.m" -o "$tmp/roles.o"
+llvm-lipo -thin x86_64 "$rt$fw/LaunchServices" -output "$tmp/LSBase"
+# LLVM's install-name tool cannot handle LC_REEXPORT_DYLIB. Use our
+# runtime's cctools in a disposable prefix, never a running desktop.
+(
+    unset DARLING_NONROOT
+    export DPREFIX="$tmp/prefix" DARLING_ROOTLESS=1
+    darling="$(realpath "$rt/../../bin/darling")"
+    trap '"$darling" shutdown </dev/null >/dev/null 2>&1 || true; chmod -R u+rwX "$tmp"/prefix*; rm -rf -- "$tmp"/prefix*' EXIT
+    timeout 30 "$darling" shell /usr/bin/install_name_tool -id "$fw/LSBase" "/Volumes/SystemRoot$tmp/LSBase" </dev/null
+)
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
+    -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc \
+    -F"$rt/System/Library/Frameworks" -F"$rt/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks" \
+    -framework Foundation -framework CoreFoundation -framework CarbonCore \
+    -dylib -install_name "$fw/LaunchServices" -current_version 1239.200.12 -compatibility_version 1 \
+    -reexport_library "$tmp/LSBase" "$tmp/open.o" "$tmp/roles.o" -o "$tmp/bridge"
+llvm-lipo "$rt$fw/LaunchServices" -replace x86_64 "$tmp/bridge" -output "$tmp/LaunchServices"
+mv -T "$tmp/LSBase" "$dest/LSBase"
+mv -T "$tmp/LaunchServices" "$dest/LaunchServices"

@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run only against the separate, stopped runtime produced by arm64-runtime/stage.
+set -euo pipefail
+umask 077
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../..")}
+stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
+stock=$(realpath -e "$root/runtime")
+work=$(realpath -e "${MACNCHEEZ_ARM64_BUILD:-"$root/build/arm64-loader"}")
+rt="$stage/opt/darling/libexec/darling"
+if [[ $stage == "$stock" || $stage == "$stock"/* || $(realpath -e "$rt") != "$rt" ]]; then
+    echo "Refusing to install into the primary runtime or a redirected stage." >&2
+    exit 1
+fi
+cd "$work/build/src/startup/mldr"
+sha256sum --check "$work/loader.sha256"
+for file in bin/mldr usr/libexec/darling/mldr lib/libdarling-dynarmic.so; do
+    [[ $(realpath -m "$rt/$file") == "$rt/$file" && ! -L "$rt/$file" ]]
+done
+for file in bin/mldr usr/libexec/darling/mldr; do
+    [[ -x "$rt/$file" && $(stat -c %h "$rt/$file") == 1 ]]
+done
+temp=$(mktemp -d "$rt/.loader.XXXXXXXX")
+trap 'rmdir "$temp" 2>/dev/null || true' EXIT
+install -m 755 emu/arm64/libdarling-dynarmic.so "$temp/backend"
+install -m 755 mldr "$temp/bin"
+install -m 755 mldr "$temp/usr"
+mv -T "$temp/backend" "$rt/lib/libdarling-dynarmic.so"
+mv -T "$temp/bin" "$rt/bin/mldr"
+mv -T "$temp/usr" "$rt/usr/libexec/darling/mldr"
+printf 'Installed ARM64 translator and loaders in %s\n' "$stage"

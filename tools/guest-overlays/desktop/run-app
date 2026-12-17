@@ -7,19 +7,22 @@ ulimit -c 0
 [[ $DPREFIX == /* && $# -ge 1 ]] || { echo "Usage: DPREFIX=/path/to/prefix run-app /path/to/Bundle.app [arguments...]" >&2; exit 2; }
 bundle=$(realpath -e -- "$1")
 shift
-name=$(python3 -I - "$bundle" <<'PY'
-import plistlib, sys
-from pathlib import Path
-path = Path(sys.argv[1]) / 'Contents' / 'Info.plist'
-with path.open('rb') as f:
-    name = plistlib.load(f)['CFBundleExecutable']
-if not isinstance(name, str) or not name or Path(name).name != name or '\n' in name:
-    sys.exit('Invalid bundle executable')
-print(name)
-PY
-)
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+metadata=$(python3 -I "$here/../desktop-session/macho.py" "$bundle")
+cpu=${metadata%%$'\n'*}
+name=${metadata#*$'\n'}
 exe="$bundle/Contents/MacOS/$name"
-[[ -f $exe && -x $exe ]] || { echo "Missing bundle executable" >&2; exit 1; }
+# A universal bundle always prefers the native Intel path. The emulation
+# runtime has its own matching loader, backend and guest frameworks.
+if [[ ${cpu%+webkit} == arm64 ]]; then
+    arm=${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}/opt/darling
+    [[ -x "$arm/bin/darling" && -f "$arm/libexec/darling/lib/libdarling-dynarmic.so" ]] || {
+        echo 'Apple Silicon support requires a MacnCheez ARM64 runtime.' >&2
+        exit 1
+    }
+    export PATH="$arm/bin:$PATH"
+fi
 case ${WAYLAND_DISPLAY:-} in
     /*) socket=$WAYLAND_DISPLAY ;;
     ?*) socket=${XDG_RUNTIME_DIR:?}/$WAYLAND_DISPLAY ;;
@@ -46,9 +49,33 @@ if [[ ! -d $DPREFIX/Users ]]; then
     darling shell /usr/bin/true 8>&- </dev/null
     darling shutdown 8>&- </dev/null
 fi
-trap 'darling shutdown 8>&- </dev/null >/dev/null 2>&1 || true' EXIT
+links=0
+finish_app() {
+    darling shutdown 8>&- </dev/null >/dev/null 2>&1 || return 0
+    if ((links)); then
+        python3 -Es "$here/../desktop-session/finder.py" links-off
+    fi
+}
+trap finish_app EXIT
+if [[ -n ${MACNCHEEZ_URL_SOCKET:-} && ${cpu%+webkit} == x86_64 ]]; then
+    export MACNCHEEZ_ROOT="$root"
+    links=1
+    python3 -Es "$here/../desktop-session/finder.py" links-on
+elif [[ ! -e $DPREFIX/.init.pid && -L $DPREFIX/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LSBase ]]; then
+    # A prior desktop launcher may have been interrupted before its EXIT trap.
+    # Only remove exact links managed by this installation in an idle prefix.
+    MACNCHEEZ_ROOT="$root" python3 -Es "$here/../desktop-session/finder.py" links-off
+fi
 if [[ ! -e $DPREFIX/home && ! -L $DPREFIX/home && -d /home ]]; then
     ln -s /Volumes/SystemRoot/home "$DPREFIX/home"
 fi
 cd "$bundle/Contents/MacOS"
-darling exec "$exe" "$@" 8>&- </dev/null
+if [[ $cpu == *+webkit ]]; then
+    export MACNCHEEZ_ROOT="$root" PATH="$root/desktop-bin:$PATH"
+    if [[ -n ${MACNCHEEZ_APPEARANCE:-} && -x "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" ]]; then
+        darling exec "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" "$MACNCHEEZ_APPEARANCE" 8>&- </dev/null || true
+    fi
+    python3 -I "$here/../desktop-session/web_run.py" darling exec "$exe" "$@" 8>&- </dev/null
+else
+    darling exec "$exe" "$@" 8>&- </dev/null
+fi

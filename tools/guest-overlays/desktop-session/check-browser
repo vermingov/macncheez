@@ -1,0 +1,107 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise real guest Launch Services without launching apps or touching host defaults.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+guest="$root/runtime/opt/darling/bin/darling"
+browser=$(realpath -e "${1:-$root/desktop-catalog/Browser.app/Contents/MacOS/Browser}")
+[[ -x $browser && -x $guest ]] || { echo 'Build the catalog and runtime first.' >&2; exit 1; }
+
+unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS DARLING_NONROOT
+work=$(mktemp -d /tmp/mnc-browser.XXXXXXXX)
+export HOME="$work/home" XDG_RUNTIME_DIR="$work" XDG_DATA_HOME="$work/data"
+export DPREFIX="$work/prefix" DARLING_ROOTLESS=1
+mkdir "$HOME" "$XDG_DATA_HOME"
+cleanup() {
+    if [[ -f $DPREFIX/.init.pid ]]; then
+        "$guest" shutdown </dev/null >/dev/null 2>&1 || true
+    fi
+    chmod u+rwx "$DPREFIX.workdir/private/work" 2>/dev/null || true
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+# Register two disposable, executable Mac bundles, one with each scheme in
+# its own claim, plus a third bundle that only accepts HTTP.
+python3 -I - "$work" "$browser" <<'PY'
+import plistlib
+import shutil
+import sys
+from pathlib import Path
+
+for name, types in (
+    ("First Browser", [["http", "https"]]),
+    ("Second", [["http"], ["https"]]),
+    ("Incomplete", [["http"]]),
+):
+    contents = Path(sys.argv[1]) / (name + ".app") / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    shutil.copy2(sys.argv[2], contents / "MacOS" / "TestBrowser")
+    metadata = dict(
+        CFBundlePackageType="APPL",
+        CFBundleIdentifier="org.macncheez.test." + name.split()[0].lower(),
+        CFBundleName=name,
+        CFBundleExecutable="TestBrowser",
+        CFBundleURLTypes=[dict(CFBundleURLSchemes=claim, CFBundleTypeRole="Viewer") for claim in types],
+    )
+    (contents / "Info.plist").write_bytes(plistlib.dumps(metadata))
+PY
+run_browser() {
+    "$guest" exec "$browser" "$@" </dev/null
+}
+expect_failure() {
+    local expected=$1 status=0
+    shift
+    run_browser "$@" >"$work/output" 2>&1 || status=$?
+    [[ $status == "$expected" ]] || { cat "$work/output" >&2; exit 1; }
+}
+apps="/Volumes/SystemRoot$work"
+first="$apps/First Browser.app"
+second="$apps/Second.app"
+previous=$(run_browser --get)
+expect_failure 1 --check "$first"
+expect_failure 2 --set relative.app
+expect_failure 2 --set "$apps/Missing.app"
+expect_failure 2 --set "$apps/Incomplete.app"
+[[ $(run_browser --get) == "$previous" ]]
+run_browser --set "$first"
+run_browser --check "$first"
+expect_failure 1 --check "$second"
+expect_failure 2 --set "$apps/Incomplete.app"
+[[ $(run_browser --get) == $'http=org.macncheez.test.first\nhttps=org.macncheez.test.first' ]]
+run_browser --set "$second"
+"$guest" shutdown </dev/null
+run_browser --check "$second"
+expect_failure 1 --check "$first"
+[[ $(run_browser --get) == $'http=org.macncheez.test.second\nhttps=org.macncheez.test.second' ]]
+echo 'PASS  HTTP and HTTPS selection, rejection of invalid apps and persistence across restarts'
+
+# Exercise a real open(1) from a second Mac process in the same container.
+# No URL leaves this test. The receiver is inside our 0700 test directory.
+"$guest" shutdown </dev/null
+export MACNCHEEZ_ROOT="$root"
+python3 -Es "$here/finder.py" links-on
+python3 -I - "$guest" "$work" <<'WEB_LINK'
+import os
+from pathlib import Path
+import socket
+import subprocess as sp
+import sys
+
+guest, work = sys.argv[1:]
+path = Path(work) / "links"
+url = "https://example.invalid/Case?sample=Good&n=2"
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+    receiver.bind(str(path))
+    receiver.settimeout(4)
+    env = dict(os.environ, MACNCHEEZ_URL_SOCKET="/Volumes/SystemRoot" + str(path))
+    program = Path(guest).parents[1] / "libexec/darling/usr/bin/open"
+    sp.run([guest, "exec", program, url], env=env, stdin=sp.DEVNULL, check=True, timeout=16)
+    if receiver.recv(8193).decode() != url:
+        sys.exit("Link changed during handoff")
+WEB_LINK
+"$guest" shutdown </dev/null
+python3 -Es "$here/finder.py" links-off
+echo 'PASS  Mac open delivered the complete URL to the private desktop'

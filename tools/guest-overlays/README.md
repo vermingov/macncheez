@@ -67,13 +67,17 @@ Native Wayland windows leave desktop shortcuts with the compositor. Fullscreen c
 
 Build `desktop/test-wayland-fullscreen.m` as a guest Objective-C executable with AppKit and Foundation. Run it under a disposable headless compositor offering the [keyboard shortcuts inhibit protocol](https://wayland.app/protocols/keyboard-shortcuts-inhibit-unstable-v1) with `WAYLAND_DEBUG=client` for the fixture only. Save stderr and run `awk -f tools/guest-overlays/desktop/check-wayland-fullscreen.awk trace`. Expect two complete enter and leave cycles and zero inhibition requests. The upstream protocol test expects shortcut inhibition for nested builds. Use this check for the direct desktop policy.
 
-## Wayland resize and menu placement
+## Wayland resize, subwindow ordering and menu placement
 
 The optional Wayland change keeps the first paint and changes to window decorations synchronous. On subsequent resizes the window still receives its size and expose notifications immediately. The backend queues the invalidated views for AppKit's next display pass, allowing an incoming layer update to share the redraw.
 
 For the private December 15 x86-64 runtime, initialize `src/external/cocotron` in the checkout and install GNU patch. With the guest stopped, run `darling-src/tools/guest-overlays/build.sh --wayland-resize` from the directory described below. This builds only the Wayland overlay. It checks the original backend and configure, activation, shortcut and menu handlers against the tested revisions, uses the backend's exported ivar offsets, and preserves the other architectures. To revert, stop the guest and restore `build/Wayland.original` as `Wayland` in the private AppKit Wayland backend's `Contents/MacOS` directory.
 
-For a source build, apply `desktop/wayland-resize.patch`, `desktop/wayland-motion.patch`, `desktop/wayland-shortcuts.patch` and `desktop/wayland-menu.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies all four patches to temporary copies. It leaves the submodule checkout clean.
+For a source build, apply `desktop/wayland-resize.patch`, `desktop/wayland-motion.patch`, `desktop/wayland-shortcuts.patch`, `desktop/wayland-menu.patch` and `desktop/wayland-order.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies all five patches to temporary copies. It leaves the submodule checkout clean.
+
+The Wayland backend orders its registered subwindows using the back-to-front list supplied by Cocotron’s NSWindow. A backing layer created after an OpenGL view can otherwise cover the foreground view on the next [Wayland parent commit](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_subsurface). The same ordering survives subsequent redraws. Children outside the supplied list keep their slots.
+
+Run `tools/guest-overlays/desktop/check-wayland-order` from the source checkout after building. The check compiles Cocotron’s `tests/appkit-opengl-above-layer-view.m` for the guest and samples its center twice on a fresh headless display. The foreground must stay red when the backing layer appears. It needs Bash, Clang, LLD, Python 3, D-Bus, grim and Sway. It uses the [desktop build paths](desktop-session/README.md) for `MACNCHEEZ_ROOT`, `DARLING_SRC` and `DARLING_BUILD`. Set `SWAY` to an absolute executable path if Sway is outside `$MACNCHEEZ_ROOT/desktop-bin`. The test uses a temporary guest prefix, home and Wayland socket. For an interactive check, open Chess, play a move against the engine, resize and toggle fullscreen. The pieces should remain visible throughout.
 
 The Wayland overlay also honors an explicit `DarlingMenuBarStyle` of `window` without creating a desktop panel when there is no eligible window. Set that string in the guest preferences domain `org.darlinghq.AppKit` before launch. A full-size content view or borderless window has no room for a strip, so menu-only commands may be unavailable in this mode. The default `auto` and explicit `screen` behavior are unchanged. Test focus changes on a compositor with layer shell and verify its available work area stays constant in window mode.
 
@@ -676,6 +680,8 @@ An independent program using the same public APIs as a third-party application r
 The three shell checks for accessibility and workspace events are in this directory. Invoke them from the private runtime directory after building, for example `darling-src/tools/guest-overlays/check-accessibility.sh`. The workspace scripts require dbus-run-session, xvfb-run, Xauth and GNU timeout. The connected accessibility test also needs Bubblewrap with user namespaces and the Linux packages described in the accessibility client section.
 
 ## Run a bundle on the Linux desktop
+
+The optional [MacnCheez Desktop](desktop-session/README.md) runs its own compositor and app catalog. Direct launches use independent Linux windows. The launcher prefers x86-64 in universal bundles. Thin Apple Silicon executables need a [separate ARM64 runtime](desktop/arm64-runtime/) and the [experimental loader](desktop/arm64/). Native ARM64 AppKit windows remain unsupported.
 
 Run `tools/guest-overlays/macncheez run /path/to/Example.app` from the repository
 root with the private runtime on PATH. The launcher selects a per-bundle prefix

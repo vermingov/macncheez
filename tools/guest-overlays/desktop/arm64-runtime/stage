@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A private copy prevents the experimental loader and guest slices from
+# changing the normal Intel runtime or any running prefixes.
+set -euo pipefail
+umask 077
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../..")}
+stage=${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}
+test -x "$root/runtime/opt/darling/bin/darling"
+if [[ $stage != /* || -e $stage || -L $stage || $(realpath -m "$stage") == "$(realpath "$root/runtime")"/* ]]; then
+    echo "Choose a new absolute MACNCHEEZ_ARM64_RUNTIME outside the Intel runtime." >&2
+    exit 1
+fi
+mkdir "$stage"
+cp -a --reflink=auto -- "$root/runtime/." "$stage/"
+guest=$(realpath "$stage/opt/darling/libexec/darling")
+[[ $guest == "$(realpath "$stage")"/* ]]
+
+# Earlier Intel-only overlays kept a fat copy under build. A fresh universal
+# install needs none of these backups. Preserve the staged file's permissions.
+ensure_arm64() {
+    local original="$root/build/$1.original" target="$guest/$2"
+    [[ -f $target && ! -L $target && $(realpath "$target") == "$guest"/* ]]
+    if [[ " $(llvm-lipo -archs "$target") " == *' arm64 '* ]]; then
+        return
+    fi
+    if [[ ! -f $original || " $(llvm-lipo -archs "$original") " != *' arm64 '* ]]; then
+        echo "Missing an arm64 slice for $2 and a matching $original backup." >&2
+        exit 1
+    fi
+    cp --reflink=auto -- "$original" "$target"
+    cmp -- "$original" "$target"
+}
+fw=System/Library/Frameworks
+for name in AVFAudio AVFoundation AuthenticationServices CFNetwork CoreGraphics CoreMedia CoreText CoreVideo UserNotifications VideoToolbox; do
+    ensure_arm64 "$name" "$fw/$name.framework/Versions/A/$name"
+done
+ensure_arm64 AppKit "$fw/AppKit.framework/Versions/C/AppKit"
+ensure_arm64 HIServices "$fw/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices"
+ensure_arm64 network usr/lib/libnetwork.dylib
+for name in swiftCoreGraphics swiftFoundation swiftNetwork; do
+    ensure_arm64 "$name" "usr/lib/swift/lib$name.dylib"
+done
+printf 'Staged guest runtime in %s\n' "$stage"

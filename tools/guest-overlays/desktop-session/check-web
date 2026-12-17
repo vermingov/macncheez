@@ -1,0 +1,174 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check the installed browser, including its launcher and rendered pixels."""
+
+import json
+import os
+from pathlib import Path
+import resource
+import signal
+import subprocess as sp
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = Path(os.environ.get("MACNCHEEZ_ROOT", Path(__file__).resolve().parents[4])).resolve()
+BIN = BASE / "desktop-bin"
+APP = BASE / "desktop-catalog/MacnCheez Web.app"
+TITLE = "Local JavaScript ready"
+# Change both the title and background after load. A static response, a
+# working DOM without presentation, or a stale first frame must all fail.
+PAGE = b"""<!doctype html>
+<title>Waiting for script</title>
+<script>
+window.addEventListener("load", () => setTimeout(() => {
+    document.title = "Local JavaScript ready";
+    document.body.style.background = "linear-gradient(to right, #19c496 50%, #8042d4 50%)";
+}, 200));
+</script>
+<body style="margin:0; height:100vh"></body>
+"""
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/":
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(PAGE)))
+        self.end_headers()
+        self.wfile.write(PAGE)
+
+    def log_message(self, *args):
+        pass
+
+
+def windows(tree):
+    if tree.get("app_id"):
+        yield tree
+    for child in tree["nodes"] + tree["floating_nodes"]:
+        yield from windows(child)
+
+
+def painted(env, rect):
+    # Sample both sides of the page, away from the toolbar and split.
+    for fraction, rgb in ((0.25, b"\x19\xc4\x96"), (0.75, b"\x80\x42\xd4")):
+        x = rect["x"] + int(rect["width"] * fraction) - 32
+        y = rect["y"] + rect["height"] // 2 - 32
+        image = sp.check_output(
+            ["grim", "-t", "ppm", "-g", f"{x},{y} 64x64", "-"], env=env, timeout=3
+        )
+        header, size, maximum, data = image.split(b"\n", 3)
+        if (header, size, maximum, len(data)) != (b"P6", b"64 64", b"255", 64 * 64 * 3):
+            raise SystemExit("Unexpected grim image format")
+        if sum(data[i:i+3] == rgb for i in range(0, len(data), 3)) < 4000:
+            return False
+    return True
+
+
+def stop(proc):
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except sp.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def check(work, port):
+    # Build a fresh environment. In particular, never inherit host session
+    # sockets, a live DPREFIX, display settings or a D-Bus address.
+    env = dict(PATH="/usr/local/bin:/usr/bin:/bin", LANG="C.UTF-8",
+               HOME=str(work / "home"), XDG_RUNTIME_DIR=str(work),
+               XDG_DATA_HOME=str(work / "data"), DPREFIX=str(work / "prefix"),
+               DARLING_ROOTLESS="1", MACNCHEEZ_ROOT=str(BASE))
+    (work / "home").mkdir()
+    (work / "data").mkdir()
+    config = work / "sway.conf"
+    config.write_text("""xwayland disable
+swaybg_command -
+output * mode 1440x900
+seat seat0 fallback true
+for_window [app_id=".*"] floating enable
+""")
+    sway = sp.Popen([BIN / "sway", "-c", config], cwd=work, stdin=sp.DEVNULL,
+                    env=dict(env, WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
+                             WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1"))
+    app = None
+    try:
+        for _ in range(100):
+            ipc = next(work.glob("sway-ipc.*.sock"), None)
+            if ipc and ipc.is_socket() and (work / "wayland-1").is_socket():
+                break
+            if sway.poll() is not None:
+                raise SystemExit("Private compositor exited")
+            time.sleep(0.05)
+        else:
+            raise SystemExit("Private Wayland display unavailable")
+        env.update(WAYLAND_DISPLAY="wayland-1", SWAYSOCK=str(ipc))
+        msg = [BIN / "swaymsg", "-s", ipc, "-r"]
+        # Isolated D-Bus may report missing desktop services. Keep diagnostics
+        # for failed runs without flooding successful runs with those warnings.
+        with (work / "browser.log").open("wb") as log:
+            app = sp.Popen(["dbus-run-session", "--", BASE / "macncheez", "run", APP,
+                            f"http://127.0.0.1:{port}/"], cwd=work, stdin=sp.DEVNULL,
+                           stdout=log, stderr=sp.STDOUT, env=env)
+        deadline = time.monotonic() + 35
+        failure = "The JavaScript page title never reached Sway"
+        while time.monotonic() < deadline:
+            if app.poll() is not None:
+                raise SystemExit(f"Browser exited prematurely with status {app.returncode}")
+            tree = json.loads(sp.check_output([*msg, "-t", "get_tree"], env=env, timeout=3))
+            for node in windows(tree):
+                if TITLE not in (node["name"] or ""):
+                    continue
+                failure = "JavaScript changed the title but the rendered colors are missing"
+                if painted(env, node["rect"]):
+                    sp.check_call([*msg, "-q", f'[con_id={node["id"]}] kill'], env=env, timeout=3)
+                    if app.wait(timeout=12):
+                        raise SystemExit(f"Browser failed to close cleanly ({app.returncode})")
+                    return
+            time.sleep(0.2)
+        raise SystemExit(failure)
+    except (SystemExit, sp.SubprocessError):
+        if app:
+            print((work / "browser.log").read_text(errors="replace")[-2000:], file=sys.stderr)
+        raise
+    finally:
+        try:
+            if app and app.poll() is None:
+                if (work / "prefix/.init.pid").exists():
+                    sp.run([BASE / "runtime/opt/darling/bin/darling", "shutdown"],
+                           env=env, stdin=sp.DEVNULL, timeout=10)
+                app.wait(timeout=5)
+        except sp.TimeoutExpired:
+            stop(app)
+        finally:
+            stop(sway)
+
+
+def main():
+    if not (APP / "Contents/MacOS/Web").is_file():
+        raise SystemExit("Run build-web first")
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    with tempfile.TemporaryDirectory(prefix="mnc-web-", dir="/tmp") as work, \
+            ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            check(Path(work), server.server_port)
+        finally:
+            server.shutdown()
+            thread.join()
+    print("PASS  MacnCheez Web launched, ran JavaScript, painted both colors and closed cleanly")
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    main()

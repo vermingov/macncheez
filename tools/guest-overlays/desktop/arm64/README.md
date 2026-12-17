@@ -1,0 +1,42 @@
+# Apple Silicon guest loader on x86-64 Linux
+
+This builds a private Mach-O loader and Dynarmic CPU translator. The separate [ARM64 stage](../arm64-runtime/) keeps the primary Intel runtime intact. Use a fresh stage with no running applications. The build targets the December 15, 2026 nightly at `fdb097292d`. Its server RPC definitions must match the installed server. The ARM64 backend, VM and typed host calls come from fork revision `340818dcc0`. The loader keeps the nightly server interface and launch checks.
+
+## Prerequisites
+
+Use a checkout containing both commits and a matching, configured Darling build with the generated RPC wrappers, signal header and configuration header. Set `DARLING_SRC` and `DARLING_BUILD` to those source and build directories. Set `MACNCHEEZ_ROOT` to your own installation root containing `runtime/opt/darling`. Run the following commands from this directory.
+
+The build uses Bash, GNU coreutils, Git, tar, patch, Clang with C++20, CMake, Ninja, pkg-config, fmt, Boost headers and FFmpeg development libraries. The Darling build also searches for its font, image, D-Bus and X11 dependencies. The checks use LLVM tools including ld64.lld and llvm-lipo, Bubblewrap with user namespaces and dbus-run-session. The optional display bridge requires the Wayland client development headers. Both the Wayland and window checks require Sway and swaymsg in the installation's desktop-bin directory or /usr/bin.
+
+Use an existing checkout of [Darling's Dynarmic fork](https://github.com/darlinghq/dynarmic) at the pinned revision or prepare a separate checkout as follows.
+
+```sh
+export DYNARMIC_SOURCE_DIR="$MACNCHEEZ_ROOT/build/dynarmic"
+git clone --no-checkout https://github.com/darlinghq/dynarmic.git "$DYNARMIC_SOURCE_DIR"
+git -C "$DYNARMIC_SOURCE_DIR" checkout --detach c67ac6f4017c57b5c92beb63ac1bfdd32a15cb30
+git -C "$DYNARMIC_SOURCE_DIR" submodule update --init -- externals/{mcl,robin-map,xbyak,zycore,zydis}
+```
+
+## Build, install and check
+
+```sh
+export MACNCHEEZ_ARM64_BUILD="$MACNCHEEZ_ROOT/build/arm64-loader"
+export MACNCHEEZ_ARM64_RUNTIME="$MACNCHEEZ_ROOT/runtime-arm64"
+../arm64-runtime/stage
+./build-loader -DMACNCHEEZ_ARM64_WAYLAND=ON
+./install-loader
+../arm64-runtime/build-contracts
+./check-guest foundation
+./check-guest wayland
+./check-guest window
+```
+
+Skip the staging step if you already created the separate stage. For CPU translation without the experimental Wayland client bridge, omit the CMake option and the Wayland check. The bridge defaults to off. For each new build choose a fresh build directory. Use `CMAKE_BUILD_PARALLEL_LEVEL` to change the default of three parallel jobs. For private Boost headers pass `-DBoost_INCLUDE_DIR=/absolute/path/to/include` to build-loader. It runs the translator, VM and host-library tests with assertions enabled and records checksums of the tested binaries. Installation verifies them and replaces the two loader copies and the translation library inside the stage.
+
+## Test coverage and limits
+
+Each check compiles an ARM64-only executable and uses a temporary prefix isolated from host profiles, display sockets and network access. The Foundation check constructs and validates an NSString. The window check requires both a visible NSWindow and a matching mapped window in the private headless compositor.
+
+The Wayland check uses the generated build tree's loader headers and calls [libwayland-client](https://wayland.freedesktop.org/docs/html/apb.html) through the guest ELF call table. It connects to a private compositor, completes real display and event queue round trips, cancels and resumes reading, assigns a queue through a proxy wrapper, and checks invalid, stale and cross-display handles. The bridge resolves only selected typed functions and passes opaque tokens to the guest. The [dlerror](https://man7.org/linux/man-pages/man3/dlerror.3p.html) bridge reports missing libraries and symbols to the calling guest thread using read-only guest memory. It clears each diagnostic after retrieval.
+
+The translator, VM, host library, Foundation and Wayland checks pass with the bridge enabled. The window check still fails at NSApplication startup. AppKit requires protocol marshalling through `wl_proxy_marshal_array_flags`, dispatcher callbacks and keyboard bindings. The bridge currently handles display connections, queues and display proxy wrappers. It cannot yet create a surface or display an ARM64 application.

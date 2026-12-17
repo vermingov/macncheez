@@ -1,0 +1,58 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the loader and its translation engine without configuring the full tree.
+set -euo pipefail
+umask 077
+here=$(dirname "$(readlink -f "$0")")
+repo=$(realpath "$here/../../../..")
+root=${MACNCHEEZ_ROOT:-$(dirname "$repo")}
+work=${MACNCHEEZ_ARM64_BUILD:-"$root/build/arm64-loader"}
+core=$(realpath "${DARLING_SRC:?Set DARLING_SRC to your configured Darling source tree}")
+out=$(realpath "${DARLING_BUILD:?Set DARLING_BUILD to its configured build directory}")
+dyn=$(realpath "${DYNARMIC_SOURCE_DIR:-"$repo/src/external/dynarmic"}")
+
+# The server ABI is locked to the nightly. Only the guest translator and
+# typed host-call support come from the newer fork.
+nightly=fdb097292dcbbd89ac3bfc3816b2846006d3a406
+bridge=340818dcc0c75b711b9486853e9e668655a2aa52
+pin=$(git -C "$repo" rev-parse "$bridge:src/external/dynarmic")
+if ! grep -Fxq "#define GIT_COMMIT_HASH \"${nightly:0:10}\"" "$out/src/include/darling-config.h"; then
+    echo "Expected a configured build at ${nightly:0:10} for the nightly server ABI." >&2
+    exit 1
+fi
+if [[ $(git -C "$dyn" rev-parse HEAD) != "$pin" ]]; then
+    echo "Use a Dynarmic checkout at $pin with its required submodules." >&2
+    exit 1
+fi
+for name in mcl robin-map xbyak zycore zydis; do
+    if [[ $(git -C "$dyn/externals/$name" rev-parse HEAD) != "$(git -C "$dyn" rev-parse "HEAD:externals/$name")" ]]; then
+        echo "Missing or mismatched Dynarmic submodule $name." >&2
+        exit 1
+    fi
+done
+mkdir -p "$(dirname "$work")"
+mkdir "$work" || { echo "Choose a fresh MACNCHEEZ_ARM64_BUILD directory." >&2; exit 1; }
+work=$(realpath "$work")
+src="$work/source"
+obj="$work/build"
+mkdir -p "$src" "$obj/src"
+git -C "$repo" archive "$nightly" src/startup src/include cmake | tar -xf - -C "$src"
+git -C "$repo" archive "$bridge" src/startup/mldr/emu/arm64 src/startup/mldr/emu/emu_hostlib.h tests/mldr | tar -xf - -C "$src"
+cp "$here/CMakeLists.txt" "$src/"
+ln -s "$core/Developer" "$src/Developer"
+(cd "$core" && cp --parents src/external/xnu/darling/include/darling/commpage_caps.h \
+    src/external/darlingserver/include/darlingserver/*.h "$src/")
+(cd "$out" && cp --parents src/include/darling-config.h src/startup/rtsig.h \
+    src/external/darlingserver/{src/rpc.c,include/darlingserver/rpc.h} "$obj/")
+cp "$here/emu_arm64_wayland.inc" "$src/src/startup/mldr/emu/arm64/"
+for change in hostlib dlerror wayland; do
+    patch --directory="$src" --batch --fuzz=0 -p1 < "$here/$change.patch"
+done
+
+cmake -S "$src" -B "$obj" -G Ninja -DWITH_DYNARMIC=ON -DDYNARMIC_SOURCE_DIR="$dyn" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    '-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG' '-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG' "$@"
+cmake --build "$obj" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}" --target \
+    mldr darling-dynarmic mldr_dynarmic_test mldr_arm64_hostlib_test mldr_arm64_vm_test
+ctest --test-dir "$obj" -R '^mldr_(dynarmic|arm64_hostlib|arm64_vm)$' --no-tests=error --output-on-failure
+(cd "$obj/src/startup/mldr" && sha256sum mldr emu/arm64/libdarling-dynarmic.so > "$work/loader.sha256")

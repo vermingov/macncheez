@@ -1,0 +1,32 @@
+--- a/AppKit/Wayland.backend/WaylandWindow.m
++++ b/AppKit/Wayland.backend/WaylandWindow.m
+@@ -449,4 +449,29 @@
+     [_subwindows removeObject: [NSValue valueWithPointer: child]];
+ }
++- (void) orderSubWindows: (NSArray *) subwindows {
++    if ([_subwindows count] < 2 || [subwindows count] < 2)
++        return;
++
++    // The view tree orders surfaces back to front. Keep the same non-owning
++    // entries used by addSubwindow:, including any still awaiting attachment.
++    NSMutableArray *ordered = [NSMutableArray array];
++    for (NSUInteger i = 0; i < [subwindows count]; i++) {
++        NSValue *entry = [NSValue valueWithPointer: [subwindows objectAtIndex: i]];
++        if ([_subwindows containsObject: entry] && ![ordered containsObject: entry])
++            [ordered addObject: entry];
++    }
++
++    // Only reorder children belonging to this parent. stackSubwindows uses
++    // this list on every commit and after replacing the parent wl_surface.
++    NSUInteger next = 0;
++    for (NSUInteger i = 0; i < [_subwindows count] && next < [ordered count]; i++) {
++        NSValue *current = [_subwindows objectAtIndex: i];
++        if (![ordered containsObject: current])
++            continue;
++        NSValue *desired = [ordered objectAtIndex: next++];
++        if (![current isEqual: desired])
++            [_subwindows replaceObjectAtIndex: i withObject: desired];
++    }
++}
+ - (void) stackSubwindows {
+     struct wl_proxy *below = _surface;

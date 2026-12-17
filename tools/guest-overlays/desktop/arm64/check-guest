@@ -1,0 +1,89 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise Apple's ABI in a temporary namespace with no session, home or network.
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../..")}
+stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
+rt="$stage/opt/darling/libexec/darling"
+mode=${1:-foundation}
+case "$mode" in
+    foundation|wayland|window) ;;
+    *) echo "Usage: $0 [foundation|wayland|window]" >&2; exit 2 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -f -- "$tmp/window.o" "$tmp/window"; rmdir "$tmp"' EXIT
+cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
+ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
+if [[ $mode == wayland ]]; then
+    work=${MACNCHEEZ_ARM64_BUILD:-"$root/build/arm64-loader"}
+    "${cc[@]}" -ffreestanding -I"$work/source/src/startup/mldr/elfcalls" "$here/check-wayland.c"
+    "${ld[@]}" -L"$rt/usr/lib/system" -lsystem_kernel
+else
+    "${cc[@]}" -fblocks "$here/check-window.m"
+    "${ld[@]}" -no_objc_relative_method_lists -F"$rt/System/Library/Frameworks" -lobjc -framework Foundation -framework AppKit
+fi
+[[ $(llvm-lipo -archs "$tmp/window" | xargs) == arm64 ]]
+
+desktop=()
+if [[ $mode != foundation && -x "$root/desktop-bin/sway" && -x "$root/desktop-bin/swaymsg" ]]; then
+    desktop=(--ro-bind "$root/desktop-bin" /desktop-bin)
+fi
+uid=$(id -u)
+gid=$(id -g)
+exec 3<<<"guest:x:$uid:$gid:Guest:/home/guest:/bin/bash"
+exec 4<<<"guest:x:$gid:"
+exec 5<<<"$(dbus-uuidgen)"
+timeout -s KILL 55 bwrap "${desktop[@]}" --die-with-parent --new-session --unshare-all --unshare-net \
+    --clearenv --setenv HOME /home/guest --setenv USER guest --setenv LOGNAME guest \
+    --setenv PATH /mnc/opt/darling/bin:/desktop-bin:/usr/bin:/bin --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin \
+    --symlink usr/lib /lib --symlink usr/lib /lib64 --dir /etc \
+    --file 3 /etc/passwd --file 4 /etc/group --file 5 /etc/machine-id \
+    --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/fonts /etc/fonts \
+    --ro-bind /etc/dbus-1 /etc/dbus-1 --dir /etc/xdg --dir /var/tmp --dir /var/cache \
+    --proc /proc --dev /dev --tmpfs /tmp --dir /home/guest \
+    --perms 0700 --dir "/run/user/$uid" --ro-bind "$stage" /mnc \
+    --ro-bind "$tmp/window" /window --chdir /home/guest \
+    dbus-run-session -- bash -seu -- "$mode" <<'GUEST'
+export DPREFIX=/home/guest/p DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland
+trap 'timeout -s KILL 6 darling shutdown </dev/null >/dev/null 2>&1 || :' EXIT
+args=(foundation)
+expected="PASS Foundation"
+if [[ $1 != foundation ]]; then
+    printf '%s\n' 'output * mode 1024x768' 'xwayland disable' 'swaybg_command -' 'seat seat0 fallback true' >sway.conf
+    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
+        sway -c "$HOME/sway.conf" </dev/null >sway.log 2>&1 &
+    export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/wayland-1"
+    for n in {1..100}; do test ! -S "$WAYLAND_DISPLAY" || break; sleep .1; done
+    test -S "$WAYLAND_DISPLAY" || { tail sway.log; exit 1; }
+    socket=("$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
+    export SWAYSOCK="${socket[0]}"
+    args=()
+    if [[ $1 == wayland ]]; then
+        expected="PASS stale, cross-display and invalid handles rejected"
+    else
+        expected="PASS visible"
+    fi
+fi
+timeout -s KILL 32 darling exec /window "${args[@]}" </dev/null >output 2>&1 &
+guest=$!
+result=0
+mapped=0
+if [[ $1 == window ]]; then
+    while kill -0 "$guest" 2>/dev/null; do
+        if swaymsg -t get_tree -r | grep -Eq '"name":[[:space:]]*"MacnCheez"'; then
+            mapped=1
+            break
+        fi
+        sleep .25
+    done
+fi
+wait "$guest" || result=$?
+head -32 output
+[[ $result == 0 ]] && grep -Fxq "$expected" output || exit 1
+[[ $1 != window || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
+GUEST

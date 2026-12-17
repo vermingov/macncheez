@@ -51,7 +51,22 @@ extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
 @end
 @interface CGWindow:NSObject
 @end
+@interface NSArray:NSObject
+- (NSUInteger)count;
+- (id)objectAtIndex:(NSUInteger)index;
+- (BOOL)containsObject:(id)object;
+@end
+@interface NSMutableArray:NSArray
++ (instancetype)array;
+- (void)addObject:(id)object;
+- (void)replaceObjectAtIndex:(NSUInteger)index withObject:(id)object;
+@end
+@interface NSValue:NSObject
++ (instancetype)valueWithPointer:(const void *)ptr;
+- (BOOL)isEqual:(id)object;
+@end
 @interface WaylandWindow:CGWindow {
+    NSMutableArray *_subwindows;
     NSWindow *_delegate;
     WaylandDisplay *_display;
     NSRect _frame;

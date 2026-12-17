@@ -3,6 +3,8 @@
 
 import os
 import plistlib
+import shutil
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,11 +23,91 @@ class BundleTest(unittest.TestCase):
         self.bundle = self.directory / "Demo.app"
         self.binary = self.bundle / "Contents/MacOS/Demo"
         self.binary.parent.mkdir(parents=True)
-        self.binary.write_bytes(bytes.fromhex("cffaedfe07000001") + bytes(24))
+        self.binary.write_bytes(
+            struct.pack("<8I", 0xFEEDFACF, 0x1000007, 3, 2, 0, 0, 0, 0)
+        )
         self.binary.chmod(0o755)
         self.plist = self.bundle / "Contents/Info.plist"
         self.plist.write_bytes(plistlib.dumps({"CFBundleExecutable": "Demo"}))
         self.destination = self.directory / "Applications"
+
+    def test_web_handlers(self):
+        for types in (None, [None, "http"], [{"CFBundleURLSchemes": ["http"]}]):
+            self.assertFalse(
+                apps.declares_web(
+                    {"CFBundleIdentifier": "demo", "CFBundleURLTypes": types}
+                )
+            )
+        self.assertTrue(
+            apps.declares_web(
+                {
+                    "CFBundleIdentifier": "demo",
+                    "CFBundleURLTypes": [{"CFBundleURLSchemes": ["HTTP", "https"]}],
+                }
+            )
+        )
+        for url in (
+            "file:///tmp/a",
+            "https:",
+            "http://host:99999/",
+            "http://example.org/\ntext",
+            "https://user:pass@example.org",
+            "//example.org",
+        ):
+            self.assertFalse(apps.web_address(url))
+        self.assertTrue(apps.web_address("https://example.org/A?B=c#D"))
+
+    def test_link_cleanup(self):
+        self.overlay()
+        with patch.object(finder, "CATALOG", self.directory):
+            src = self.directory / "Browser.app/Contents/Frameworks"
+            src.mkdir(parents=True)
+            (src / "LaunchServices").touch()
+            (src / "LSBase").touch()
+            finder.web_services(self.prefix, True)
+            dest = self.prefix / finder.SERVICES
+            self.assertTrue((dest / "LaunchServices").is_symlink())
+            finder.web_services(self.prefix, False)
+            self.assertEqual(list(dest.iterdir()), [])
+            (dest / "LSBase").write_text("local")
+            finder.web_services(self.prefix, True)
+            finder.web_services(self.prefix, False)
+            self.assertEqual((dest / "LSBase").read_text(), "local")
+            self.assertFalse((dest / "LaunchServices").is_symlink())
+
+    def test_browser_is_scoped(self):
+        self.overlay()
+        with (
+            patch.object(finder, "CATALOG", self.directory),
+            patch.object(finder.sp, "run") as run,
+        ):
+            browser = self.directory / "Browser.app/Contents/MacOS/Browser"
+            browser.parent.mkdir(parents=True)
+            browser.touch()
+            finder.set_browser(apps.App("Demo", "", bundle=self.bundle))
+            run.assert_not_called()
+            finder.set_browser(
+                apps.App("Demo", "", bundle=self.bundle, handles_web=True)
+            )
+            self.assertEqual(
+                run.call_args.args[0][-2:],
+                ["--set", "/Volumes/SystemRoot" + str(self.bundle.resolve())],
+            )
+            self.assertEqual(run.call_args.kwargs["env"]["DPREFIX"], str(self.prefix))
+
+    def test_catalog_icon(self):
+        import finder_icons
+
+        pic = self.directory / "Demo.icns"
+        pic.write_bytes(finder_icons.shell_icon("store"))
+        self.assertEqual(finder_icons.art.bundle_image(pic, 57).get_width(), 57)
+        for data in (
+            b"",
+            b"icns" + bytes(8),
+            b"icns" + bytes.fromhex("00000010") + bytes(8),
+        ):
+            pic.write_bytes(data)
+            self.assertIsNone(finder_icons.art.bundle_image(pic, 57))
 
     def test_import(self):
         new = apps.install_bundle(self.bundle, self.destination)
@@ -39,14 +121,34 @@ class BundleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 apps.install_bundle(self.bundle, self.destination)
 
-    def test_universal(self):
+    def test_arm_only(self):
         self.binary.write_bytes(
-            bytes.fromhex("cafebabe000000020100000c")
-            + bytes(16)
-            + bytes.fromhex("01000007")
-            + bytes(16)
+            struct.pack("<8I", 0xFEEDFACF, 0x100000C, 0, 2, 0, 0, 0, 0)
         )
-        self.assertIsNotNone(apps.bundle_info(self.bundle))
+        self.assertEqual(apps.macho.select(self.binary), "arm64")
+        self.assertFalse(apps.intel_executable(self.binary))
+        installed = apps.install_bundle(self.bundle, self.destination)
+        with patch.dict(os.environ, MACNCHEEZ_ARM64_RUNTIME="/runtime/arm"):
+            self.assertEqual(apps.runtime(installed), Path("/runtime/arm"))
+
+    def test_universal(self):
+        arm = struct.pack("<8I", 0xFEEDFACF, 0x100000C, 0, 2, 0, 0, 0, 0)
+        intel = self.binary.read_bytes()
+        for magic, layout in apps.macho.FAT.items():
+            first = 8 + 2 * layout.size
+            extra = (0,) if layout.size == 32 else ()
+            table = (
+                magic
+                + struct.pack(">I", 2)
+                + layout.pack(0x100000C, 0, first, 32, 0, *extra)
+                + layout.pack(0x1000007, 3, first + 32, 32, 0, *extra)
+            )
+            self.binary.write_bytes(table + arm + intel)
+            self.assertEqual(apps.macho.select(self.binary), "x86_64")
+            self.assertEqual(apps.runtime(self.bundle), apps.ROOT / "runtime")
+            for bad in (table, table + arm + arm, table + arm + intel[:-1]):
+                self.binary.write_bytes(bad)
+                self.assertIsNone(apps.bundle_info(self.bundle))
 
     def test_metadata(self):
         self.plist.write_bytes(b"<plist><dict>")
@@ -62,7 +164,7 @@ class BundleTest(unittest.TestCase):
 
     def test_finder_requests(self):
         registry = {"demo": apps.App("Demo", "", kind="macOS", bundle=self.bundle)}
-        with patch.object(finder, "SHARED", self.directory):
+        with patch.multiple(finder, PREFIX=self.directory, SHARED=self.directory):
             _, _, _, request = next(finder.targets(registry))
             other = self.directory / ".macncheez-open-unknown"
             other.touch()
@@ -70,6 +172,205 @@ class BundleTest(unittest.TestCase):
             self.assertEqual(list(finder.requests(registry)), ["demo"])
             self.assertEqual(list(finder.requests(registry)), [])
             self.assertTrue(other.is_file())
+
+    def overlay(self):
+        self.prefix = self.directory / "finder"
+        self.shared = self.prefix / "Users/Shared"
+        self.shared.mkdir(parents=True)
+        self.lower = self.directory / "runtime"
+        self.lower.mkdir()
+        changes = patch.multiple(
+            finder,
+            PREFIX=self.prefix,
+            SHARED=self.shared,
+            SYSTEM=self.lower,
+            BRIDGE=self.binary,
+        )
+        changes.start()
+        self.addCleanup(changes.stop)
+
+    def test_appearance_overlay(self):
+        self.overlay()
+        with patch.object(finder, "APPEARANCE", self.directory):
+            finder.link_frames()
+            destination = self.prefix / finder.APPKIT
+            self.assertFalse(destination.exists())
+            folder = self.directory / "Frameworks"
+            folder.mkdir()
+            for item in ("AppKit", "HostUI"):
+                (folder / item).touch()
+            finder.link_frames()
+            finder.link_frames()
+            for item in ("AppKit", "HostUI"):
+                self.assertEqual(
+                    os.readlink(destination / item),
+                    "/Volumes/SystemRoot" + str((folder / item).resolve()),
+                )
+            (destination / "HostUI").unlink()
+            (destination / "AppKit").unlink()
+            (destination / "AppKit").write_text("local")
+            finder.link_frames()
+            self.assertEqual((destination / "AppKit").read_text(), "local")
+            self.assertFalse((destination / "HostUI").is_symlink())
+
+    def test_appearance_preferences(self):
+        self.overlay()
+        with (
+            patch.object(finder, "APPEARANCE", self.bundle / "Contents"),
+            patch.object(finder.sp, "run") as run,
+        ):
+            finder.set_appearance(True)
+            run.assert_not_called()
+            self.binary.rename(self.binary.with_name("Appearance"))
+            for dark, expected in ((True, "dark"), (False, "light")):
+                finder.set_appearance(dark)
+                self.assertEqual(run.call_args.args[0][-1], expected)
+                self.assertEqual(
+                    run.call_args.kwargs["env"]["DPREFIX"], str(self.prefix)
+                )
+
+    def test_shell_launchers(self):
+        self.overlay()
+        bundles = {
+            "apps": "System/Applications/Apps.app",
+            "store": "System/Applications/App Store.app",
+            "settings": "System/Applications/System Settings.app",
+            "search": "System/Library/CoreServices/Spotlight.app",
+        }
+        registry = {key: apps.App(key, "") for key in bundles}
+        registry["unknown"] = apps.App("Unknown", "")
+        finder.publish(registry)
+        for key, _, token, request in finder.targets(registry):
+            dest = self.prefix / bundles[key]
+            self.assertFalse(dest.is_symlink())
+            info = apps.bundle_info(dest)
+            self.assertEqual(info["CFBundleExecutable"], "FinderLink")
+            self.assertEqual(info["MacnCheezLink"], token)
+            quick = self.prefix / "Applications" / dest.name
+            self.assertFalse(quick.is_symlink())
+            self.assertEqual(apps.bundle_info(quick), info)
+            self.assertEqual(info["CFBundleIconFile"], "Icon.icns")
+            icon = Path("Contents/Resources") / info["CFBundleIconFile"]
+            self.assertEqual((quick / icon).read_bytes(), (dest / icon).read_bytes())
+            request.touch()
+            self.assertEqual(list(finder.requests(registry)), [key])
+        self.assertEqual(len(list((self.prefix / "Applications").iterdir())), 4)
+        self.assertEqual(list(self.lower.iterdir()), [])
+
+    def test_shell_icons(self):
+        from gi.repository import GdkPixbuf
+
+        from finder_icons import shell_icon
+
+        with self.assertRaises(ValueError):
+            shell_icon("unknown")
+        images = {shell_icon(key) for key in finder.SHELL_BUNDLES}
+        self.assertEqual(len(images), 4)
+        for data in images:
+            self.assertEqual(struct.unpack_from(">4sI", data), (b"icns", len(data)))
+            pos = 8
+            for tag, size in (
+                (b"ic08", 256),
+                (b"ic07", 128),
+                (b"icp6", 64),
+                (b"icp5", 32),
+                (b"icp4", 16),
+            ):
+                kind, length = struct.unpack_from(">4sI", data, pos)
+                self.assertEqual(kind, tag)
+                loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+                loader.write(data[pos + 8 : pos + length])
+                loader.close()
+                image = loader.get_pixbuf()
+                self.assertEqual((image.get_width(), image.get_height()), (size, size))
+                self.assertTrue(image.get_has_alpha())
+                pos += length
+            self.assertEqual(pos, len(data))
+
+    def test_runtime_aliases(self):
+        self.overlay()
+        registry = {}
+        for path in (
+            "Applications/TextEdit.app",
+            "Applications/Chess.app",
+            "Applications/Utilities/Console.app",
+            "Applications/Extra.app",
+        ):
+            bundle = self.lower / path
+            shutil.copytree(self.bundle, bundle)
+            # The upper layer has empty directories. OverlayFS supplies the files.
+            (self.prefix / path / "Contents").mkdir(parents=True)
+            registry[path] = apps.App(bundle.stem, "", kind="macOS", bundle=bundle)
+        finder.publish(registry)
+        for path in registry:
+            alias = self.prefix / "System" / path
+            if path.endswith("Extra.app"):
+                self.assertFalse(os.path.lexists(alias))
+                continue
+            self.assertFalse(alias.is_symlink())
+            target = alias / "Contents"
+            self.assertFalse(target.readlink().is_absolute())
+            self.assertEqual(target.resolve(), self.prefix / path / "Contents")
+        self.assertEqual(list(finder.targets(registry)), [])
+
+    def test_no_shadowing_or_replacement(self):
+        self.overlay()
+        original = self.prefix / "System/Applications/Apps.app"
+        original.mkdir(parents=True)
+        reserved = self.lower / "System/Applications/System Settings.app"
+        reserved.mkdir(parents=True)
+        broken = original.parent / "App Store.app"
+        broken.symlink_to("missing")
+        quick = self.prefix / "Applications/Spotlight.app"
+        quick.parent.mkdir()
+        quick.write_bytes(b"keep")
+        registry = {key: apps.App(key, "") for key in finder.SHELL_BUNDLES}
+        finder.publish(registry)
+        finder.publish(registry)
+        self.assertFalse((self.prefix / finder.SHELL_BUNDLES["settings"]).exists())
+        self.assertEqual(list(original.iterdir()), [])
+        self.assertEqual(list(reserved.iterdir()), [])
+        self.assertEqual(broken.readlink(), Path("missing"))
+        self.assertEqual(quick.read_bytes(), b"keep")
+
+    def test_no_symlink_traversal(self):
+        self.overlay()
+        outside = self.directory / "outside"
+        outside.mkdir()
+        (self.prefix / "System").symlink_to(outside)
+        (self.prefix / "Applications").symlink_to(outside)
+        self.shared.rmdir()
+        self.shared.symlink_to(outside)
+        registry = {
+            "store": apps.App("App Store", ""),
+            "demo": apps.App("Demo", "", kind="macOS", bundle=self.bundle),
+        }
+        request = next(finder.targets(registry))[-1]
+        request.touch()
+        finder.publish(registry, reset=True)
+        self.assertEqual(list(finder.requests(registry)), [])
+        self.assertEqual(list(outside.iterdir()), [outside / request.name])
+
+    def test_invalid_requests_preserved(self):
+        self.overlay()
+        registry = {"store": apps.App("App Store", "")}
+        request = next(finder.targets(registry))[-1]
+        request.write_bytes(b"keep")
+        finder.publish(registry, reset=True)
+        self.assertEqual(request.read_bytes(), b"keep")
+        request.unlink()
+        request.symlink_to(self.plist)
+        self.assertEqual(list(finder.requests(registry)), [])
+        self.assertTrue(request.is_symlink())
+
+    def test_missing_bridge_and_bad_paths(self):
+        self.overlay()
+        registry = {"demo": apps.App("../Bad", "", kind="macOS", bundle=self.bundle)}
+        finder.publish(registry)
+        self.assertFalse((self.prefix / "Bad.app").exists())
+        self.binary.unlink()
+        finder.publish({"store": apps.App("App Store", "")})
+        self.assertFalse((self.prefix / "System").exists())
 
     def test_store_bundles(self):
         if not apps.CATALOG.is_dir():

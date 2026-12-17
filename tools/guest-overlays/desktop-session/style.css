@@ -1,6 +1,7 @@
 * { font-family: "Inter", "Noto Sans", sans-serif; font-size: 13px; }
 window.background.shell { background: transparent; }
-window.csd, decoration { border-radius: 14px; }
+window.csd { border-radius: 0 0 14px 14px; }
+decoration { border-radius: 14px; }
 decoration { box-shadow: 0 15px 32px rgba(8,10,38,.26), 0 0 0 1px rgba(25,27,40,.22); }
 headerbar { padding: 4px 14px; min-height: 38px; border: 0; border-radius: 13px 13px 0 0; box-shadow: none; background: @theme_bg_color; }
 headerbar .title { font-weight: 700; font-size: 14px; }
@@ -11,19 +12,20 @@ button.flat:active { background: alpha(@theme_fg_color,.17); }
 button.traffic { padding: 0; min-height: 13px; min-width: 13px; border-radius: 50%; border: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 #red { background: #ff605c; } #amber { background: #ffbd44; } #green { background: #28c840; }
 button.traffic:hover { box-shadow: inset 0 0 0 3px rgba(0,0,0,.2); }
-#panel { background: rgba(25,21,54,.43); padding: 0 12px; }
+#panel { background: transparent; padding: 0 10px; }
+#panel.backed { background: rgba(14,22,44,.50); }
 #panel button { padding: 0 9px; background: transparent; min-height: 30px; border: 0; border-radius: 6px; box-shadow: none; }
-#panel label, #panel image { color: white; text-shadow: 0 1px 3px rgba(0,0,0,.24); }
+#panel button > label, #panel button > image, #panel > label { color: white; text-shadow: 0 1px 3px rgba(0,0,0,.46); }
 #panel button:hover, #panel button:checked { background: rgba(255,255,255,.21); }
 #panel label { font-size: 13px; font-weight: 500; }
 #panel #current { font-weight: 800; }
-#dock { padding: 7px 8px 2px; border-radius: 23px; border: 1px solid rgba(255,255,255,.45); background: rgba(235,238,255,.42); box-shadow: 0 5px 15px rgba(0,0,30,.19); }
+#dock { padding: 11px 9px 5px; border-radius: 25px; border: 1px solid rgba(255,255,255,.55); background: linear-gradient(175deg,rgba(244,251,255,.47),rgba(213,239,250,.27)); box-shadow: inset 0 1px 2px rgba(255,255,255,.37), inset 0 -1px 2px rgba(255,255,255,.24); }
 #dock.dark { background: rgba(25,31,53,.75); }
-#dock button { padding: 0 4px; border-radius: 14px; }
+#dock button { padding: 0 7px; border-radius: 14px; }
 #dock button:hover { background: rgba(255,255,255,.26); }
 #dock button:active { background: rgba(15,15,34,.24); }
-#dock separator { background: rgba(255,255,255,.4); margin: 4px 6px 8px; }
-.dot { min-width: 5px; min-height: 5px; margin: 2px 0; border-radius: 50%; }
+#dock separator { background: rgba(20,35,60,.3); margin: 4px 6px 8px; }
+.dot { min-width: 5px; min-height: 5px; margin: 5px 0 0; border-radius: 50%; }
 .active { background: white; }
 .tile { padding: 10px 5px; }
 .tile label { font-size: 12px; }
@@ -35,7 +37,24 @@ button.primary { border: none; background: #1676ef; color: white; font-weight: b
 button.primary:hover { background: #0363d9; }
 entry { border-radius: 10px; min-height: 28px; }
 flowboxchild { border: none; padding: 0; }
-#desktop-icon label { color: white; font-weight: 600; text-shadow: 0 1px 3px black; }
-#desktop-icon:hover { background: rgba(255,255,255,.18); }
 popover { border-radius: 13px; }
 menu { border-radius: 12px; padding: 6px; } menuitem { padding: 6px 12px; border-radius: 6px; }
+
+#panel menu menuitem label { color: @theme_fg_color; font-weight: normal; text-shadow: none; }
+#panel menu menuitem:disabled label { opacity: .46; }
+#panel menu menuitem:hover label { color: white; }
+#search-scrim { background: rgba(10,18,38,.14); }
+#spot-search, .search-filter, #search-list {
+    border: 1px solid alpha(white,.72);
+    background: alpha(@theme_base_color,.94);
+    box-shadow: 0 6px 24px rgba(0,0,0,.16), inset 0 1px alpha(white,.46);
+}
+#spot-search, .search-filter { border-radius: 32px; min-height: 60px; padding: 0; }
+#spot-search { padding: 0 19px; font-size: 21px; }
+.search-filter { min-width: 60px; }
+.search-filter:hover { background: @theme_bg_color; }
+.search-filter.selected { color: white; background: #0a78f8; }
+#search-list { border-radius: 22px; padding: 8px; }
+#search-results, #search-list viewport { background: transparent; }
+#search-results row { border-radius: 13px; padding: 1px 5px; }
+#search-results .match { font-size: 15px; font-weight: 600; }

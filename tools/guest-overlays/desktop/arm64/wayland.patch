@@ -1,0 +1,34 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
+@@ -59,0 +60,3 @@
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++	HOSTLIB_WAYLAND,
++#endif
+@@ -171,0 +175,4 @@
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++#include "emu_arm64_wayland.inc"
++#endif
++
+@@ -181 +188,5 @@
+-		if (!library->darwin_arm64)
++		if (!library->darwin_arm64
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++			&& !is_wayland(library)
++#endif
++			)
+@@ -1401 +1412,9 @@
+-	const enum hostlib_op op = ffmpeg_op(lib, function);
++	enum hostlib_op op;
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++	if (is_wayland(lib)) {
++		if (wl_operation_for(name) == WL_INVALID)
++			return 0;
++		op = HOSTLIB_WAYLAND;
++	} else
++#endif
++		op = ffmpeg_op(lib, function);
+@@ -1536,0 +1556,4 @@
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++	case HOSTLIB_WAYLAND:
++		return wl_dispatch_arm64(vm, symbol, state, fault_address);
++#endif

@@ -50,7 +50,7 @@ def start(directory):
         GTK_USE_PORTAL="0",
     )
     compositor = sp.Popen(["sway", "-c", HERE / "desktop.conf"], env=env)
-    shell = None
+    shell = clipboard = None
     try:
         # The compositor selects an unused socket. Never guess its name.
         ready = directory / "ready"
@@ -67,6 +67,21 @@ def start(directory):
             or not (directory.parent / display).is_socket()
         ):
             raise RuntimeError("Invalid nested display")
+        # Forward paste requests only while both exact session sockets exist.
+        # The optional helper never writes to the host clipboard.
+        bridge = Path(env["MACNCHEEZ_ROOT"]) / "desktop-bin/mc-clipboard"
+        if env.get("MACNCHEEZ_CLIPBOARD") != "0" and os.access(bridge, os.X_OK):
+            clipboard = sp.Popen(
+                [
+                    bridge,
+                    directory.parent / env["WAYLAND_DISPLAY"],
+                    directory.parent / display,
+                ],
+                env=env,
+                stdin=sp.DEVNULL,
+                stdout=sp.DEVNULL,
+                stderr=sp.DEVNULL,
+            )
         env.update(WAYLAND_DISPLAY=display, SWAYSOCK=ipc)
         # Only the private bus created by the session launcher is updated.
         sp.run(
@@ -85,9 +100,12 @@ def start(directory):
             ["python3", "-Es", HERE / "shell.py"], env=env, cwd=Path.home()
         )
         while compositor.poll() is None and shell.poll() is None:
+            if clipboard and clipboard.poll() is not None:
+                clipboard = None
             time.sleep(0.25)
         return shell.poll() or 0
     finally:
+        finish(clipboard)
         finish(shell)
         finish(compositor)
 

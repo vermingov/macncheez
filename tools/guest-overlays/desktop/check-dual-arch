@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise the real .app launcher with thin slices and a universal Mach-O.
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+rt="$root/runtime/opt/darling"
+echo_bin="$rt/libexec/darling/bin/echo"
+tmp=$(mktemp -d /tmp/mc-cpu.XXXXXXXX)
+cleanup() {
+    chmod -R u+rwX "$tmp"
+    rm -r -- "$tmp"
+}
+trap cleanup EXIT
+unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS DPREFIX DARLING_NONROOT
+export HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_DATA_HOME="$tmp/data"
+export MACNCHEEZ_ROOT="$root" PATH="$rt/bin:$PATH"
+for cpu in x86_64 arm64 universal; do
+    bundle="$tmp/CPU $cpu.app"
+    binary="$bundle/Contents/MacOS/CPU Test"
+    mkdir -p "$(dirname "$binary")"
+    printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>CPU Test</string></dict></plist>' > "$bundle/Contents/Info.plist"
+    if [[ $cpu == universal ]]; then
+        cp "$echo_bin" "$binary"
+    else
+        llvm-lipo -thin "$cpu" "$echo_bin" -output "$binary"
+    fi
+    chmod 755 "$binary"
+    output=$(timeout 45 xvfb-run -a "$here/../macncheez" run "$bundle" "hello $cpu")
+    grep -Fxq "hello $cpu" <<<"$output"
+    echo "PASS  $cpu Mach-O via the desktop launcher"
+done

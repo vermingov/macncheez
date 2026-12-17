@@ -9,18 +9,22 @@ rt=${DARLING_ROOT:-"$base/runtime/opt/darling/libexec/darling"}
 sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
 catalog="$base/desktop-catalog"
 mkdir -p "$catalog"
-tmp=$(mktemp -d "$catalog/.compile.XXXXXXXX")
+ulimit -c 0
+tmp=$(mktemp -d /tmp/mc-build.XXXXXXXX)
 trap 'rm -f -- "$tmp/app.o"; rmdir "$tmp"' EXIT
-for app in Calculator Stopwatch Converter FinderLink; do
-    dest="$catalog/$app.app/Contents"
-    mkdir -p "$dest/MacOS"
+compile() {
     clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE \
         -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers" \
         -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include" \
-        -ferror-limit=3 -c "$here/$app.m" -o "$tmp/app.o"
+        -ferror-limit=3 -c "$here/$1.m" -o "$tmp/app.o"
+}
+for app in Calculator Stopwatch Converter FinderLink Appearance Browser; do
+    dest="$catalog/$app.app/Contents"
+    mkdir -p "$dest/MacOS"
+    compile "$app"
     ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
         -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc \
-        -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation \
+        -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation -framework CoreServices -framework CoreFoundation \
         "$tmp/app.o" -o "$dest/MacOS/$app"
     python3 -I - "$app" "$dest" <<'PY'
 import plistlib, pathlib, sys
@@ -31,3 +35,27 @@ with (pathlib.Path(dest) / "Info.plist").open("wb") as file:
         CFBundleShortVersionString="1.0", NSHighResolutionCapable=True, NSPrincipalClass="NSApplication"), file)
 PY
 done
+
+# Keep the original MacnCheez AppKit available under a private re-export.
+compile DesktopAppearance
+fw=/System/Library/Frameworks/AppKit.framework/Versions/C
+dest="$catalog/Appearance.app/Contents/Frameworks"
+mkdir -p "$dest"
+cp "$rt$fw/AppKit" "$dest/HostUI"
+# LLVM's install-name tool cannot handle LC_REEXPORT_DYLIB. Use our
+# runtime's cctools in a disposable prefix, never a running desktop.
+(
+    unset DARLING_NONROOT
+    export DPREFIX="$tmp/prefix" DARLING_ROOTLESS=1
+    darling="$(realpath "$rt/../../bin/darling")"
+    trap '"$darling" shutdown </dev/null >/dev/null 2>&1 || true; chmod -R u+rwX "$tmp"/prefix*; rm -rf -- "$tmp"/prefix*' EXIT
+    timeout 30 "$darling" shell /usr/bin/install_name_tool -id "$fw/HostUI" "/Volumes/SystemRoot$dest/HostUI" </dev/null
+)
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
+    -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc \
+    -F"$rt/System/Library/Frameworks" -framework Foundation -framework CoreFoundation \
+    -dylib -install_name "$fw/AppKit" -current_version 1499.11 -compatibility_version 45 \
+    -reexport_library "$dest/HostUI" "$tmp/app.o" -o "$dest/AppKit"
+
+"$here/build-web"
+"$here/build-links"
