@@ -1,0 +1,23 @@
+--- a/AppKit/Wayland.backend/WaylandWindow.m
++++ b/AppKit/Wayland.backend/WaylandWindow.m
+@@ -1320,9 +1320,10 @@
+     }
+ }
+
+-// The compositor's own shortcuts (switching workspaces, for instance) must not take keys away from a
+-// fullscreen game; the protocol needs both the surface and the seat.
++// A native fullscreen window shares the host desktop. Keep the compositor's
++// window, workspace and recovery keys available even when the guest hangs.
+ - (void) updateShortcutsInhibitor {
++#ifdef MACNCHEEZ_NESTED_SHORTCUTS
+     BOOL inhibit = !_invalidated && _mapped && _fullscreenReported && _surface != NULL &&
+                    _display->_shortcutsInhibitManager != NULL && [_display seat] != NULL;
+     if (inhibit && _shortcutsInhibitor == NULL) {
+@@ -1337,6 +1338,7 @@
+                     WL_MARSHAL_FLAG_DESTROY);
+         _shortcutsInhibitor = NULL;
+     }
++#endif
+ }
+
+ - (void) updateTitle {
