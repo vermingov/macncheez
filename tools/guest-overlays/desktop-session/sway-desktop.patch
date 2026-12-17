@@ -1,0 +1,101 @@
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -7,0 +8 @@
++#include <wlr/backend/wayland.h>
+@@ -532,0 +534,5 @@
++	}
++
++	if (wlr_output_is_wl(wlr_output)) {
++		wlr_wl_output_set_title(wlr_output, "MacnCheez Desktop");
++		wlr_wl_output_set_app_id(wlr_output, "macncheez-desktop");
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -243,0 +244,5 @@
++	for (int i = 0; i < 3; i++) {
++		if (con->title_bar.controls[i]) {
++			sway_text_node_set_background(con->title_bar.controls[i], colors->background);
++		}
++	}
+@@ -343,0 +349,18 @@
++	}
++
++	if (con->view) {
++		float colors[3][4] = {
++			{1, .37, .36, 1}, {1, .74, .26, 1}, {.15, .78, .25, 1},
++		};
++		for (int i = 0; i < 3; i++) {
++			struct sway_text_node *dot = con->title_bar.controls[i];
++			if (!dot) {
++				dot = sway_text_node_create(con->title_bar.tree, "●", colors[i], false);
++				con->title_bar.controls[i] = dot;
++			}
++			if (dot) {
++				wlr_scene_node_set_enabled(dot->node, width >= 78);
++				wlr_scene_node_set_position(dot->node,
++					19 + 21 * i - dot->width / 2, (height - dot->height) / 2);
++			}
++		}
+--- a/include/sway/tree/container.h
++++ b/include/sway/tree/container.h
+@@ -81,0 +82 @@
++		struct sway_text_node *controls[3];
+--- a/sway/input/seatop_default.c
++++ b/sway/input/seatop_default.c
+@@ -16,0 +17,2 @@
++#include "sway/tree/root.h"
++#include "sway/tree/arrange.h"
+@@ -369,0 +372,25 @@
++	}
++
++	// Handle the three server-side titlebar controls before starting a drag.
++	if (titlebar_left_btn_pressed && state == WL_POINTER_BUTTON_STATE_PRESSED &&
++			cont->view && is_floating_or_child && !is_fullscreen_or_child &&
++			cont->current.border == B_NORMAL && cont->title_width >= 78) {
++		double x = cursor->cursor->x - cont->current.x;
++		double y = cursor->cursor->y - cont->current.y;
++		if (x >= 9 && x < 72 && y >= 0 && y < container_titlebar_height()) {
++			if (x < 30) {
++				view_close(cont->view);
++			} else if (x < 51) {
++				if (cont->scratchpad) {
++					root_scratchpad_hide(cont);
++				} else {
++					root_scratchpad_add_container(cont, NULL);
++				}
++			} else {
++				seat_set_focus(seat, &cont->node);
++				container_set_fullscreen(cont, FULLSCREEN_WORKSPACE);
++				arrange_root();
++			}
++			transaction_commit_dirty();
++			return;
++		}
+--- a/sway/desktop/xdg_shell.c
++++ b/sway/desktop/xdg_shell.c
+@@ -18,0 +19 @@
++#include "sway/tree/root.h"
+@@ -384,0 +386,14 @@
++static void handle_request_minimize(struct wl_listener *listener, void *data) {
++	struct sway_xdg_shell_view *xdg =
++		wl_container_of(listener, xdg, request_minimize);
++	struct sway_container *con = xdg->view.container;
++	if (con && con->pending.workspace && container_is_floating(con)) {
++		if (con->scratchpad) {
++			root_scratchpad_hide(con);
++		} else {
++			root_scratchpad_add_container(con, NULL);
++		}
++		transaction_commit_dirty();
++	}
++}
++
+@@ -466,0 +482 @@
++	wl_list_remove(&xdg_shell_view->request_minimize.link);
+@@ -507,0 +524,3 @@
++	xdg_shell_view->request_minimize.notify = handle_request_minimize;
++	wl_signal_add(&toplevel->events.request_minimize,
++			&xdg_shell_view->request_minimize);
+--- a/include/sway/tree/view.h
++++ b/include/sway/tree/view.h
+@@ -140,0 +141 @@
++	struct wl_listener request_minimize;

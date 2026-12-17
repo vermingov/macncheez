@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+mkdir -p "$root/build" "$root/desktop-bin"
+build=$(mktemp -d "$root/build/desktop-sway.XXXXXXXX")
+cd "$build"
+curl --fail --location --silent --show-error https://codeload.github.com/swaywm/sway/tar.gz/refs/tags/1.12 -o sway.tar.gz
+echo '29ca7caac960d13e02d8213418d91a5422c7c23102a283ceab944c57c5e1efcf  sway.tar.gz' | sha256sum --check
+tar -xzf sway.tar.gz
+cd sway-1.12
+patch -p1 < "$here/sway-desktop.patch"
+meson setup --buildtype=release -Dwerror=false -Dc_args=-Wno-error=switch \
+    -Dman-pages=disabled -Dtray=disabled -Dswaybar=false -Dswaynag=false build
+ninja -C build -j"${JOBS:-6}" sway/sway swaymsg/swaymsg
+build/sway/sway -C -c "$here/desktop.conf"
+install -m755 build/sway/sway build/swaymsg/swaymsg "$root/desktop-bin/"
+install -m644 LICENSE "$root/desktop-bin/Sway-LICENSE"

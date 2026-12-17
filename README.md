@@ -9,6 +9,10 @@ Development happens on [cheese](https://github.com/vermingov/macncheez/tree/chee
 The underlying runtime, environment variables and compatibility paths retain
 their upstream names.
 
+## MacnCheez Desktop
+
+Use the optional [MacnCheez Desktop](tools/guest-overlays/desktop-session/README.md) to run Mac applications in a separate Wayland window with Finder, a Dock, System Settings and a local Mac app catalog. The desktop launcher is `macncheez desktop`.
+
 ## Launch a Mac application
 
 Follow the [runtime and guest overlay instructions](tools/guest-overlays/README.md).

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 case ${1:-} in
-    --help|-h|'') echo 'Usage: macncheez [run] /path/to/Example.app [arguments...]'; exit 0 ;;
+    --help|-h|'') echo 'Usage: macncheez desktop OR macncheez [run] /path/to/Example.app [arguments...]'; exit 0 ;;
+    desktop) exec "$(dirname "$(readlink -f "$0")")/desktop-session/session" ;;
     run) shift ;;
 esac
 [[ $# -ge 1 ]] || { echo 'Missing application bundle.' >&2; exit 2; }

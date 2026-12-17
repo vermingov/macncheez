@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+core=${DARLING_SRC:-"$base/build/roblox-mac/core"}
+out=${DARLING_BUILD:-"$base/build/roblox-mac/out"}
+rt=${DARLING_ROOT:-"$base/runtime/opt/darling/libexec/darling"}
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+catalog="$base/desktop-catalog"
+mkdir -p "$catalog"
+tmp=$(mktemp -d "$catalog/.compile.XXXXXXXX")
+trap 'rm -f -- "$tmp/app.o"; rmdir "$tmp"' EXIT
+for app in Calculator Stopwatch Converter FinderLink; do
+    dest="$catalog/$app.app/Contents"
+    mkdir -p "$dest/MacOS"
+    clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE \
+        -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers" \
+        -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include" \
+        -ferror-limit=3 -c "$here/$app.m" -o "$tmp/app.o"
+    ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
+        -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc \
+        -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation \
+        "$tmp/app.o" -o "$dest/MacOS/$app"
+    python3 -I - "$app" "$dest" <<'PY'
+import plistlib, pathlib, sys
+app, dest = sys.argv[1:]
+with (pathlib.Path(dest) / "Info.plist").open("wb") as file:
+    plistlib.dump(dict(CFBundleName=app, CFBundleExecutable=app, CFBundlePackageType="APPL",
+        CFBundleIdentifier="org.macncheez."+app.lower(), CFBundleVersion="1",
+        CFBundleShortVersionString="1.0", NSHighResolutionCapable=True, NSPrincipalClass="NSApplication"), file)
+PY
+done
