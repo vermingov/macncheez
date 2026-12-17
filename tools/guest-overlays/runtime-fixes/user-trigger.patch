@@ -1,0 +1,14 @@
+diff --git a/src/common/kevent.c b/src/common/kevent.c
+--- a/src/common/kevent.c
++++ b/src/common/kevent.c
+@@ -242,5 +242,9 @@
+             rv = filt->kn_enable(filt, kn);
+         dbg_printf("kn_enable returned %d", rv);
+-    } else if (!(src->flags & EV_ADD) && (src->flags == 0 || src->flags & EV_RECEIPT)) {
++    } else if (!(src->flags & EV_ADD) &&
++            (src->flags == 0 || src->flags & EV_RECEIPT ||
++             (src->filter == EVFILT_USER && src->flags == EV_CLEAR))) {
++        /* A user change may repeat EV_CLEAR when posting NOTE_TRIGGER.
++         * EV_CLEAR controls delivery and must not suppress the update. */
+         kn->kev.udata = src->udata;
+         rv = filt->kn_modify(filt, kn, src);

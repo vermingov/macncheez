@@ -1,0 +1,60 @@
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/getsockopt.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/getsockopt.c
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/getsockopt.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/getsockopt.c
+@@ -69,4 +69,29 @@
+ 		return sockopt_extra_get_flag(fd, level, optname, optval, optlen);
+ 
++	// Darwin netinet/in.h IP_DONTFRAG is a boolean. Linux uses a discovery
++	// mode instead. The default per-route policy is not a request to force DF.
++	enum { BSD_IP_DONTFRAG = 28, LINUX_IP_MTU_DISCOVER = 10,
++	       LINUX_IP_PMTUDISC_DONT = 0, LINUX_IP_PMTUDISC_DO = 2 };
++	if (level == 0 && optname == BSD_IP_DONTFRAG)
++	{
++		int mode, len = sizeof(mode);
++		if (!optlen || !optval)
++			return -EFAULT;
++		if (*optlen < 0)
++			return -EINVAL;
++#ifdef __NR_socketcall
++		ret = LINUX_SOCKETCALL(LINUX_SYS_GETSOCKOPT, fd, 0, LINUX_IP_MTU_DISCOVER, &mode, &len, 0);
++#else
++		ret = LINUX_SYSCALL(__NR_getsockopt, fd, 0, LINUX_IP_MTU_DISCOVER, &mode, &len);
++#endif
++		if (ret < 0)
++			return errno_linux_to_bsd(ret);
++		int enabled = mode == LINUX_IP_PMTUDISC_DO;
++		if (*optlen > (int)sizeof(enabled))
++			*optlen = sizeof(enabled);
++		memcpy(optval, &enabled, *optlen);
++		return 0;
++	}
++
+ 	linux_level = level;
+ 	linux_optname = optname;
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/setsockopt.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/setsockopt.c
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/setsockopt.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/setsockopt.c
+@@ -119,4 +119,23 @@
+ 	}
+ 
++	// Darwin netinet/in.h IP_DONTFRAG is a boolean. Linux uses a discovery
++	// mode instead. The default per-route policy is not a request to force DF.
++	enum { BSD_IP_DONTFRAG = 28, LINUX_IP_MTU_DISCOVER = 10,
++	       LINUX_IP_PMTUDISC_DONT = 0, LINUX_IP_PMTUDISC_DO = 2 };
++	if (level == 0 && optname == BSD_IP_DONTFRAG)
++	{
++		if (optlen < (int)sizeof(int))
++			return -EINVAL;
++		if (!optval)
++			return -EFAULT;
++		int mode = *(const int*)optval ? LINUX_IP_PMTUDISC_DO : LINUX_IP_PMTUDISC_DONT;
++#ifdef __NR_socketcall
++		ret = LINUX_SOCKETCALL(LINUX_SYS_SETSOCKOPT, fd, 0, LINUX_IP_MTU_DISCOVER, &mode, sizeof(mode), 0);
++#else
++		ret = LINUX_SYSCALL(__NR_setsockopt, fd, 0, LINUX_IP_MTU_DISCOVER, &mode, sizeof(mode));
++#endif
++		return ret < 0 ? errno_linux_to_bsd(ret) : 0;
++	}
++
+ 	linux_level = level;
+ 	linux_optname = optname;

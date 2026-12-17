@@ -91,3 +91,39 @@ the full request, both loopback receivers should retain all 1,024 datagrams
 before the first read. The explicit 32 KiB request should read back as
 65,536 bytes on Linux. Each socket is closed after the test. The loopback
 test models a delayed consumer and cannot establish Internet latency.
+
+## User event wake-ups and IPv4 fragmentation
+
+Apply the following patches from the repository root before building
+libsystem_kernel. They are independent of the optional receive queue change.
+
+```sh
+set -e
+fixes="$PWD/tools/guest-overlays/runtime-fixes"
+git -C src/external/libkqueue apply --check "$fixes/user-trigger.patch"
+git -C src/external/xnu apply --check "$fixes/ip-dontfrag.patch"
+git -C src/external/libkqueue apply "$fixes/user-trigger.patch"
+git -C src/external/xnu apply "$fixes/ip-dontfrag.patch"
+```
+
+The Darwin `sys/event.h` contract makes `NOTE_TRIGGER` activate a user
+event. A change that repeats `EV_CLEAR` used to return success without
+invoking the filter. The queue now processes that change, wakes the waiter
+and clears the event on delivery. The caller's timeout stays intact.
+
+Darwin's `netinet/in.h` defines `IP_DONTFRAG` as a boolean. The Linux
+[IP_MTU_DISCOVER interface](https://man7.org/linux/man-pages/man2/IP_MTU_DISCOVER.2const.html)
+accepts a mode. The patch maps explicit on and off requests to
+`IP_PMTUDISC_DO` and `IP_PMTUDISC_DONT`. Reading the default per-route
+setting reports false. The host route settings stay unchanged.
+
+Build `test-user-trigger.c` and `test-ip-dontfrag.c` as guest executables
+against the Darwin SDK and libSystem. Run them in a disposable prefix using
+the rebuilt library. The first test posts from a second thread, checks both
+zero flags and repeated `EV_CLEAR`, and verifies that no second event is
+pending. The second checks the default, repeated enables, disable and a
+short input buffer. Both must exit zero. The first test previously timed
+out on the first repeated `EV_CLEAR` and exited 4.
+
+To revert, apply each patch with `git apply --reverse` in its submodule
+and rebuild the library.
