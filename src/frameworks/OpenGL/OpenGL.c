@@ -2666,15 +2666,22 @@ static CGLError flushDrawable(CGLContextObj context) {
     pthread_mutex_unlock(&g_bindingMutex);
     if (!bound_here)
         return kCGLBadContext;
-    glFinish();
-    // Re-check after glFinish() in case CGLDestroyWindow cleared the surface concurrently
+    // Keep CPU-visible buffer drawables synchronous. Wayland window buffers
+    // are presented by EGL, which handles their ownership and synchronization.
+    // Submit before pacing so rendering can run during the wait.
+    int buffer = isBufferSurface(context, surf);
+    if (context->paced && !buffer)
+        glFlush();
+    else
+        glFinish();
+    // CGLDestroyWindow can clear the surface while commands are submitted.
     EGLSurface surf_after = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf_after == EGL_NO_SURFACE || surf_after != surf) {
         return kCGLNoError;
     }
     // A pixel buffer or an off-screen buffer is not shown anywhere: flushing it only finishes the rendering (which
     // also copies the off-screen buffer's contents to the client's memory, see override_glFinish).
-    if (isBufferSurface(context, surf))
+    if (buffer)
         return kCGLNoError;
     if (context->paced)
         cgl_swap_pace(&context->pacer, context->swap_interval);

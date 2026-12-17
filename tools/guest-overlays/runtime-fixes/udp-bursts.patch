@@ -1,0 +1,39 @@
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
+index 17293f5..a321f66 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
+@@ -15,6 +15,23 @@
+
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/kernel_control.h>
+
++#ifdef MACNCHEEZ_UDP_BURSTS
++#include <darling/emulation/xnu_syscall/bsd/impl/network/getsockopt.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/network/setsockopt.h>
++
++// Give UDP readers headroom for bursts while the consumer is busy. Linux
++// doubles SO_RCVBUF for accounting. Respect larger defaults and host limits.
++// A later application request can still resize this socket normally.
++static void size_udp_queue(int fd)
++{
++    int current = 0, len = sizeof(current);
++    const int request = 2 * 1024 * 1024;
++    if (sys_getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &current, &len) == 0 &&
++        len == sizeof(current) && current < 2 * request)
++        (void)sys_setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &request, sizeof(request));
++}
++#endif
++
+ long sys_socket(int domain, int type, int protocol)
+ {
+ 	int ret;
+@@ -71,5 +88,10 @@ long sys_socket(int domain, int type, int protocol)
+ 	ret = nofile_limit_check_new(ret);
+ 	if (ret >= 0)
+ 		nosigpipe_created(ret);
++#ifdef MACNCHEEZ_UDP_BURSTS
++	if (ret >= 0 && (domain == PF_INET || domain == PF_INET6) &&
++		type == SOCK_DGRAM && (protocol == 0 || protocol == 17 /* UDP */))
++		size_udp_queue(ret);
++#endif
+ 	return ret;
+ }

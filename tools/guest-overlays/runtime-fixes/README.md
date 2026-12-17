@@ -1,6 +1,6 @@
-# Kernel and Metal source patches
+# Kernel and graphics changes
 
-These patches target the libkqueue and Indium revisions pinned by this branch.
+The queue and shader patches target the libkqueue and Indium revisions pinned by this branch.
 Apply them inside the submodules before configuring a full x86-64 build.
 The standalone Wayland overlay does not build these libraries.
 
@@ -46,3 +46,48 @@ Build Indium with its test suite and run `ctest -R '^air-calls$' --output-on-fai
 in its build directory. The authored helper cases check matching integer
 pointers and rejection of an integer and float pair. No application shaders
 are needed.
+
+## Wayland swap latency
+
+The OpenGL framework submits commands before pacing the Wayland swap.
+Window buffers can keep rendering while the caller works on the next frame.
+Off-screen and pixel buffers retain the completion wait before CPU readback.
+Other backends keep their previous behavior. The change leaves the Metal
+import and return fences in place.
+
+Build `test-wayland-swap.m` as a guest executable with AppKit, Foundation
+and OpenGL and run it inside a private Wayland compositor. It draws twenty
+blended rectangles, checks warm-up pixels, and times 120 swaps with 2 ms
+of independent work per frame. A final completion wait counts outstanding
+work toward total time. Compare median and p95 submission time on the same
+display and GPU. The throughput metric counts submissions and does not
+measure displayed game frames.
+
+Also run Cocotron's `tests/nsopenglcontext-draw-buffer-after-view.m` and
+the `basic`, `resize`, `pool`, `sync`, `inflight` and `mixed` scenarios of
+`tests/quartzcore-metal-zero-copy.m` with DMA-BUF sharing enabled.
+
+## Optional UDP receive queues
+
+For a private build handling bursts, apply `udp-bursts.patch` to the XNU
+submodule and define `MACNCHEEZ_UDP_BURSTS` for the emulation target when
+compiling libsystem_kernel. The default build is unchanged.
+
+```sh
+fix="$PWD/tools/guest-overlays/runtime-fixes/udp-bursts.patch"
+git -C src/external/xnu apply --check "$fix" &&
+    git -C src/external/xnu apply "$fix"
+```
+
+The option requests 2 MiB for a new IPv4 or IPv6 UDP socket when its default
+queue is smaller than the corresponding Linux accounting limit. Linux can
+cap the request and reports twice the requested size for bookkeeping.
+See [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html).
+An application can still replace the default with its own SO_RCVBUF setting.
+This change does not alter global sysctls, connection timeouts or routing.
+
+Compile `test-udp-bursts.c` as a guest executable. On a host accepting
+the full request, both loopback receivers should retain all 1,024 datagrams
+before the first read. The explicit 32 KiB request should read back as
+65,536 bytes on Linux. Each socket is closed after the test. The loopback
+test models a delayed consumer and cannot establish Internet latency.
