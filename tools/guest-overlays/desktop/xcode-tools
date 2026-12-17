@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run the developer tools on a locally supplied, read-only Xcode image."""
 
+import fcntl
 import os
 import plistlib
 import resource
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -46,16 +48,94 @@ def command(dev, tool, args):
     raise ValueError("Choose clang, clang++, run <executable>, xcodebuild or shell.")
 
 
+def project_tool(base, darling, args):
+    """Keep xcodebuild preferences across invocations, away from Desktop."""
+    install = base / "xcode-5.1.1"
+    app = Path(os.environ.get("MACNCHEEZ_XCODE_APP", install / "Xcode.app"))
+    if not (app / "Contents/Developer/usr/bin/xcodebuild").is_file():
+        raise ValueError("Set MACNCHEEZ_XCODE_APP to the extracted Xcode 5.1.1 app.")
+    dev = Path("/Volumes/SystemRoot" + str(app.resolve())) / "Contents/Developer"
+    runtime = base / "build/legacy-runtime"
+    state = install / "profile"
+    state.mkdir(parents=True, mode=0o700, exist_ok=True)
+    prefix = state / "guest"
+    env = dict(os.environ, HOME=str(state), DPREFIX=str(prefix), DARLING_ROOTLESS="1")
+    env.pop("DARLING_NONROOT", None)
+    if args[0] == "license":
+        if len(args) != 1 or not sys.stdin.isatty() or not sys.stdout.isatty():
+            raise ValueError("Run macncheez xcode license interactively in a terminal.")
+        # sudo is the guest's utility. Never run the Linux launcher as root.
+        cmd = ["/usr/bin/sudo", dev / "usr/bin/xcodebuild", "-license"]
+    else:
+        cmd = command(dev, args[0], args[1:])
+    fw = "System/Library/Frameworks/Foundation.framework/Versions/C"
+    overlays = {
+        "Foundation": fw,
+        "MCFoundation": fw,
+        "libdispatch.dylib": "usr/lib/system",
+        "textutil": "usr/bin",
+    }
+
+    def stop():
+        sp.run(
+            [darling, "shutdown"],
+            env=env,
+            stdin=sp.DEVNULL,
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+
+    with (state / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("The Xcode guest is already in use.") from None
+        try:
+            if not (prefix / "usr").exists():
+                sp.run(
+                    [darling, "shell", "/usr/bin/true"],
+                    stdin=sp.DEVNULL,
+                    env=env,
+                    timeout=30,
+                    check=True,
+                )
+                stop()
+            for name, folder in overlays.items():
+                target = prefix / folder / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    dir=target.parent, delete=False
+                ) as tmp:
+                    try:
+                        shutil.copy2(runtime / name, tmp.name)
+                        os.replace(tmp.name, target)
+                    finally:
+                        Path(tmp.name).unlink(missing_ok=True)
+            return sp.run(
+                [darling, "shell", "/usr/bin/env", f"DEVELOPER_DIR={dev}", *cmd],
+                env=env,
+                check=False,
+            ).returncode
+        finally:
+            stop()
+
+
 def main(args):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if not args or args[0] in ("-h", "--help"):
-        print("Usage: macncheez xcode {clang|clang++|run|shell|xcodebuild} [args...]")
         print(
-            "Uses ~/Downloads/xcode_5.1.1.dmg or MACNCHEEZ_XCODE_DMG. Use relative project paths."
+            "Usage: macncheez xcode {clang|clang++|run|shell|xcodebuild|license} [args...]"
+        )
+        print(
+            "Uses ~/Downloads/xcode_5.1.1.dmg or MACNCHEEZ_XCODE_DMG. Use relative project paths. xcodebuild and license require an extracted app."
         )
         return 0
     base = Path(os.environ.get("MACNCHEEZ_ROOT", Path(__file__).resolve().parents[4]))
     darling = base / "runtime/opt/darling/bin/darling"
+    if args[0] in ("license", "xcodebuild"):
+        return project_tool(base, darling, args)
     image = Path(
         os.environ.get("MACNCHEEZ_XCODE_DMG", Path.home() / "Downloads/xcode_5.1.1.dmg")
     )

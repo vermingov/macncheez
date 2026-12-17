@@ -1,0 +1,76 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build in a private directory. Never modify the shared guest libraries.
+set -euo pipefail
+src=$(dirname "$(realpath "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$src/../../../../..")}
+root=$base/runtime/opt/darling/libexec/darling
+rb=${MACNCHEEZ_BUILD:-$base/build/roblox-mac}
+dest=${1:-$base/build/legacy-runtime}
+mkdir -p "$dest"
+dest=$(realpath "$dest")
+work=$(mktemp -d "$dest/.build.XXXXXXXX")
+cmd=$base/runtime/opt/darling/bin/darling
+export DPREFIX=$work/guest DARLING_ROOTLESS=1 HOME=$work XDG_DATA_HOME=$work/data XDG_RUNTIME_DIR=$work
+unset DARLING_NONROOT WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK
+cleanup() {
+    "$cmd" shutdown </dev/null >/dev/null 2>&1 || :
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+cd "$work"
+core="$rb/core";out="$rb/out";d="$core/src/external/libdispatch"
+build=$work
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+defs=(-Dtypeof=__typeof__ -DPRIVATE -D__PTHREAD_EXPOSE_INTERNALS__ -D__BLOCKS__ -DDISPATCH_USE_DTRACE=0 -DNeXT_RUNTIME=1 -DNS_RETURNS_INNER_POINTER= -DDISPATCH_USE_INTERNAL_WORKQUEUE=0 -DDISPATCH_USE_KEVENT_WORKQUEUE=0 -DDISPATCH_USE_KEVENT_WORKLOOP=0 -DHAVE_PTHREAD_WORKQUEUE_QOS=0 -DVOUCHER_USE_MACH_VOUCHER=0 -DDISPATCH_USE_WORKQUEUE_NARROWING=0 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 -DDARLING -D_DARWIN_C_SOURCE -D__DARWIN_UNIX03)
+inc=(-I"$d" -I"$d/private" -I"$d/src" -I"$build" -I"$core/src/include" -I"$core/framework-include" -I"$core/basic-headers" -I"$core/$sdk" -I"$out/$sdk" -I"$(clang -print-resource-dir)/include")
+for def in protocol firehose/firehose firehose/firehose_reply;do
+ "$out/build-mig" -arch x86_64 -target x86_64-apple-darwin "${defs[@]}" "${inc[@]}" -sheader "${def##*/}Server.h" "$d/src/$def.defs" >mig.log 2>&1 || { tail -12 mig.log;exit 1; }
+done
+cp libdispatch_internal_protocol.h protocol.h;cp firehoseReply.h firehose_reply.h
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -fPIC -Wno-everything "${defs[@]}" "${inc[@]}")
+sed 's/if (dqai.dqai_concurrent) {$/if (dqai.dqai_concurrent || legacy) {/' "$d/src/queue.c" >queue.c
+[[ $(grep -Fc "if (dqai.dqai_concurrent || legacy) {" queue.c) == 1 ]] || exit 1
+"${cc[@]}" -c queue.c -o queue.o 2>cc.log || { head -18 cc.log;exit 1; }
+for f in $(awk '/^set\(dispatch_SRCS/{p=1;next} p&&/^\)/{exit} p&&($1~/^(src|resolver)\// && $1!="src/queue.c"){print $1}' "$d/CMakeLists.txt") libdispatch_internal_protocol{User,Server}.c;do
+    extra=()
+    file="$d/$f"
+    [[ $f != libdispatch* ]] || file=$f
+    if [[ $file == *.cpp ]]; then
+        extra=(-I"$core/Developer/Toolchains/XcodeDefault.xctoolchain/usr/include/c++/v1" -fno-exceptions -std=c++11 -D_Bool=bool)
+    fi
+    "${cc[0]}" "${extra[@]}" "${cc[@]:1}" -c "$file" -o "${f//\//_}.o"
+done
+timeout 15 "$cmd" shell /usr/bin/ld -syslibroot "$root" -arch x86_64 -dylib -macosx_version_min 10.15 -install_name /usr/lib/system/libdispatch.dylib -compatibility_version 1 -current_version 1 *.o "$root"/usr/lib/system/lib{system_c,system_kernel,system_malloc,system_blocks,system_pthread,dyld,system_duct,unwind,system_platform,compiler_rt}.dylib -upward_library "$root"/usr/lib/libobjc.A.dylib -order_file "$d/xcodeconfig/libdispatch.order" -alias_list "$d/xcodeconfig/libdispatch.aliases" -o libdispatch.dylib </dev/null >real.log 2>&1 || { tail -9 real.log;exit 1; }
+fw=/System/Library/Frameworks/Foundation.framework/Versions/C
+cp "$root$fw/Foundation" MCFoundation
+"$cmd" shell /usr/bin/install_name_tool -id "$fw/MCFoundation" "/Volumes/SystemRoot$work/MCFoundation" </dev/null
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -Wno-protocol -Wno-mismatched-parameter-types -fblocks -DDARLING -D_DARWIN_C_SOURCE  -fobjc-exceptions -Wno-deprecated-declarations -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers" -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains
+    -platform_version macos 26.4 26.4 -syslibroot "$root" -L"$root/usr/lib"
+    -lSystem -lobjc -F"$root/System/Library/Frameworks" -framework CoreFoundation)
+"${cc[@]}" -c "$src/Observation.m" -o Observation.o
+"${ld[@]}" -dylib -install_name "$fw/Foundation" -current_version 2500 -compatibility_version 300 -reexport_library "$work/MCFoundation" Observation.o -o Foundation
+for f in check-runtime textutil; do
+    "${cc[@]}" -c "$src/$f.m" -o "$f.o"
+    "${ld[@]}" -U _NSAllocateCollectable -U _NSReallocateCollectable -framework Foundation -framework AppKit "$f.o" -o "$f"
+done
+# Check the same guest paths used by the command launcher before publishing.
+"$cmd" shutdown </dev/null
+mkdir -p "$DPREFIX$fw" "$DPREFIX/usr/lib/system" "$DPREFIX/usr/bin"
+install -m755 Foundation MCFoundation "$DPREFIX$fw/"
+install -m755 libdispatch.dylib "$DPREFIX/usr/lib/system/"
+install -m755 textutil "$DPREFIX/usr/bin/"
+timeout 20 "$cmd" exec "$work/check-runtime" </dev/null
+printf '%s\n' '{\rtf1\ansi Test document}' > sample.rtf
+for mode in -cat -convert; do
+    timeout 15 "$cmd" shell /usr/bin/textutil "$mode" txt -stdout "/Volumes/SystemRoot$work/sample.rtf" </dev/null | grep -q 'Test document'
+done
+printf 'plain text' > bad.rtf
+if timeout 15 "$cmd" shell /usr/bin/textutil -convert txt -stdout "/Volumes/SystemRoot$work/bad.rtf" </dev/null; then
+    echo "Expected malformed input to fail" >&2
+    exit 1
+else
+    [[ $? == 65 ]]
+fi
+install -m 755 Foundation MCFoundation libdispatch.dylib check-runtime textutil "$dest/"
