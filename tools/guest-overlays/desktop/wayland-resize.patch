@@ -1,0 +1,16 @@
+--- a/AppKit/Wayland.backend/WaylandWindow.m
++++ b/AppKit/Wayland.backend/WaylandWindow.m
+@@ -2179,8 +2179,12 @@
+                                  inRect: NSMakeRect(0, 0,
+                                                     _frame.size.width,
+                                                     _frame.size.height)];
+-    if (firstConfigure || sized || decorationChanged)
++    if (firstConfigure || decorationChanged)
+         [delegate display];
++    else if (sized)
++        // frameChanged: already invalidated the view tree. Queue a normal display
++        // pass so an arriving layer update can paint with the new size in one pass.
++        [delegate setViewsNeedDisplay: YES];
+     else if (activationChanged)
+         [self flushBuffer];
+     if (activationChanged && activated) {

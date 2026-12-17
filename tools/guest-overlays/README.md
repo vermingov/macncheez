@@ -2,6 +2,16 @@
 
 This branch builds selected frameworks against a private Darling installation at revision fdb097292dcbbd89ac3bfc3816b2846006d3a406. The AVFAudio sink and CoreMedia byte replacement also participate in the corresponding CMake targets. The small build uses the same sources with public ABI declarations in place of a full SDK. It requires a disposable, unprivileged x86-64 runtime. Do not point it at a system installation.
 
+## Wayland resize
+
+The optional Wayland change keeps the first paint and changes to window decorations synchronous. On subsequent resizes the window still receives its size and expose notifications immediately. The backend queues the invalidated views for AppKit's next display pass, allowing an incoming layer update to share the redraw.
+
+For the private December 15 x86-64 runtime, initialize `src/external/cocotron` in the checkout and install GNU patch. With the guest stopped, run `darling-src/tools/guest-overlays/build.sh --wayland-resize` from the directory described below. This builds only the Wayland overlay. It checks the original backend and configure handler against the tested revisions, uses the backend's exported ivar offsets, and preserves the other architectures. To revert, stop the guest and restore `build/Wayland.original` as `Wayland` in the private AppKit Wayland backend's `Contents/MacOS` directory.
+
+For a source build, apply `desktop/wayland-resize.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies the patch to a temporary copy. It leaves the submodule checkout clean.
+
+To check the result, drag a resizable layer-backed window horizontally and diagonally, reverse direction, then stop. Verify that controls and content follow the new size and repaint completely when the drag ends. Repeat with a single maximize and restore. With a disposable Wayland display, compare the number of distinct viewport dimensions committed during the same sequence of compositor size requests. Repeated commits of one size count once until it changes.
+
 ## Build
 
 On CachyOS (rolling x86-64), use Bash, Clang, LLD, LLVM, GNU coreutils and [the Swift 6.3.3 Linux toolchain](https://download.swift.org/swift-6.3.3-release/debian12/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE-debian12.tar.gz). Extract the Debian 12 x86-64 Swift distribution with its top directory removed under `build/swift633`. Initialize Darling’s pinned Foundation and Swift submodules with `git -C darling-src submodule update --init src/external/foundation src/external/swift src/external/swift-foundation`. The build expects `build/swift633/usr/bin/swift-frontend`. Keep toolchain files outside Git. The compiler builds macOS 26 objects against the Swift interfaces in the submodule. The guest supplies the runtime, including ICU for internationalized hostnames.

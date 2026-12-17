@@ -651,6 +651,39 @@ hardware() {
     "${ldobjc[@]}" build/TestHardware.o "${deps[@]}" build/libswiftCoreAudio.dylib -o build/test-hardware
 }
 
+# The Wayland backend is a Cocotron submodule. Apply the same source change
+# to a build copy, keeping the submodule and its gitlink clean.
+wayland_resize() {
+    local backend=$frameworks/AppKit.framework/Versions/C/Resources/Backends/Wayland.backend/Contents/MacOS
+    local source="$src/../../src/external/cocotron/AppKit/Wayland.backend/WaylandWindow.m"
+    local original=build/Wayland.original
+    [[ -e $original ]] || original="$root$backend/Wayland"
+    # This category shares the nightly's internal WaylandWindow ABI.
+    echo "492e6273479eae7118d05f646787665da39b9ff106807973c5cadcebd3864ff6  $original" | sha256sum --check -
+    local method='/^- (void) configureReportDeferred: (NSNumber \*) flags {/,/^}/p'
+    sed -n "$method" "$source" | sha256sum | grep -qx '79ec328ddff6edb6da68ba7af8d1865f06d0bd2905bc14488231fd02266da933  -' ||
+        { echo 'Review changed Cocotron configure handler before building the Wayland overlay.' >&2; exit 1; }
+    patch --batch --fuzz=0 -o build/WaylandWindow.m "$source" < "$src/desktop/wayland-resize.patch"
+    {
+        sed -n '1,/\*\//p' "$source"
+        echo '#import "WaylandABI.h"'
+        echo '@implementation WaylandWindow (ResizeDisplay)'
+        sed -n "$method" build/WaylandWindow.m
+        echo '@end'
+    } >build/ResizeDisplay.m
+    "${cc[@]}" -I"$src" -I"$src/desktop" build/ResizeDisplay.m -o build/ResizeDisplay.o
+    base_library "$backend/Wayland" "$backend/WLBase" Wayland
+    "${ldobjc[@]}" -dylib -install_name "$backend/Wayland" -reexport_library "$root$backend/WLBase" \
+        build/ResizeDisplay.o -o build/Wayland
+    llvm-lipo build/Wayland.original -replace x86_64 build/Wayland -output build/Wayland.fat
+    install -m 755 build/Wayland.fat "$root$backend/Wayland"
+}
+
+if [[ ${1:-} == --wayland-resize ]]; then
+    wayland_resize
+    exit 0
+fi
+
 midi
 services
 keys
