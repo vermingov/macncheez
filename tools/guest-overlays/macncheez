@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+case ${1:-} in
+    --help|-h|'') echo 'Usage: macncheez [run] /path/to/Example.app [arguments...]'; exit 0 ;;
+    run) shift ;;
+esac
+[[ $# -ge 1 ]] || { echo 'Missing application bundle.' >&2; exit 2; }
+bundle=$(realpath -e -- "$1")
+shift
+if [[ -z ${DPREFIX:-} ]]; then
+    # Keep one stable, short socket path per canonical application location.
+    key=$(printf '%s' "$bundle" | sha256sum)
+    export DPREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/macncheez/apps/${key:0:20}"
+fi
+exec "$(dirname "$(readlink -f "$0")")/desktop/run-app" "$bundle" "$@"

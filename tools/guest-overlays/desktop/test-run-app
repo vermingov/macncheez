@@ -23,7 +23,7 @@ if env -u DISPLAY -u WAYLAND_DISPLAY "$here/run-app" "$app" --version 2>/dev/nul
     exit 1
 fi
 printf host >"$data/input"
-"$here/run-app" "$app" --noprofile --norc -c '
+"$here/../macncheez" run "$app" --noprofile --norc -c '
     set -eu
     test "$2" = "argument with spaces"
     test "$(cat "$HOME/LinuxHome/$1/input")" = host

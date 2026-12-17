@@ -1,10 +1,29 @@
-<p align=center>
-  <a href="https://darlinghq.org/">
-    <img alt="Darling logo" src="https://darlinghq.org/img/darling250.png">
-  </a>
-</p>
+# macncheez
 
----
+macncheez is a fork of [Darling](https://github.com/darlinghq/darling) for
+running compatible macOS applications on Linux. It uses the Linux desktop
+and shares files through the guest's LinuxHome and standard folders.
+
+Development happens on [cheese](https://github.com/vermingov/macncheez/tree/cheese).
+[main](https://github.com/vermingov/macncheez/tree/main) is reserved for upstream merges.
+The underlying runtime, environment variables and compatibility paths retain
+their upstream names.
+
+## Launch a Mac application
+
+Follow the [runtime and guest overlay instructions](tools/guest-overlays/README.md).
+With the built runtime on PATH, run a trusted bundle from this checkout.
+
+```bash
+tools/guest-overlays/macncheez run "/path/to/Example.app"
+```
+
+The launcher selects Wayland when a compositor is available and X11 in an
+X session. Each application path gets a separate prefix. Applications have
+your Linux filesystem permissions. Architecture and framework support vary
+by bundle.
+
+## Upstream project
 
 <p align=center>
   <a href="https://github.com/darlinghq/darling/releases/latest">

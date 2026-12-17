@@ -1,4 +1,4 @@
-# x86-64 guest framework builds
+# macncheez x86-64 guest framework builds
 
 This branch builds selected frameworks against a private Darling installation at revision fdb097292dcbbd89ac3bfc3816b2846006d3a406. The AVFAudio sink and CoreMedia byte replacement also participate in the corresponding CMake targets. The small build uses the same sources with public ABI declarations in place of a full SDK. It requires a disposable, unprivileged x86-64 runtime. Do not point it at a system installation.
 
@@ -600,8 +600,11 @@ The three shell checks for accessibility and workspace events are in this direct
 
 ## Run a bundle on the Linux desktop
 
-Use `desktop/run-app` with a trusted, compatible application and an absolute,
-dedicated `DPREFIX`. The launcher selects Darling's Wayland backend for a live
+Run `tools/guest-overlays/macncheez run /path/to/Example.app` from the repository
+root with the private runtime on PATH. The launcher selects a per-bundle prefix
+under `$XDG_DATA_HOME/macncheez/apps` (default `~/.local/share/macncheez/apps`).
+To choose your own prefix, use `desktop/run-app` with a trusted, compatible
+application and an absolute, dedicated `DPREFIX`. The launcher selects Darling's Wayland backend for a live
 Wayland socket, or its X11 backend for an X session. The compositor manages
 the individual windows. No nested display server is started. The application
 has the invoking user's filesystem access. The prefix is for application state
