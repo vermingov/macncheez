@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the original iTerm 0.11 with the MacnCheez plain-paste fix. This
+# Build the original iTerm 0.11 with the MacnCheez desktop patches. This
 # stages a universal executable and never writes to the installed runtime.
 set -euo pipefail
 ulimit -c 0
@@ -34,14 +34,14 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$work/home" "$work/data"
-cp "$src/PTYSession.m" "$work/"
+cp "$src/"{PTYSession,PTYTextView,PTYTask}.m "$work/"
 cp "$here/desktop-colors.inc" "$work/"
-for change in colors paste; do
+for change in colors paste render; do
     patch -s --batch --fuzz=0 -p1 -d "$work" < "$here/$change.patch"
 done
 
 # Mirror the pinned submodule's sources and library dependencies. Compile
-# the patched translation unit from the staging directory only.
+# the patched translation units from the staging directory only.
 sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
 mapfile -t sources < <(sed -n '/^add_darling_executable(iTerm$/,/^)/p' "$src/CMakeLists.txt" |
     grep -oE '[A-Za-z0-9_/]+\.m\b')
@@ -64,7 +64,7 @@ for arch in x86_64 arm64; do
     common=()
     for source in "${sources[@]}"; do
         file="$src/$source"
-        if [[ $source == PTYSession.m ]]; then file="$work/$source"; fi
+        if [[ -f "$work/$source" ]]; then file="$work/$source"; fi
         obj="$work/$arch/${source##*/}.o"
         "${cc[@]}" -target "$arch-apple-macos26.4" -c "$file" -o "$obj" 2>"$work/compile.log" ||
             { cat "$work/compile.log" >&2; exit 1; }

@@ -328,6 +328,14 @@ static const CGFloat FinderListIconSize = 16;
     return [self childrenOfItem:item][index];
 }
 
+// A collapsed subtree is not watched. Read its children again on demand.
+- (void)outlineViewItemWillExpand:(NSNotification *)notification
+{
+    NSURL *url = notification.userInfo[@"NSObject"];
+    if (url)
+        [_children removeObjectForKey:[url path]];
+}
+
 - (BOOL)outlineView:(NSOutlineView *)outlineView isItemExpandable:(id)item
 {
     return [self entryForURL:item].folder;

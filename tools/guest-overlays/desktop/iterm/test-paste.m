@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import "iTerm/PTYTextView.h"
 #import "iTerm/VT100Terminal.h"
+#import "iTerm/VT100Screen.h"
 #import "iTerm/PTYSession.h"
 #import "iTermApplication.h"
 #include <stdio.h>
@@ -24,6 +25,44 @@ static int assertPaste(NSString *action, BOOL escape) {
     output = nil;
     return ok ? 0 : 1;
 }
+@interface PTYTextView (GridTest)
+- (int)drawGridRun:(screen_char_t *)cells count:(int)count color:(int)color x:(float)x y:(float)y;
+@end
+
+static int checkGrid(PTYTextView *view) {
+    NSFont *font = [NSFont userFixedPitchFontOfSize:12];
+    [view setFont:font nafont:font];
+    CGFloat width = [@"WWWW" sizeWithAttributes:@{NSFontAttributeName:font}].width / 4;
+    [view setCharWidth:width];
+    [view setLineHeight:18];
+    [view setFGColor:[NSColor whiteColor]];
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(100, 40)];
+    [image lockFocus];
+    // Like VT100Screen, keep one sentinel cell past the visible row.
+    screen_char_t cells[5] = {0};
+    for (int i = 0; i < 4; i++) {
+        cells[i].ch = 'A' + i;
+        cells[i].fg_color = DEFAULT_FG_COLOR_CODE;
+    }
+    int (^length)(screen_char_t *) = ^int(screen_char_t *line) {
+        return [view drawGridRun:line count:4 color:DEFAULT_FG_COLOR_CODE x:0 y:0];
+    };
+    BOOL ok = length(cells) == 4;
+    cells[2].fg_color |= UNDER_MASK;
+    ok &= length(cells) == 2 && [view drawGridRun:cells+2 count:2 color:DEFAULT_FG_COLOR_CODE x:0 y:0] == 0;
+    cells[2].fg_color = DEFAULT_FG_COLOR_CODE;
+    cells[2].ch = 0xffff;
+    ok &= length(cells) == 0;
+    cells[2].ch = 0x00e6;
+    ok &= length(cells) == 2;
+    [view setCharWidth:width + 1];
+    ok &= length(cells) == 0;
+    [image unlockFocus];
+    [image release];
+    fprintf(stderr, "Terminal grid and fallback paths: %s\n", ok ? "PASS" : "FAIL");
+    return !ok;
+}
+
 int main(void) {
     @autoreleasepool {
         [iTermApplication sharedApplication];
@@ -64,6 +103,7 @@ int main(void) {
         fails += assertPaste(@"Context Paste", NO);
         [view paste:nil];
         fails += assertPaste(@"Middle-click paste", NO);
+        fails += checkGrid(view);
         return fails ? 1 : 0;
     }
 }

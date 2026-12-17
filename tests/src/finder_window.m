@@ -229,6 +229,39 @@ int main(int argc, char **argv)
 
         [window close];
 
+        // Observe the visible level and expanded list rows only. Exercise a
+        // change while collapsed as well as a burst at the current level.
+        NSString *watched = [dir stringByAppendingPathComponent: @"Watched"];
+        NSString *branch = [watched stringByAppendingPathComponent: @"Branch"];
+        [fm createDirectoryAtPath: branch withIntermediateDirectories: YES attributes: nil error: NULL];
+        FinderWindowController *live = [[FinderWindowController alloc] initWithFolderURL: [NSURL fileURLWithPath: watched]];
+        [live showWindow: nil];
+        spin();
+        NSCollectionView *grid = iconView(live.window.contentView);
+        for (int i = 0; i < 10; i++)
+            [fm createFileAtPath: [watched stringByAppendingFormat: @"/z%d", i] contents: [NSData data] attributes: nil];
+        NSDate *limit = [NSDate dateWithTimeIntervalSinceNow: 3];
+        while ([grid numberOfItemsInSection: 0] != 11 && [limit timeIntervalSinceNow] > 0)
+            spin();
+        expect([grid numberOfItemsInSection: 0] == 11, @"an external burst updates the icon view");
+        live.viewStyle = FinderViewStyleList;
+        spin();
+        NSOutlineView *outline = shownListView(live.window.contentView);
+        expect(outline.numberOfRows == 11, @"the first switch to list shows current items");
+        [outline expandItem: [outline itemAtRow: 0]];
+        spin();
+        [fm createFileAtPath: [branch stringByAppendingPathComponent: @"nested"] contents: [NSData data] attributes: nil];
+        limit = [NSDate dateWithTimeIntervalSinceNow: 3];
+        while (outline.numberOfRows != 12 && [limit timeIntervalSinceNow] > 0)
+            spin();
+        expect(outline.numberOfRows == 12, @"an expanded folder updates without watching the entire tree");
+        [outline collapseItem: [outline itemAtRow: 0]];
+        [fm removeItemAtPath: [branch stringByAppendingPathComponent: @"nested"] error: NULL];
+        [outline expandItem: [outline itemAtRow: 0]];
+        spin();
+        expect(outline.numberOfRows == 11, @"reopening a branch reads changes made while it was collapsed");
+        [live close];
+
         // A window whose folder is removed closes
         NSString *doomed = [dir stringByAppendingPathComponent: @"Doomed"];
         [fm createDirectoryAtPath: doomed withIntermediateDirectories: YES attributes: nil error: NULL];

@@ -76,7 +76,7 @@ static NSString *FinderFolderKey(NSURL *url)
         return nil;
     }
 
-    FinderWindowController *controller = [[FinderWindowController alloc] initWithFolderURL:folder];
+    FinderWindowController *controller = [[FinderWindowController alloc] initWithDirectory:directory];
     __weak FinderAppDelegate *weakSelf = self;
     __weak FinderWindowController *weakController = controller;
     controller.openItem = ^(NSURL *item) {

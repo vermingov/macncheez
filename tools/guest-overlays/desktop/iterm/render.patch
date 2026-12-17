@@ -1,0 +1,63 @@
+--- a/PTYTextView.m
++++ b/PTYTextView.m
+@@ -52 +52,3 @@
+-@implementation PTYTextView
++@implementation PTYTextView {
++    CGFloat gridAdvance;
++}
+@@ -432,0 +435,11 @@
++    // Some fonts with a monospaced ASCII grid also have variable-width
++    // Unicode glyphs. Check the actual grid used by this drawing context.
++    gridAdvance = [@"WWWW" sizeWithAttributes:dic].width / 4;
++    for (unichar c = 32; c <= 126; c++) {
++        unichar sample[] = { c, c, c, c };
++        NSString *text = [NSString stringWithCharacters:sample length:4];
++        if ([text sizeWithAttributes:dic].width != 4 * gridAdvance) {
++            gridAdvance = 0;
++            break;
++        }
++    }
+@@ -2263,0 +2277,28 @@
++// Group printable ASCII with the same attributes. Leave fallback fonts,
++// wide cells, underlining and blinking to the original path.
++- (int)drawGridRun:(screen_char_t *)cells count:(int)count color:(int)color x:(float)x y:(float)y
++{
++    if (gridAdvance <= 0 || gridAdvance != charWidth || count < 2 || (cells[0].fg_color & (UNDER_MASK | BLINK_MASK)))
++        return 0;
++    enum { capacity = 128 };
++    unichar chars[capacity];
++    int n = 0;
++    while (n < count && n < capacity && cells[n].fg_color == cells[0].fg_color &&
++           cells[n].ch >= 32 && cells[n].ch <= 126 && cells[n + 1].ch != 0xffff) {
++        chars[n] = cells[n].ch;
++        n++;
++    }
++    if (n < 2)
++        return 0;
++    NSDictionary *attrs = @{NSFontAttributeName:font, NSForegroundColorAttributeName:[self colorForCode:color],
++                            NSLigatureAttributeName:@0, NSKernAttributeName:@0};
++    NSString *run = [NSString stringWithCharacters:chars length:n];
++    NSRect rect = NSMakeRect(x, y + lineHeight + [font descender], 0, 0);
++    [run drawWithRect:rect options:0 attributes:attrs];
++    if ((color & BOLD_MASK) && ![self disableBold]) {
++        rect.origin.x++;
++        [run drawWithRect:rect options:0 attributes:attrs];
++    }
++    return n;
++}
++
+@@ -2341,0 +2383,6 @@
++				int drawn = [self drawGridRun:theLine+k count:j-k color:fgcode x:curX y:curY];
++				if (drawn) {
++					k += drawn - 1;
++					curX += charWidth * drawn;
++					continue;
++				}
+--- a/PTYTask.m
++++ b/PTYTask.m
+@@ -432,2 +432,3 @@
+-	NSMutableData* data = [NSMutableData dataWithLength:MAXRW];
+-	ssize_t bytesread = read(fd, [data mutableBytes], MAXRW);
++	// Amortize synchronous main-thread handoffs during output bursts.
++	NSMutableData* data = [NSMutableData dataWithLength:16384];
++	ssize_t bytesread = read(fd, [data mutableBytes], [data length]);

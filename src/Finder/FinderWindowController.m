@@ -26,16 +26,15 @@
 #import "FinderListViewController.h"
 #import "FinderOperationQueue.h"
 #import "FinderSidebarController.h"
-#import <CoreServices/CoreServices.h>
+#import <dispatch/dispatch.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static NSToolbarItemIdentifier const FinderViewStyleItem = @"FinderViewStyle";
 static NSToolbarItemIdentifier const FinderHistoryItem = @"FinderHistory";
 
-static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
-                               const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]);
-
 @implementation FinderWindowController {
-    FSEventStreamRef _watch;
+    NSMutableDictionary<NSURL *, dispatch_source_t> *_watches;
     FinderDirectory *_directory;
     FinderIconViewController *_icons;
     FinderListViewController *_list;
@@ -48,9 +47,18 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     NSMutableArray<NSURL *> *_forward;
     NSURL *_renamingItem;
     BOOL _reloadPending;
+    BOOL _refreshScheduled;
+    BOOL _listNeedsItems;
 }
 
 - (instancetype)initWithFolderURL:(NSURL *)folder
+{
+    FinderDirectory *directory = [[FinderDirectory alloc] initWithURL:[folder URLByStandardizingPath]];
+    [directory reload:NULL];
+    return [self initWithDirectory:directory];
+}
+
+- (instancetype)initWithDirectory:(FinderDirectory *)directory
 {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 500)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
@@ -84,6 +92,11 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         _list.openItem = open;
         _list.renameItem = rename;
         _list.dropItems = drop;
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center addObserver:self selector:@selector(expansionChanged:) name:NSOutlineViewItemDidExpandNotification
+                     object:_list.outlineView];
+        [center addObserver:self selector:@selector(expansionChanged:) name:NSOutlineViewItemDidCollapseNotification
+                     object:_list.outlineView];
         _sidebar = [[FinderSidebarController alloc] init];
         _sidebar.showFolder = open;
         _sidebar.dropItems = drop;
@@ -118,7 +131,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         // The content's minimum (a frame minimum set before the toolbar is attached grows with it on macOS)
         window.contentMinSize = NSMakeSize(300, 200);
 
-        [self displayFolder:folder];
+        [self displayDirectory:directory];
         [self applyWindowStyle];
     }
     return self;
@@ -237,17 +250,25 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     [self historyChanged];
 }
 
-// Shows the folder; NO, with an alert sheet, if it can't be read and the window already shows one (a new window
-// shows its folder regardless: whoever made it has reported the error)
+// Read before changing the current window or its history.
 - (BOOL)displayFolder:(NSURL *)folder
 {
     NSURL *url = [NSURL fileURLWithPath:[[folder URLByStandardizingPath] path] isDirectory:YES];
     FinderDirectory *directory = [[FinderDirectory alloc] initWithURL:url];
     NSError *error = nil;
-    if (![directory reload:&error] && _folderURL != nil) {
+    if (![directory reload:&error]) {
         [[FinderWindowController alertForFolder:url error:error] beginSheetModalForWindow:self.window completionHandler:nil];
         return NO;
     }
+    [self displayDirectory:directory];
+    return YES;
+}
+
+// New windows reuse the directory already read by the application delegate.
+- (void)displayDirectory:(FinderDirectory *)directory
+{
+    NSURL *url = directory.URL;
+    [self stopWatching];
     // A rename in progress ends unfinished
     [_list cancelEditing];
     [_icons cancelEditing];
@@ -259,13 +280,17 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     self.window.title = [FinderDirectory displayNameForURL:_folderURL];
     self.window.representedURL = _folderURL;
     [_icons setItems:_directory.items style:_style];
-    _list.items = _directory.items;
+    // Sorting the hidden outline can fetch dates, kinds and sizes for every
+    // item. Populate it only when requested, even on a background refresh.
+    _listNeedsItems = YES;
+    if (_viewStyle == FinderViewStyleList)
+        [self listViewController];
     // A folder's style says how it is shown; without one, the window keeps its view
     if (_style != nil)
         self.viewStyle = _style.viewStyle;
     _sidebar.currentFolder = _folderURL;
-    [self watchFolder];
-    return YES;
+    _watches = [NSMutableDictionary dictionary];
+    [self watchURL:_folderURL];
 }
 
 // Keeps the selection of the items still there. While an item is renamed, the reload waits for the end of it.
@@ -280,34 +305,94 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     if (![_directory reload:NULL])
         return;
     _icons.items = _directory.items;
-    [_list reloadItems:_directory.items];
+    if (_viewStyle == FinderViewStyleList) {
+        [self stopWatchingChildrenAt:nil];
+        [_list reloadItems:_directory.items];
+    } else
+        _listNeedsItems = YES;
     [self selectItems:selected];
 }
 
 #pragma mark Watching the folder
 
-// An FSEvents stream on the folder (WatchRoot: its own removal or move is reported too); on any event, a window whose
-// folder no longer exists closes
-- (void)watchFolder
+// A window lists the immediate entries only. Setting up recursive FSEvents
+// here used to walk entire volumes on the UI thread, including hidden trees.
+- (void)watchURL:(NSURL *)url
 {
-    [self stopWatching];
-    FSEventStreamContext context = { 0, (__bridge void *)self, NULL, NULL, NULL };
-    _watch = FSEventStreamCreate(NULL, FinderFolderEvents, &context, (__bridge CFArrayRef) @[ [_folderURL path] ],
-                                 kFSEventStreamEventIdSinceNow, 0.3, kFSEventStreamCreateFlagWatchRoot);
-    if (_watch == NULL)
+    if (!_watches || !url || _watches[url])
         return;
-    FSEventStreamScheduleWithRunLoop(_watch, CFRunLoopGetMain(), kCFRunLoopCommonModes);
-    FSEventStreamStart(_watch);
+    int fd = open(url.fileSystemRepresentation, O_EVTONLY | O_CLOEXEC);
+    if (fd < 0)
+        return;
+
+    unsigned long flags =
+        DISPATCH_VNODE_WRITE | DISPATCH_VNODE_RENAME | DISPATCH_VNODE_DELETE |
+        DISPATCH_VNODE_ATTRIB | DISPATCH_VNODE_REVOKE;
+    dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, fd, flags, dispatch_get_main_queue());
+    if (!source) {
+        close(fd);
+        return;
+    }
+    __weak FinderWindowController *weakSelf = self;
+    dispatch_source_set_event_handler(source, ^{
+        [weakSelf scheduleFolderRefresh];
+    });
+    dispatch_source_set_cancel_handler(source, ^{
+        close(fd);
+    });
+    _watches[url] = source;
+    dispatch_resume(source);
+}
+
+// An expanded list row exposes another directory. Watch only those opened
+// by the user, and release the entire expanded branch when it collapses.
+- (void)expansionChanged:(NSNotification *)notification
+{
+    NSURL *url = notification.userInfo[@"NSObject"];
+    if (!url || _viewStyle != FinderViewStyleList)
+        return;
+    if ([notification.name isEqual:NSOutlineViewItemDidExpandNotification]) {
+        [self watchURL:url];
+    } else {
+        [self stopWatchingChildrenAt:url];
+    }
+}
+
+- (void)stopWatchingChildrenAt:(NSURL *)branch
+{
+    NSString *prefix = [[branch path] stringByAppendingString:@"/"];
+    for (NSURL *key in [_watches allKeys]) {
+        if (![key isEqual:_folderURL] && (!branch || [key isEqual:branch] || [[key path] hasPrefix:prefix])) {
+            dispatch_source_cancel(_watches[key]);
+            [_watches removeObjectForKey:key];
+        }
+    }
 }
 
 - (void)stopWatching
 {
-    if (_watch == NULL)
+    _refreshScheduled = NO;
+    for (dispatch_source_t source in [_watches allValues])
+        dispatch_source_cancel(source);
+    _watches = nil;
+}
+
+// Coalesce bursts of changes without postponing a busy folder indefinitely.
+// A queued callback must never refresh a different folder or a closed window.
+- (void)scheduleFolderRefresh
+{
+    if (_refreshScheduled)
         return;
-    FSEventStreamStop(_watch);
-    FSEventStreamInvalidate(_watch);
-    FSEventStreamRelease(_watch);
-    _watch = NULL;
+    _refreshScheduled = YES;
+    __weak FinderWindowController *weakSelf = self;
+    FinderDirectory *directory = _directory;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        FinderWindowController *controller = weakSelf;
+        if (controller && controller->_watches && controller->_directory == directory) {
+            controller->_refreshScheduled = NO;
+            [controller folderChanged];
+        }
+    });
 }
 
 - (void)folderChanged
@@ -326,6 +411,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (void)dealloc
 {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [self stopWatching];
     // What the window still points at must not outlive this controller (the window can outlive it)
     NSWindow *window = self.window;
@@ -353,6 +439,10 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (FinderListViewController *)listViewController
 {
+    if (_listNeedsItems) {
+        _listNeedsItems = NO;
+        _list.items = _directory.items;
+    }
     return _list;
 }
 
@@ -437,6 +527,14 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         return;
     NSArray<NSURL *> *selected = self.selectedItems;
     _viewStyle = style;
+    if (style == FinderViewStyleList) {
+        if (_listNeedsItems)
+            [self listViewController];
+        else
+            [_list reloadItems:_directory.items];
+    } else {
+        [self stopWatchingChildrenAt:nil];
+    }
     _icons.view.hidden = style != FinderViewStyleIcons;
     _list.view.hidden = style != FinderViewStyleList;
     [self selectItems:selected];
@@ -737,9 +835,3 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 }
 
 @end
-
-static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
-                               const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[])
-{
-    [(__bridge FinderWindowController *)info folderChanged];
-}

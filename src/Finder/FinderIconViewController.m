@@ -389,7 +389,7 @@ static NSImage *FinderBackgroundImage(NSURL *url)
 {
     NSMutableSet<NSIndexPath *> *paths = [NSMutableSet set];
     NSArray<NSURL *> *standardized = [self standardized:items];
-    NSArray<NSURL *> *shown = [self standardized:_items];
+    NSArray<NSURL *> *shown = [items count] ? [self standardized:_items] : nil;
     for (NSURL *item in standardized) {
         NSUInteger index = [shown indexOfObject:item];
         if (index != NSNotFound)

@@ -19,6 +19,7 @@
 
 #import <AppKit/AppKit.h>
 
+@class FinderDirectory;
 @class FinderIconViewController;
 @class FinderListViewController;
 
@@ -31,6 +32,7 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 @interface FinderWindowController : NSWindowController <NSWindowDelegate, NSToolbarDelegate, NSSplitViewDelegate>
 
 - (instancetype)initWithFolderURL:(NSURL *)folder;
+- (instancetype)initWithDirectory:(FinderDirectory *)directory;
 
 @property (readonly) NSURL *folderURL;
 
