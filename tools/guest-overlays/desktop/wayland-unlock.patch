@@ -1,3 +1,34 @@
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandCursor.h b/CoreGraphics/Wayland.backend/CGSWaylandCursor.h
+index 853012ea2..1e8f733b4 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandCursor.h
++++ b/CoreGraphics/Wayland.backend/CGSWaylandCursor.h
+@@ -67,6 +67,7 @@ struct wl_proxy;
+ // The cursor, the hide count or the pointer's focus changed: the pointer is given what it shows again, after the
+ // events being dispatched.
+ - (void) setNeedsApply;
++- (void) pointerUnlocked;
+ // The compositor's preferred scale (in 1/120) of the cursor surface.
+ - (void) preferredScaleChanged: (uint32_t) scale120;
+ // The scale (in 1/120) of the cursor that is shown; a whole one. Tests.
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandCursor.m b/CoreGraphics/Wayland.backend/CGSWaylandCursor.m
+index e0a94a582..424fc9f78 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandCursor.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandCursor.m
+@@ -232,6 +232,14 @@ static uint32_t cursorShapeForName(const char* name)
+
+ #pragma mark - The cursor of the pointer
+
++// An active lock can leave the compositor with no cursor image even when the
++// enter serial did not change. Send the current selection again after unlock,
++// respecting the application's hide count and any pending cursor change.
++- (void) pointerUnlocked {
++    _appliedKind = AppliedNothing;
++    [self setNeedsApply];
++}
++
+ - (void) setNeedsApply {
+     if (_applyQueued)
+         return;
 diff --git a/CoreGraphics/Wayland.backend/CGSWaylandPointer.h b/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
 index 080fbca32..98cfb693c 100644
 --- a/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
@@ -11,7 +42,7 @@ index 080fbca32..98cfb693c 100644
      // A warp of the unlocked pointer: the short lock that gives the compositor the new position, the surface
      // and the point.
 diff --git a/CoreGraphics/Wayland.backend/CGSWaylandPointer.m b/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
-index dac8395f3..aebd1c103 100644
+index dac8395f3..5814b8a84 100644
 --- a/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
 +++ b/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
 @@ -248,6 +248,7 @@ static BOOL sProcessLastGlobalValid;
@@ -46,15 +77,32 @@ index dac8395f3..aebd1c103 100644
      _lockSurface = target;
      _lockActive = NO;
      _relativeRemainderX = _relativeRemainderY = kNothing;
-@@ -727,6 +731,7 @@ static const double kNothing = 0;
+@@ -727,7 +731,10 @@ static const double kNothing = 0;
      WaylandMarshal(_lock, WP_LOCKED_POINTER_SET_CURSOR_POSITION_HINT, NULL, 0, hint);
      union wl_argument none[1] = {{.o = NULL}};
      WaylandMarshal(_lockSurface, WP_SURFACE_COMMIT, NULL, 0, none);
 +    _atUnlockHint = _lockActive && _lockSurface == _focus && _located;
      [self releasePointerLockObjects];
++    if (_atUnlockHint)
++        [_cursorObject pointerUnlocked];
  }
 
-@@ -820,6 +825,13 @@ static const double kNothing = 0;
+ - (void) releasePointerLockObjects {
+@@ -754,8 +761,12 @@ static const double kNothing = 0;
+ - (void) lockEvent: (uint32_t) opcode kind: (int) kind proxy: (struct wl_proxy *) proxy arguments: (union wl_argument *) args {
+     switch (kind) {
+     case CGSWaylandObjectLockedPointer:
+-        if (proxy == _lock)
++        if (proxy == _lock) {
++            BOOL wasActive = _lockActive;
+             _lockActive = opcode == WP_LOCKED_POINTER_EV_LOCKED;
++            if (wasActive && !_lockActive && _lockSurface == _focus)
++                [_cursorObject pointerUnlocked];
++        }
+         break;
+     case CGSWaylandObjectRelativePointer:
+         if (proxy == _relative && opcode == WP_RELATIVE_POINTER_EV_RELATIVE_MOTION)
+@@ -820,6 +831,13 @@ static const double kNothing = 0;
      if (_lock == NULL && constraints == NULL && (warp == NULL || _enterSerial == 0))
          return kCGErrorCannotComplete;
 

@@ -20,7 +20,8 @@ static BOOL restore, offset;
     pressed++;
     NSPoint location = [NSEvent mouseLocation];
     anchor = CGPointMake(location.x, NSHeight([[NSScreen mainScreen] frame]) - location.y);
-    [NSCursor hide];
+    if (!getenv("KEEP_CURSOR"))
+        [NSCursor hide];
     errors += CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess;
 }
 
@@ -33,7 +34,8 @@ static BOOL restore, offset;
     released++;
     releaseTime = CFAbsoluteTimeGetCurrent();
     errors += CGAssociateMouseAndMouseCursorPosition(true) != kCGErrorSuccess;
-    [NSCursor unhide];
+    if (!getenv("KEEP_CURSOR"))
+        [NSCursor unhide];
     if (restore) {
         CGPoint target = anchor;
         if (offset)

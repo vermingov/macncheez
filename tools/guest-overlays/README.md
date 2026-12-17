@@ -8,6 +8,8 @@ For source builds, see [kernel and Metal fixes](runtime-fixes/README.md) for the
 
 CoreGraphics commits a cursor position hint when releasing an active relative pointer lock. A request to restore that same position before the next motion used to take another short lock on compositors without pointer-warp and start the local motion suppression interval. The patch coalesces the duplicate at Wayland coordinate precision. A different target still goes through the normal warp path.
 
+When an active lock ends on the focused surface, the backend also resends the selected cursor. A compositor may have hidden it while the enter serial and the application's cursor selection remained unchanged. This refresh respects the current hide count.
+
 Apply this patch from the source root before building the CoreGraphics Wayland backend. The AppKit resize build is separate.
 
 ```sh
@@ -18,7 +20,7 @@ git -C src/external/cocotron apply --check "$patchfile" &&
 
 Rebuild and install the `Wayland_cgbackend` target in the test runtime. To revert, use `git -C src/external/cocotron apply --reverse "$patchfile"` and rebuild. The protocol is documented in [Wayland pointer constraints](https://wayland.app/protocols/pointer-constraints-unstable-v1).
 
-Compile `desktop/test-wayland-unlock.m` as a guest Objective-C executable with AppKit, Foundation, CoreGraphics and CoreFoundation. Use a disposable single-display Wayland guest with relative motion and pointer constraints. Keep the default 250 ms local suppression interval. Run three times with the environment below. Each run has a 15 second window.
+Compile `desktop/test-wayland-unlock.m` as a guest Objective-C executable with AppKit, Foundation, CoreGraphics and CoreFoundation. Use a disposable single-display Wayland guest with relative motion and pointer constraints. Keep the default 250 ms local suppression interval. Run once for each environment below. Start each run with the three test variables unset. Each run has a 15 second window.
 
 1. Place the pointer near the middle of the window. Hold the right button, move twice, then release.
 2. Move horizontally at about 40, 120 and 425 ms after release. Repeat the drag and moves once, then left-click to finish. For repeatability use a virtual pointer in a private headless compositor.
@@ -26,9 +28,12 @@ Compile `desktop/test-wayland-unlock.m` as a guest Objective-C executable with A
 
 | Guest environment | Expected earlyMask | Behavior |
 | --- | --- | --- |
-| Both variables unset | 3 | Normal release |
+| All variables unset | 3 | Normal release |
 | `RESTORE=1` | 3 | Restore the committed position |
 | `RESTORE=1 OFFSET=1` | 0 | A new warp ten points to the right retains suppression |
+| `KEEP_CURSOR=1` | 3 | Leave the selected cursor visible during the drag |
+
+For the last row only, run the disposable test executable with `WAYLAND_DEBUG=client` and capture stderr to a private trace. Use `awk -f tools/guest-overlays/desktop/check-wayland-unlock.awk trace` to check that each unlock is followed by a new cursor request before the next physical movement. Keep focus on the same surface throughout. Avoid enabling protocol tracing on a personal desktop or application.
 
 ## Metal frame sharing
 
