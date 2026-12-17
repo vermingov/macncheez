@@ -4,6 +4,36 @@ This branch builds selected frameworks against a private Darling installation at
 
 For source builds, see [kernel and Metal fixes](runtime-fixes/README.md) for the optional event queue and shader translator patches.
 
+## Wayland pointer release
+
+CoreGraphics commits a cursor position hint when releasing an active relative pointer lock. A request to restore that same position before the next motion used to take another short lock on compositors without pointer-warp and start the local motion suppression interval. The patch coalesces the duplicate at Wayland coordinate precision. A different target still goes through the normal warp path.
+
+Apply this patch from the source root before building the CoreGraphics Wayland backend. The AppKit resize build is separate.
+
+```sh
+patchfile="$PWD/tools/guest-overlays/desktop/wayland-unlock.patch"
+git -C src/external/cocotron apply --check "$patchfile" &&
+    git -C src/external/cocotron apply "$patchfile"
+```
+
+Rebuild and install the `Wayland_cgbackend` target in the test runtime. To revert, use `git -C src/external/cocotron apply --reverse "$patchfile"` and rebuild. The protocol is documented in [Wayland pointer constraints](https://wayland.app/protocols/pointer-constraints-unstable-v1).
+
+Compile `desktop/test-wayland-unlock.m` as a guest Objective-C executable with AppKit, Foundation, CoreGraphics and CoreFoundation. Use a disposable single-display Wayland guest with relative motion and pointer constraints. Keep the default 250 ms local suppression interval. Run three times with the environment below. Each run has a 15 second window.
+
+1. Place the pointer near the middle of the window. Hold the right button, move twice, then release.
+2. Move horizontally at about 40, 120 and 425 ms after release. Repeat the drag and moves once, then left-click to finish. For repeatability use a virtual pointer in a private headless compositor.
+3. Check for exit status zero, two releases, one click and no API errors. Each bit in `earlyMask` records motion within 210 ms of the corresponding release.
+
+| Guest environment | Expected earlyMask | Behavior |
+| --- | --- | --- |
+| Both variables unset | 3 | Normal release |
+| `RESTORE=1` | 3 | Restore the committed position |
+| `RESTORE=1 OFFSET=1` | 0 | A new warp ten points to the right retains suppression |
+
+## Metal frame sharing
+
+On compatible GPUs, test `src/external/cocotron/tests/quartzcore-metal-zero-copy.sh` before opting in. Check color, resize, synchronization and the performance comparison on the same renderer. In a stopped guest set the boolean `CAMetalLayerZeroCopy` in the `org.darlinghq.QuartzCore` preferences domain to true for that profile. Restart the guest application. QuartzCore can fall back to CPU copies if DMA-BUF import or synchronization fails. Remove the preference and restart to restore the default. The synthetic presentation rate measures compositor throughput only.
+
 ## Wayland resize and menu placement
 
 The optional Wayland change keeps the first paint and changes to window decorations synchronous. On subsequent resizes the window still receives its size and expose notifications immediately. The backend queues the invalidated views for AppKit's next display pass, allowing an incoming layer update to share the redraw.

@@ -1,0 +1,70 @@
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandPointer.h b/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
+index 080fbca32..98cfb693c 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
++++ b/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
+@@ -112,6 +112,7 @@ struct wl_proxy;
+     // deltas did not carry.
+     struct wl_proxy *_lock, *_relative, *_lockSurface;
+     BOOL _lockActive, _loggedLockMissing;
++    BOOL _atUnlockHint; // _point is still the position committed when releasing the active lock.
+     double _relativeRemainderX, _relativeRemainderY;
+     // A warp of the unlocked pointer: the short lock that gives the compositor the new position, the surface
+     // and the point.
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandPointer.m b/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
+index dac8395f3..aebd1c103 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
+@@ -248,6 +248,7 @@ static BOOL sProcessLastGlobalValid;
+ }
+
+ - (void) setSurfacePointX: (double) x y: (double) y {
++    _atUnlockHint = NO;
+     _point = CGPointMake(x, y);
+     _lastPoint = _point;
+     [self noteGlobalLocation];
+@@ -404,6 +405,7 @@ static BOOL sProcessLastGlobalValid;
+
+     switch (opcode) {
+     case WP_POINTER_EV_ENTER:
++        _atUnlockHint = NO;
+         _enterSerial = args[0].u;
+         _focus = (struct wl_proxy *) args[1].o;
+         _point = CGPointMake(wl_fixed_to_double(args[2].f), wl_fixed_to_double(args[3].f));
+@@ -478,6 +480,7 @@ static BOOL sProcessLastGlobalValid;
+     // that motion left the position stale and the following button landed wherever the pointer last was.
+     CGPoint previous = _lastPoint;
+     BOOL wasLocated = _located;
++    _atUnlockHint = NO;
+
+     _point = CGPointMake(x, y);
+     BOOL used = [observer respondsToSelector: @selector(nativeConnectionPointerMovedToX:y:)] &&
+@@ -712,6 +715,7 @@ static const double kNothing = 0;
+                                 arguments: relativeArgs
+                                      kind: CGSWaylandObjectRelativePointer
+                                    object: self];
++    _atUnlockHint = NO;
+     _lockSurface = target;
+     _lockActive = NO;
+     _relativeRemainderX = _relativeRemainderY = kNothing;
+@@ -727,6 +731,7 @@ static const double kNothing = 0;
+     WaylandMarshal(_lock, WP_LOCKED_POINTER_SET_CURSOR_POSITION_HINT, NULL, 0, hint);
+     union wl_argument none[1] = {{.o = NULL}};
+     WaylandMarshal(_lockSurface, WP_SURFACE_COMMIT, NULL, 0, none);
++    _atUnlockHint = _lockActive && _lockSurface == _focus && _located;
+     [self releasePointerLockObjects];
+ }
+
+@@ -820,6 +825,13 @@ static const double kNothing = 0;
+     if (_lock == NULL && constraints == NULL && (warp == NULL || _enterSerial == 0))
+         return kCGErrorCannotComplete;
+
++    // Restoring the cursor immediately after reassociation can repeat the hint we just
++    // committed. A second lock here would capture the pointer again and noteMouseWarp
++    // would discard real motion even though the cursor has nowhere to move.
++    if (_atUnlockHint && wl_fixed_from_double(target.x) == wl_fixed_from_double(_point.x) &&
++        wl_fixed_from_double(target.y) == wl_fixed_from_double(_point.y))
++        return kCGErrorSuccess;
++    _atUnlockHint = NO;
+     _point = target;
+     _lastPoint = target;
+     _remainderX = _remainderY = kNothing;
