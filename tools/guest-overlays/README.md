@@ -647,3 +647,14 @@ other resampling kernels are outside this implementation. The fixture in
 `build/test-bilinear` interpolates a hand-generated two-axis color ramp, checks
 clipped writes and tests a reduction to a single pixel. Run both binaries with
 the private launcher as described in the build section.
+
+## Divider cursors
+
+The AppKit overlay exposes NSCursor's [column](https://developer.apple.com/documentation/appkit/nscursor/columnresize(directions:))
+and [row](https://developer.apple.com/documentation/appkit/nscursor/rowresize(directions:))
+resize cursors for either direction or both. It reuses the backend's shared
+left/right and up/down cursors. The bit values follow the public
+[NSDirection declarations](https://docs.rs/objc2-app-kit/latest/src/objc2_app_kit/generated/NSDirection.rs.html).
+A mask with no recognized bits uses the two-way cursor as a fallback.
+Run `build/test-resize-cursor` with a graphical guest. The fixture checks
+every documented direction and repeatedly switches the active cursor.

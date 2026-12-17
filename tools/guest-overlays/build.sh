@@ -215,14 +215,17 @@ indicator() {
     local fw=$frameworks/AppKit.framework/Versions/C
     base_library "$fw/AppKit" "$fw/AppKitBase" AppKit
     "${objc[@]}" "$src/InsertionIndicator.m" -o build/InsertionIndicator.o
+    "${objc[@]}" "$src/ResizeCursor.m" -o build/ResizeCursor.o
     "${objc[@]}" "$src/SharingPanel.m" -o build/SharingPanel.o
     "${objc[@]}" "$src/RunningApplications.m" -o build/RunningApplications.o
     "${objc[@]}" "$src/WorkspaceOpen.m" -o build/WorkspaceOpen.o
     "${ldobjc[@]}" -dylib -install_name "$fw/AppKit" -current_version 1499.11 \
         -compatibility_version 45 -reexport_library "$root$fw/AppKitBase" \
-        build/InsertionIndicator.o build/SharingPanel.o build/RunningApplications.o build/WorkspaceOpen.o -framework CoreServices -framework Accessibility -o build/AppKit
+        build/InsertionIndicator.o build/ResizeCursor.o build/SharingPanel.o build/RunningApplications.o build/WorkspaceOpen.o -framework CoreServices -framework Accessibility -o build/AppKit
     install -m644 build/AppKit "$root$fw/AppKit"
     "${objc[@]}" "$src/test-indicator.m" -o build/test-indicator.o
+    "${objc[@]}" "$src/test-resize-cursor.m" -o build/test-resize-cursor.o
+    "${ldobjc[@]}" -framework AppKit build/test-resize-cursor.o -o build/test-resize-cursor
     "${ldobjc[@]}" -framework AppKit build/test-indicator.o -o build/test-indicator
     "${objc[@]}" "$src/test-workspace.m" -o build/test-workspace.o
     "${ldobjc[@]}" -framework AppKit -framework UniformTypeIdentifiers build/test-workspace.o -o build/test-workspace
