@@ -1,0 +1,34 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Swift version 6.3.3
+// swift-module-flags: -target arm64-apple-macosx26.0 -enable-objc-interop -enable-library-evolution -module-name Foundation
+// Resilient declarations from the fork's Swift overlays. Link the runtime implementations.
+import Swift
+import GuestUnits
+public struct Date {
+    public init(timeIntervalSince1970: Swift.Double)
+    public var timeIntervalSince1970: Swift.Double { get }
+}
+public struct URL {}
+public struct Measurement<UnitType> where UnitType : GuestUnits.NSUnit {
+    public init(value: Swift.Double, unit: UnitType)
+    public var value: Swift.Double { get }
+}
+public struct LocalizedStringResource {
+    public init(stringLiteral: Swift.String)
+}
+public protocol CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: Foundation.LocalizedStringResource { get }
+}
+public protocol DecodableWithConfiguration {
+    associatedtype DecodingConfiguration
+    init(from decoder: any Swift.Decoder, configuration: Self.DecodingConfiguration) throws
+}
+open class PropertyListDecoder {
+    public init()
+    open var userInfo: [Swift.CodingUserInfoKey: Any] { get set }
+    open func decode<T>(_ type: T.Type, from data: Foundation.Data) throws -> T where T: Swift.Decodable
+}
+public struct URLResourceValues {
+    public init()
+    public var isApplication: Swift.Bool? { get }
+}

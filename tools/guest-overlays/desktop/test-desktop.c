@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdbool.h>
+extern bool CGPreflightListenEventAccess(void);
 extern bool CGPreflightPostEventAccess(void);
 extern const void *CGSessionCopyCurrentDictionary(void);
 extern const void *CFDictionaryGetValue(const void *, const void *);
@@ -12,7 +13,7 @@ extern int puts(const char *);
 #define GET(key) CFDictionaryGetValue(info, __builtin___CFStringMakeConstantString(key))
 
 int main(int argc, char **argv) {
-    if (CGPreflightPostEventAccess())
+    if (CGPreflightListenEventAccess() || CGPreflightPostEventAccess())
         return 1;
     const void *info = CGSessionCopyCurrentDictionary();
     if (argc > 1 && argv[1][0] == '-') {
@@ -29,7 +30,7 @@ int main(int argc, char **argv) {
     if (console != kCFBooleanTrue && console != kCFBooleanFalse) return 6;
     if (login != kCFBooleanTrue) return 7;
     CFRelease(info);
-    if (CGPreflightPostEventAccess()) return 8;
+    if (CGPreflightListenEventAccess() || CGPreflightPostEventAccess()) return 8;
     puts("Current graphical login and non-prompting input preflight passed");
     return 0;
 }

@@ -1,0 +1,108 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../../..")}
+stage=${MACNCHEEZ_ARM64_RUNTIME:-$base/runtime-arm64}
+rt=$stage/opt/darling/libexec/darling
+core=${DARLING_SRC:-$base/build/roblox-mac/core}
+out=${DARLING_BUILD:-$base/build/roblox-mac/out}
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+work=$(mktemp -d "$base/build/arm-frameworks.XXXXXXXX")
+echo "$work"
+cd "$work"
+cc=(clang -target arm64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -fobjc-arc -fobjc-exceptions -Wno-protocol -Wno-mismatched-parameter-types
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+fw=/System/Library/Frameworks
+ld=(ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -F"$rt$fw" -framework Foundation -framework CoreFoundation -lSystem -lobjc)
+dylib=("${ld[@]}" -dylib -compatibility_version 1 -current_version 1)
+"${cc[@]}" -c "$here/Alias.m" -o Alias.o
+"${cc[@]}" -c "$here/MetricKit.m" -o MetricKit.o
+"${dylib[@]}" -install_name "$fw/MetricKit.framework/Versions/A/MetricKit" MetricKit.o -o MetricKit
+"${dylib[@]}" -install_name "$fw/_LocationEssentials.framework/Versions/A/_LocationEssentials" \
+    -reexport_framework CoreLocation -o _LocationEssentials
+cmd=$stage/opt/darling/bin/darling
+export HOME=$work XDG_RUNTIME_DIR=$work XDG_DATA_HOME=$work/data DPREFIX=$work/p DARLING_ROOTLESS=1
+unset DARLING_NONROOT WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK
+shutdown() { timeout -k 2 10 "$cmd" shutdown </dev/null >/dev/null 2>&1 || :; }
+trap shutdown EXIT
+"$cmd" shell /usr/bin/true </dev/null
+for lib in AppKit Foundation CoreGraphics; do
+    llvm-lipo -thin arm64 "$rt/usr/lib/swift/libswift$lib.dylib" -output "${lib}BaseSwift"
+    "$cmd" shell /usr/bin/install_name_tool -id "/usr/lib/swift/${lib}BaseSwift" "/Volumes/SystemRoot$work/${lib}BaseSwift" </dev/null
+done
+carbon=$fw/Carbon.framework/Versions/A
+llvm-lipo -thin arm64 "$rt$carbon/Carbon" -output CarbonBase
+"$cmd" shell /usr/bin/install_name_tool -id "$carbon/CarbonBase" "/Volumes/SystemRoot$work/CarbonBase" </dev/null
+"${cc[@]}" -c "$here/InputSources.m" -o InputSources.o
+"${ld[@]}" -dylib -install_name "$carbon/Carbon" -compatibility_version 2 -current_version 165 \
+    -reexport_library "$work/CarbonBase" -F"$rt$carbon/Frameworks" -framework HIToolbox InputSources.o -o Carbon
+keys=$here/../../../keys
+"${cc[@]}" -c "$here/History.m" -o History.o
+"${cc[@]}" -c "$here/Capture.m" -o AVFoundation.o
+for name in Contacts EventKit; do
+    "${cc[@]}" -c "$keys/$name.m" -o "$name.o"
+done
+for name in AVFoundation Contacts EventKit; do
+    folder=$fw/$name.framework/Versions/A
+    llvm-lipo -thin arm64 "$rt$folder/$name" -output "Base$name"
+    "$cmd" shell /usr/bin/install_name_tool -id "$folder/Base$name" "/Volumes/SystemRoot$work/Base$name" </dev/null
+    objects=("$name.o")
+    version=2
+    case "$name" in
+        Contacts) objects+=(History.o); version=1 ;;
+        EventKit) version=809.4.2 ;;
+    esac
+    "${ld[@]}" -dylib -install_name "$folder/$name" -compatibility_version 1 -current_version "$version" \
+        -reexport_library "$work/Base$name" "${objects[@]}" -o "$name"
+done
+"${cc[@]}" -c "$here/check.m" -o check.o
+
+shutdown
+"$here/build-swift" "$work"
+
+# Test a clone with the same layout as the runtime used by the desktop.
+cp -a --reflink=auto "$stage" "$work/runtime"
+guest=$work/runtime/opt/darling/libexec/darling
+restore() {
+    local target=$guest/$1 backup=$base/build/$2.original
+    if ! llvm-lipo "$target" -verify_arch arm64; then
+        llvm-lipo "$backup" -verify_arch arm64
+        install -m755 "$backup" "$target"
+    fi
+}
+for name in SwiftUI ScreenCaptureKit; do
+    restore "$fw/$name.framework/Versions/A/$name" "$name"
+done
+restore usr/lib/libOpenAttributeGraph.dylib OpenAttributeGraph
+restore usr/lib/swift/libswiftCoreAudio.dylib swiftCoreAudio
+
+for name in _LocationEssentials MetricKit AppIntents WeatherKit; do
+    folder=$guest$fw/$name.framework
+    mkdir -p "$folder/Versions/A"
+    install -m755 "$name" "$folder/Versions/A/"
+    ln -sfn A "$folder/Versions/Current"
+    ln -sfn "Versions/Current/$name" "$folder/$name"
+done
+for name in AVFoundation Contacts EventKit; do
+    install -m755 "$name" "Base$name" "$guest$fw/$name.framework/Versions/A/"
+done
+install -m755 Carbon CarbonBase "$guest$carbon/"
+install -m755 Symbols "$guest$fw/Symbols.framework/Versions/A/"
+install -Dm755 libdesktop.dylib "$guest/usr/lib/darling/libdesktop.dylib"
+install -m755 AppKitBaseSwift FoundationBaseSwift CoreGraphicsBaseSwift libswift*.dylib "$guest/usr/lib/swift/"
+"${ld[@]}" -syslibroot "$guest" check.o ./MetricKit ./_LocationEssentials ./AVFoundation ./Contacts ./EventKit -o check
+"${ld[@]}" -syslibroot "$guest" -L"$rt/usr/lib/swift" -lswiftCore -lswiftCoreFoundation -framework CoreGraphics CheckGeometry.o TestGeometry.o ./libswiftCoreGraphics.dylib -o CheckGeometry
+"${ld[@]}" -syslibroot "$guest" test-desktop.o ./libswiftCoreGraphics.dylib -o CheckDesktop
+cmd=$work/runtime/opt/darling/bin/darling
+export DPREFIX=$work/test
+for program in check CheckSwift CheckDecoder CheckGeometry; do
+    timeout -k 2 35 "$cmd" exec "$work/$program" </dev/null
+done
+timeout -k 2 35 "$cmd" exec "$work/CheckDesktop" - </dev/null
+echo "Tested ARM runtime: $work/runtime"

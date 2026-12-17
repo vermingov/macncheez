@@ -16,7 +16,7 @@ The desktop runs a private nested Wayland compositor and D-Bus session. The shel
 - The App Store offers three locally built Objective-C AppKit utilities. Get installs Calculator, Stopwatch or Converter in the MacnCheez Applications folder. Open starts it through the runtime.
 - Use **File → Install from Disk Image…** or **App Store → Install .dmg…** for a trusted image containing a single top-level app. The installer uses a private, temporary guest mount, copies the app and closes the mount. It never launches the app. For other layouts, open the disk image in Finder, drag an app to Applications and eject the volume. Package installers are separate.
 - Use **Install .app** to select a trusted, unpacked Mac bundle. The installer checks metadata and executable headers, rejects special files and escaping symlinks, and refuses existing destinations. It does not authenticate publishers. Only run trusted apps. They have access to your files.
-- Intel and universal apps use the x86-64 runtime when an Intel slice exists. Apple Silicon programs require the [separate ARM64 runtime](../desktop/arm64-runtime/) and [experimental translator](../desktop/arm64/). Basic programs and Wayland connection tests work. ARM64 AppKit windows still need protocol marshalling, callbacks and keyboard support.
+- Intel and universal apps use the x86-64 runtime when an Intel slice exists. Apple Silicon programs require the [separate ARM64 runtime](../desktop/arm64-runtime/) and [experimental translator](../desktop/arm64/). ARM64 command-line programs and a direct Wayland shared-memory window work. The separate AppKit test stops during font initialization. See the [framework build](../desktop/arm64-runtime/#experimental-frameworks) for coverage.
 - The optional Roblox and DeepSeek adapters require separate local installations and launch scripts. No third-party apps or profiles are bundled here.
 
 ### Home folders and menus
@@ -29,7 +29,7 @@ The desktop passes `MACNCHEEZ_SESSION_MENU=screen` to its app launchers. The lau
 
 ### Xcode 5.1.1 developer tools
 
-From a Linux terminal, keep the original image at `~/Downloads/xcode_5.1.1.dmg` or set `MACNCHEEZ_XCODE_DMG` to a trusted local copy. The `macncheez xcode` command mounts the image in a temporary guest profile. Project files stay in the current working directory. Use relative paths for project files. Each command closes its guest on exit. Use `shell` for repeated builds on one mount.
+From a Linux terminal, keep the original image at `~/Downloads/xcode_5.1.1.dmg` or set `MACNCHEEZ_XCODE_DMG` to a trusted local copy. The compiler, run and shell commands mount the image in a temporary guest profile. Project files stay in the current working directory. Use relative paths for project files. Each command closes its guest on exit. Use `shell` for repeated builds on one mount.
 
 ```sh
 macncheez xcode clang hello.c -o hello
@@ -39,7 +39,13 @@ macncheez xcode clang demo.m -framework Foundation -o demo
 macncheez xcode shell
 ```
 
-These commands run the supplied Apple LLVM tools with the OS X 10.9 SDK. The image is required and remains unchanged. The ordinary bundle installer rejects an absolute system-library symlink in the simulator SDK. The IDE still fails at AppKit text layout binding. The experimental `xcodebuild` command currently aborts in Foundation key-value observation setup. Project builds, signing, simulators and debugging remain unverified.
+These commands run the supplied Apple LLVM tools with the OS X 10.9 SDK. The image is required and remains unchanged. The ordinary bundle installer rejects an absolute system-library symlink in the simulator SDK. The IDE still fails at AppKit text layout binding. Project builds, signing, simulators and debugging remain unverified.
+
+For the experimental project tools, build `desktop/legacy-runtime/build` from the guest overlays directory and supply an extracted, trusted Xcode 5.1.1 bundle at `$MACNCHEEZ_ROOT/xcode-5.1.1/Xcode.app` or set `MACNCHEEZ_XCODE_APP` to the bundle. This separate path avoids unstable file identity on a temporary mount. The build checks observation, memory allocation, serial and widened queues and text conversion using synthetic inputs. It requires the configured libdispatch build tree and generated MIG tool used for the other overlays.
+
+`macncheez xcode xcodebuild` uses a locked persistent guest under `xcode-5.1.1/profile`. The process now reaches the license check. The optional `macncheez xcode license` command displays the supplied developer agreement interactively in a terminal. The decision stays with the user. The launcher runs the license tool with guest privileges in the rootless namespace. Run the launcher as your normal Linux user.
+
+For Intel framework development, `desktop/build-framework-extensions` builds and tests a separate clone. It exercises URL session task progress, text transforms, layout, popover and framework constants without modifying the running desktop.
 
 Run `desktop/check-xcode-tools` with that local image to test compilation, linking, execution and error handling. Run `desktop-session/check-nested-pointer` with the build headers and `VIRTUAL_POINTER_XML` used for the other Wayland tests. It checks a full screen of relative travel on each of two drags, emergency release and immediate hover inside a second headless Wayland session.
 

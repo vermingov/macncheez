@@ -308,6 +308,10 @@ def serve(channel, *, interactive=True, nested=False):
                         flags, uid, seat, name = info
                 except (GLib.Error, KeyError, ValueError, TypeError, IndexError):
                     pass
+            elif op == b"L":
+                # No global input-monitoring service is connected. Keep this
+                # query independent of the RemoteDesktop posting permission.
+                flags = 0
             elif op in (b"P", b"R"):
                 if interactive and portal is not None:
                     flags = portal.check(prompt=op == b"R")

@@ -26,6 +26,8 @@ static bool accessAllowed(unsigned char op) {
     return query(op, &reply) && (reply.flags & (Supported | Granted)) == (Supported | Granted);
 }
 
+// A grant for sending events never implies permission to monitor other apps.
+bool CGPreflightListenEventAccess(void) { return accessAllowed('L'); }
 bool CGPreflightPostEventAccess(void) { return accessAllowed('P'); }
 bool CGRequestPostEventAccess(void) { return accessAllowed('R'); }
 

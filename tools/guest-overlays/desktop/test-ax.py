@@ -107,7 +107,7 @@ def check_nested_lifetime():
             with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
                 peer.settimeout(4)
                 peer.connect(str(endpoint))
-                for op in (b"P", b"R"):
+                for op in (b"L", b"P", b"R"):
                     peer.sendall(op)
                     assert desktop.REPLY.unpack(peer.recv(1024))[1] == 0
                 peer.sendall(ax.REQUEST.pack(b"A", b"T", 0, 0, b""))

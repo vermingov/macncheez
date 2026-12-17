@@ -61,3 +61,22 @@ typedef unsigned long NSDataBase64EncodingOptions;
 @interface NSKeyedArchiver : NSObject
 + (NSData *)archivedDataWithRootObject:(id)root;
 @end
+
+typedef NSString *NSStringTransform __attribute__((swift_newtype(struct)));
+@interface NSString (Transform)
+- (nullable NSString *)stringByApplyingTransform:(nonnull NSStringTransform)transform reverse:(BOOL)reverse
+    __attribute__((swift_name("applyingTransform(_:reverse:)")));
+@end
+
+@interface NSURLSessionWebSocketMessage : NSObject
+- (nonnull instancetype)initWithData:(nonnull NSData *)data;
+- (nonnull instancetype)initWithString:(nonnull NSString *)string;
+@property(nullable, readonly, copy) NSData *data;
+@property(nullable, readonly, copy) NSString *string;
+@end
+@interface NSURLSessionWebSocketTask : NSURLSessionTask
+- (void)sendMessage:(nonnull NSURLSessionWebSocketMessage *)message completionHandler:(void (^_Nonnull)(NSError *_Nullable))handler
+    __attribute__((swift_name("guestSend(_:completion:)")));
+- (void)receiveMessageWithCompletionHandler:(void (^_Nonnull)(NSURLSessionWebSocketMessage *_Nullable, NSError *_Nullable))handler
+    __attribute__((swift_name("guestReceive(completion:)")));
+@end

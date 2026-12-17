@@ -1,0 +1,113 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../../..")}
+stage=${MACNCHEEZ_ARM64_RUNTIME:-$base/runtime-arm64}
+rt=$stage/opt/darling/libexec/darling
+fw=/System/Library/Frameworks
+work=${1:?Specify the private build directory}
+cd "$work"
+tool=$base/build/swift633/usr
+res=$work/resources
+mkdir -p "$res"
+ln -sfn "$here/../../../../../src/external/swift/stdlib-modules" "$res/macosx"
+ln -sfn "$tool/lib/swift/shims" "$res/shims"
+swift=("$tool/bin/swift-frontend" -target arm64-apple-macosx26.0 -resource-dir "$res"
+       -module-cache-path "$work/cache" -I "$work" -I "$here" -O -enable-library-evolution
+       -disable-implicit-string-processing-module-import)
+cat "$here/Foundation.swiftinterface" > Guest.swiftinterface
+sed -n '/^@usableFromInline internal final class __DataStorage/,$p' "$here/../../../interfaces/Foundation.swiftinterface" >> Guest.swiftinterface
+"${swift[@]}" -compile-module-from-interface -module-name Foundation Guest.swiftinterface -o Foundation.swiftmodule
+"${swift[@]}" -emit-object -parse-as-library -module-name GuestDecoder -emit-module-path GuestDecoder.swiftmodule "$here/Decoder.swift" -o Decoder.o
+ld=(ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -F"$rt$fw" -framework Foundation -framework CoreFoundation -lSystem -lobjc
+    -L"$rt/usr/lib/swift" -lswiftCore -lswiftFoundation -lswift_Concurrency -framework CoreLocation)
+overlays=$here/../../..
+geometry=("${swift[@]}" -I "$overlays/modules" -emit-object -parse-as-library
+          -module-name CoreGraphics "$overlays/CGFloat.swift")
+"${geometry[@]}" -primary-file "$overlays/Geometry.swift" -o Geometry.o
+"${geometry[@]}" "$overlays/Geometry.swift" -primary-file "$overlays/test-geometry.swift" -o TestGeometry.o
+clang -target arm64-apple-macos26.4 -O2 -fvisibility=hidden -c "$overlays/RectKeys.c" -o RectKeys.o
+clang -target arm64-apple-macos26.4 -O2 -c "$overlays/test-geometry.c" -o CheckGeometry.o
+for part in Channel Desktop test-desktop; do
+    clang -target arm64-apple-macos26.4 -ffreestanding -O2 -c "$overlays/desktop/$part.c" -o "$part.o"
+done
+ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4 -syslibroot "$rt" \
+    -L"$rt/usr/lib" -lSystem -dylib -install_name /usr/lib/darling/libdesktop.dylib \
+    -current_version 1 -compatibility_version 1 Channel.o -o libdesktop.dylib
+graphics=(-framework CoreGraphics -lswiftCoreFoundation)
+"${ld[@]}" -dylib -install_name /usr/lib/swift/libswiftCoreGraphics.dylib -compatibility_version 64 \
+    -current_version 1070.22 -reexport_library "$work/CoreGraphicsBaseSwift" \
+    Geometry.o RectKeys.o Desktop.o ./libdesktop.dylib "${graphics[@]}" -o libswiftCoreGraphics.dylib
+
+src=$here/../../../../../src/external/swift/overlays/Symbols/Symbols.swift
+# Preserve the pinned definitions, adding storage for the repeat schedule to
+# the resilient options type. Never change the Swift source submodule.
+[[ $(grep -c '^public struct SymbolEffectOptions {' "$src") == 1 ]]
+sed '/^public struct SymbolEffectOptions {/a\    public internal(set) var schedule = RepeatBehavior.periodic(1)' "$src" > Symbols.swift
+cat "$here/Effects.swift" >> Symbols.swift
+"${swift[@]}" -emit-object -parse-as-library -module-name Symbols -emit-module-path Symbols.swiftmodule Symbols.swift -o Symbols.o
+"${ld[@]}" -dylib -install_name "$fw/Symbols.framework/Versions/A/Symbols" -current_version 1 -compatibility_version 1 Symbols.o -o Symbols
+"${swift[@]}" -I "$here/../../../modules" -emit-object -parse-as-library -module-name AppKit "$here/ViewEffects.swift" -o ViewEffects.o
+clang -target arm64-apple-macos26.4 -fobjc-arc -O2 -c "$here/Animation.m" -o Animation.o
+"${ld[@]}" -dylib -install_name /usr/lib/swift/libswiftAppKit.dylib -compatibility_version 45 -current_version 1499.11 \
+    -reexport_library "$work/AppKitBaseSwift" -framework QuartzCore -framework AppKit ./Symbols ViewEffects.o Animation.o -o libswiftAppKit.dylib
+for module in Accelerate NaturalLanguage CoreMedia QuartzCore; do
+    "${swift[@]}" -I "$here/../../../modules" -emit-object -parse-as-library -module-name "$module" \
+        -emit-module-path "$module.swiftmodule" "$here/$module.swift" -o "$module.o"
+    "${ld[@]}" -dylib -install_name "/usr/lib/swift/libswift$module.dylib" -compatibility_version 1 \
+        -current_version 1 -framework "$module" "$module.o" -o "libswift$module.dylib"
+done
+for module in WeatherKit AppIntents; do
+    "${swift[@]}" -emit-object -parse-as-library -module-name "$module" -emit-module-path "$module.swiftmodule" \
+        "$here/$module.swift" -o "$module.o"
+    "${ld[@]}" -dylib -install_name "$fw/$module.framework/Versions/A/$module" -compatibility_version 1 \
+        -current_version 1 "$module.o" -o "$module"
+done
+"${swift[@]}" -emit-object -parse-as-library -module-name CheckSwift "$here/check.swift" -o CheckSwift.o
+"${ld[@]}" CheckSwift.o ./libswiftAccelerate.dylib ./libswiftQuartzCore.dylib ./WeatherKit ./AppIntents -o CheckSwift
+src=$here/../../../../../src/external/swift/overlays/Foundation
+"${swift[@]}" -Xcc "-fmodule-map-file=$here/values/module.modulemap" -import-underlying-module -module-name Foundation -parse-as-library -emit-object \
+    "$src"/{URLResourceValues,URL,Date,ReferenceConvertible}.swift "$here/values/Keys.swift" \
+    -primary-file "$here/values/Resources.swift" -o Resources.o
+"${swift[@]}" -Xcc "-fmodule-map-file=$here/values/module.modulemap" -import-underlying-module -module-name Foundation -parse-as-library -emit-object \
+    "$src"/{Locale,ReferenceConvertible}.swift -primary-file "$here/values/Units.swift" -o Units.o
+attributes=$here/../../../../../src/external/swift-foundation/Sources/FoundationEssentials/AttributedString
+"${swift[@]}" -Xcc "-fmodule-map-file=$here/values/module.modulemap" -import-underlying-module -module-name Foundation -parse-as-library -emit-object \
+    -enable-experimental-feature BuiltinModule -enable-experimental-feature Lifetimes -enable-experimental-feature AddressableTypes \
+    -package-name swift-foundation "$src"/{NSError,Data,ReferenceConvertible,DataProtocol,ContiguousBytes,Collections+DataProtocol,NSKeyedUnarchiver+Refinement}.swift \
+    "$attributes"/{AttributedStringAttribute,AttributedStringCodable}.swift \
+    -primary-file "$here/values/AttributeCoding.swift" -o AttributeCoding.o
+guest=$here/../../..
+imports=("${swift[@]}" -I "$guest/modules" -emit-object -parse-as-library -module-name Foundation
+         -package-name swift-foundation -Xcc "-fmodule-map-file=$guest/foundation/module.modulemap"
+         -import-underlying-module -enable-experimental-feature BuiltinModule
+         -enable-experimental-feature Lifetimes -enable-experimental-feature AddressableTypes)
+# The current source also has this initializer. Use the existing compatibility
+# implementation with the nightly's declarations, avoiding a redeclaration.
+sed '/^    public init(filePath path:/,/^    }$/d' "$src/URL.swift" > URLModel.swift
+"${imports[@]}" URLModel.swift "$src"/{ReferenceConvertible,Data}.swift -primary-file "$guest/FilePath.swift" -o FilePath.o
+"${imports[@]}" "$src/String.swift" -primary-file "$guest/Transform.swift" -o Transform.o
+files=("${imports[@]}" "$src"/{DataProtocol,ContiguousBytes,Collections+DataProtocol,NSError}.swift)
+"${files[@]}" -primary-file "$guest/Write.swift" -o Write.o
+for part in Read Session; do
+    "${files[@]}" "$src"/{URL,URLRequest,Boxing,ReferenceConvertible,Data}.swift -primary-file "$guest/$part.swift" -o "$part.o"
+done
+sed -e '/^    public static var homeDirectory: URL {/,/^    }$/d' "$src/URL.swift" > URLFolders.swift
+"${swift[@]}" -Xcc "-fmodule-map-file=$here/values/module.modulemap" -import-underlying-module -module-name Foundation -parse-as-library -emit-object \
+    -enable-experimental-feature BuiltinModule -enable-experimental-feature Lifetimes -enable-experimental-feature AddressableTypes URLFolders.swift "$src"/{Data,String,ReferenceConvertible,NSError}.swift -primary-file "$here/values/Folders.swift" -o Folders.o
+"${files[@]}" "$src"/{ReferenceConvertible,Data,String}.swift -primary-file "$here/WebSocket.swift" -o WebSocket.o
+"${swift[@]}" -compile-module-from-interface -module-name ObjectiveC "$here/values/ObjectiveC.swiftinterface" -o ObjectiveC.swiftmodule
+"${swift[@]}" -Xcc "-fmodule-map-file=$here/values/module.modulemap" -import-underlying-module -module-name Foundation -parse-as-library -emit-object \
+    -package-name swift-foundation "$src"/{Locale,ReferenceConvertible,Calendar,TimeZone,Locale+Components}.swift \
+    "$here/../../../../../src/external/swift-foundation/Sources/FoundationEssentials/Locale/Locale+Language.swift" \
+    -primary-file "$here/values/LocaleParts.swift" -o LocaleParts.o
+swiftLib=$rt/usr/lib/swift
+ld=(ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -F"$rt$fw" -framework Foundation -framework CoreFoundation -lSystem -lobjc -L"$swiftLib" -lswiftCore -lswift_Concurrency -lswiftObjectiveC)
+"${ld[@]}" -dylib -install_name /usr/lib/swift/libswiftFoundation.dylib -compatibility_version 300 -current_version 1349 \
+    -reexport_library "$work/FoundationBaseSwift" Resources.o Decoder.o WebSocket.o Units.o LocaleParts.o AttributeCoding.o Folders.o Alias.o FilePath.o Read.o Session.o Write.o Transform.o -o libswiftFoundation.dylib
+"${swift[@]}" -emit-object -parse-as-library -module-name CheckDecoder "$here/check-decoder.swift" -o CheckDecoder.o
+"${ld[@]}" CheckDecoder.o ./FoundationBaseSwift -U \
+    '_$s10Foundation17URLResourceValuesV13isApplicationSbSgvg' -U \
+    '_$s10Foundation19PropertyListDecoderC6decode_4from13configurationxxm_AA4DataV21DecodingConfigurationQztKAA013DecodableWithJ0RzlFTj' -o CheckDecoder
