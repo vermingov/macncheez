@@ -6,15 +6,17 @@ import os
 import shutil
 import signal
 import socket
+import ssl
 import struct
 import subprocess as sp
 import sys
-import tempfile
 import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from web_run import renderer_home
 
 HOST = Path(__file__).with_name("web_host.py")
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -32,7 +34,20 @@ PAGE = """<!doctype html>
 
 class LocalPage(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/embedded")
+            self.end_headers()
+            return
         doc = f"<!doctype html><title>{self.path}</title>".encode()
+        if self.path == "/embedded":
+            doc += b"""
+                <body>Main page
+                <iframe src="data:text/html,child"></iframe>
+                <iframe src="about:blank#child"></iframe>
+                <iframe src="custom:child"></iframe>
+                <script>window.onload=()=>document.title="Ready"</script>
+            """
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(doc)))
@@ -49,7 +64,7 @@ class LocalPage(BaseHTTPRequestHandler):
 )
 class WebHostTest(unittest.TestCase):
     def setUp(self):
-        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home = self.enterContext(renderer_home())
         self.path = home / "web"
         env = {
             "PATH": str(Path(shutil.which("xvfb-run")).parent) + ":/usr/bin:/bin",
@@ -121,14 +136,22 @@ class WebHostTest(unittest.TestCase):
         data = json.dumps(dict(op=op, **args)).encode()
         self.sock.sendall(struct.pack(">I", len(data)) + data)
 
+    def read_packet_bytes(self, size):
+        # A large rendered page can span several socket buffers, even when
+        # the caller asks for a full read with MSG_WAITALL on a timed socket.
+        data = bytearray()
+        while len(data) < size:
+            piece = self.sock.recv(size - len(data))
+            self.assertTrue(piece, "WebKit socket closed mid-packet")
+            data.extend(piece)
+        return data
+
     def receive(self, expected):
         for _ in range(40):
-            header = self.sock.recv(4, socket.MSG_WAITALL)
-            self.assertEqual(len(header), 4)
+            header = self.read_packet_bytes(4)
             size = int.from_bytes(header, "big")
             self.assertTrue(0 < size <= 16 * 1024 * 1024)
-            packet = self.sock.recv(size, socket.MSG_WAITALL)
-            self.assertEqual(len(packet), size)
+            packet = self.read_packet_bytes(size)
             if packet.startswith(PNG):
                 self.assertEqual(expected, "frame")
                 return packet
@@ -174,27 +197,40 @@ class WebHostTest(unittest.TestCase):
         typed = "xøa🚀v"
         for character, key in zip(typed, (7, 31, 0, 0, 9), strict=True):
             self.send("key", text=character, code=key, flags=0)
-        self.send("mouse", kind="scroll", x=500, y=370, dy=-3)
+        # Wait for the edits to reach the page. Caret revelation after a
+        # pending edit can otherwise scroll the field back into view.
         for _ in range(30):
             state = self.evaluate(
-                "[count,window.moved,document.activeElement.id,target.value,innerWidth,innerHeight,scrollY]"
+                "[count,window.moved,document.activeElement.id,target.value,innerWidth,innerHeight]"
             )
-            if state[-1] > 0 and state[3] == typed:
+            if state[3] == typed:
                 break
             time.sleep(0.05)
-        self.assertEqual(state[:-1], [1, True, "target", typed, 800, 600])
-        self.assertGreater(state[-1], 0)
+        self.assertEqual(state, [1, True, "target", typed, 800, 600])
+        self.send("mouse", kind="scroll", x=500, y=370, dy=-3)
+        for _ in range(30):
+            scroll = self.evaluate("scrollY")
+            if scroll > 0:
+                break
+            time.sleep(0.05)
+        self.assertGreater(scroll, 0)
         time.sleep(0.15)
         self.send("frame")
         self.assertNotEqual(second, self.receive("frame"))
 
-    def test_history(self):
+    def serve(self, tls=None):
         server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), LocalPage))
+        if tls:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
-        base = f"http://127.0.0.1:{server.server_port}"
+        scheme = "https" if tls else "http"
+        return f"{scheme}://127.0.0.1:{server.server_port}"
+
+    def test_history(self):
+        base = self.serve()
         self.assertFalse(self.navigate("load", url=base + "/one")["back"])
         self.assertTrue(self.navigate("load", url=base + "/two")["back"])
         prev = self.navigate("back")
@@ -202,6 +238,63 @@ class WebHostTest(unittest.TestCase):
         self.assertTrue(prev["forward"])
         self.assertEqual(self.navigate("forward")["url"], base + "/two")
         self.assertEqual(self.navigate("reload")["url"], base + "/two")
+
+    def test_blocked_iframes_do_not_fail_a_redirected_page(self):
+        base = self.serve()
+        page = self.navigate("load", url=base + "/redirect")
+        self.assertEqual(page["url"], base + "/embedded")
+        self.assertEqual(self.evaluate("document.title"), "Ready")
+        self.assertTrue(self.evaluate("document.body.innerText.includes('Main page')"))
+
+    def test_connection_failure(self):
+        # Reserve a port without listening. The client must fail locally.
+        sock = self.enterContext(socket.socket())
+        sock.bind(("127.0.0.1", 0))
+        self.send("load", url=f"http://127.0.0.1:{sock.getsockname()[1]}/?q=test")
+        self.receive("start")
+        self.assertEqual(self.receive("error")["error"], "network")
+        self.receive("finish")
+        self.navigate("html", html=PAGE)
+        self.assertEqual(self.evaluate("document.title"), "Synthetic")
+
+    @unittest.skipUnless(
+        shutil.which("openssl"), "Needs openssl for a temporary certificate"
+    )
+    def test_untrusted_certificate(self):
+        work = self.path.parent
+        cert, key = work / "cert.pem", work / "key.pem"
+        sp.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+            ],
+            check=True,
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+            env={"HOME": str(work), "PATH": "/usr/bin:/bin"},
+            timeout=10,
+        )
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        self.send("load", url=self.serve(context) + "/?q=test")
+        self.receive("start")
+        self.assertEqual(self.receive("error")["error"], "certificate")
+        self.receive("finish")
+        self.assertNotEqual(self.evaluate("document.title"), "/?q=test")
 
     def test_policy_and_errors(self):
         self.navigate("html", html=PAGE)
@@ -211,7 +304,7 @@ class WebHostTest(unittest.TestCase):
             "custom:app",
         ):
             self.send("load", url=url)
-            self.assertIn("error", self.receive("error"))
+            self.assertEqual(self.receive("error")["error"], "blocked")
         self.assertEqual(self.evaluate("document.title"), "Synthetic")
         self.assertEqual(
             self.evaluate("[confirm('Test'),prompt('Test')]"), [False, None]

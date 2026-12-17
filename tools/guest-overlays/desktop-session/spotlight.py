@@ -2,12 +2,11 @@
 """Keyboard-first search overlay for applications, files and desktop actions."""
 
 from functools import partial
-from pathlib import Path
 
 from gi.repository import Gdk, GLib, Gtk, Pango
 from gi.repository import GtkLayerShell as Layer
 
-from apps import web_address
+from apps import HOME, web_address
 from art import icon
 from documents import FOLDERS, file_list, preview
 
@@ -226,7 +225,7 @@ class Search:
             if self.files is None:
                 self.files = False
                 self.background(
-                    lambda: file_list([Path.home() / folder for folder in FOLDERS]),
+                    lambda: file_list([HOME / folder for folder in FOLDERS]),
                     self.scanned,
                 )
             for path in self.files or []:

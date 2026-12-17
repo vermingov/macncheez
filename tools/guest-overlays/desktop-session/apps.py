@@ -15,22 +15,36 @@ from xml.parsers.expat import ExpatError
 
 import macho
 
-HOME = Path.home()
+LINUX_HOME = Path.home()
 ROOT = Path(os.environ["MACNCHEEZ_ROOT"])
 LAUNCHER = ROOT / "macncheez"
 if not LAUNCHER.is_file():
     LAUNCHER = Path(__file__).resolve().parent.parent / "macncheez"
 SYSTEM = ROOT / "runtime/opt/darling/libexec/darling"
-APPS = HOME / "Applications"
-DATA = Path(os.getenv("XDG_DATA_HOME", HOME / ".local/share")) / "macncheez/desktop"
+DATA = (
+    Path(os.getenv("XDG_DATA_HOME", LINUX_HOME / ".local/share")) / "macncheez/desktop"
+)
+HOME = DATA / "Home"
+APPS = DATA.parent / "Applications"
+LEGACY_APPS = LINUX_HOME / "Applications"
 
 FINDER = str((SYSTEM / "System/Library/CoreServices/Finder.app").resolve())
 TEXTEDIT = str((SYSTEM / "Applications/TextEdit.app").resolve())
 TERMINAL = str((SYSTEM / "Applications/Utilities/iTerm.app").resolve())
 CATALOG = ROOT / "desktop-catalog"
 WEB = str((CATALOG / "MacnCheez Web.app").resolve())
+
+
+def catalog_path(name):
+    target = APPS / f"{name}.app"
+    legacy = LEGACY_APPS / target.name
+    if not target.is_dir() and legacy.is_dir():
+        return legacy.resolve()
+    return target.resolve()
+
+
 STORE = {
-    str((APPS / f"{name}.app").resolve()): (name, description, art)
+    str(catalog_path(name)): (name, description, art)
     for name, description, art in [
         (
             "Calculator",
@@ -207,8 +221,8 @@ def registry():
         Path("/Applications"),
         APPS,
         APPS / "Utilities",
-        Path(os.getenv("XDG_DATA_HOME", HOME / ".local/share"))
-        / "macncheez/Applications",
+        LEGACY_APPS,
+        LEGACY_APPS / "Utilities",
     ):
         bundles.extend(sorted(folder.glob("*.app")))
     for path in bundles:

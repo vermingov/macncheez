@@ -192,10 +192,11 @@ class Browser(Transport):
         self.buttons = 0
         web.connect("load-changed", self.changed)
         web.connect("load-failed", self.failed)
+        web.connect("load-failed-with-tls-errors", self.certificate_failed)
         web.connect("decide-policy", self.policy)
         web.connect(
             "web-process-terminated",
-            lambda *_: self.state("error", "Web content process ended"),
+            lambda *_: self.state("error", "process"),
         )
         web.connect("permission-request", lambda _, req: req.deny() or True)
         web.connect("run-file-chooser", lambda _, req: req.cancel() or True)
@@ -237,10 +238,29 @@ class Browser(Transport):
         )
 
     def failed(self, _web, _event, _uri, error):
-        if not error.matches(
-            WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED
+        if error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED):
+            return True
+        # Send a category, never a transport error containing a URL, query
+        # string, local file name or details from the site's certificate.
+        if error.matches(
+            WebKit2.network_error_quark(), WebKit2.NetworkError.UNKNOWN_PROTOCOL
+        ) or error.matches(
+            WebKit2.policy_error_quark(), WebKit2.PolicyError.CANNOT_SHOW_URI
         ):
-            self.state("error", error.message)
+            category = "blocked"
+        elif error.matches(
+            WebKit2.policy_error_quark(), WebKit2.PolicyError.CANNOT_SHOW_MIME_TYPE
+        ):
+            category = "format"
+        else:
+            category = "network"
+        self.state("error", category)
+        return True
+
+    def certificate_failed(self, *_):
+        # Keep the FAIL policy. Report the failed load here instead of firing
+        # the generic load-failed handler or installing any trust exception.
+        self.state("error", "certificate")
         return True
 
     def policy(self, _web, decision, kind):
@@ -250,8 +270,10 @@ class Browser(Transport):
         if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             url = decision.get_navigation_action().get_request().get_uri()
             if not allowed(url):
+                # This signal also fires for iframes. Declining a subordinate
+                # frame must not fail the whole WKNavigation. Explicit loads
+                # are validated in dispatch before they reach WebKit.
                 decision.ignore()
-                self.state("error", "Navigation blocked")
                 return True
         return False
 
@@ -368,7 +390,7 @@ class Browser(Transport):
             self.active = True
             url = msg.get("url") or "about:blank"
             if not allowed(url):
-                self.state("error", "Navigation blocked")
+                self.state("error", "blocked")
             elif op == "html":
                 self.web.load_html(msg["html"], url)
             else:

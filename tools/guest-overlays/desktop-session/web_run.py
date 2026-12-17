@@ -1,18 +1,44 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run the browser's page renderer separately from the interactive desktop."""
 
+import errno
 import os
+import shutil
 import signal
 import subprocess as sp
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
+@contextmanager
+def renderer_home():
+    root = Path(tempfile.mkdtemp(prefix="mcweb-", dir="/tmp"))
+    try:
+        yield root
+    finally:
+        # A D-Bus-activated document portal can outlive dbus-run-session
+        # briefly. Never walk its FUSE mount while removing the profile.
+        for _ in range(80):
+            try:
+                if (root / "doc").lstat().st_dev == root.stat().st_dev:
+                    break
+            except FileNotFoundError:
+                break
+            except OSError as error:
+                if error.errno not in (errno.ECONNABORTED, errno.ENOTCONN, errno.EIO):
+                    raise
+            time.sleep(0.025)
+        else:
+            raise TimeoutError("The browser document portal is still mounted")
+        shutil.rmtree(root)
+
+
 def main(args):
-    with tempfile.TemporaryDirectory(prefix="mcweb-", dir="/tmp") as work:
-        root = Path(work)
+    with renderer_home() as root:
+        work = str(root)
         endpoint = root / "render"
         # Separate, disposable renderer state. Never share host X11 access or
         # debugging flags with a web content process.

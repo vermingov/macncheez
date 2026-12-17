@@ -732,7 +732,7 @@ class Desktop:
         add(row, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         for key, name, base in [
             ("downloads", "Downloads", HOME / "Downloads"),
-            ("trash", "Trash", DATA.parent.parent / "Trash/files"),
+            ("trash", "Trash", HOME / ".Trash"),
         ]:
             tile = box(True)
             add(tile, image(key, "", size))
@@ -843,6 +843,7 @@ class Desktop:
         try:
             env = os.environ.copy()
             env.pop("DPREFIX", None)
+            env["MACNCHEEZ_SESSION_MENU"] = "screen"
             env["MACNCHEEZ_URL_SOCKET"] = "/Volumes/SystemRoot" + str(
                 self.portal.endpoint
             )
@@ -1056,7 +1057,7 @@ class Desktop:
             )
         elif self.message(
             "Install " + bundle.name + "?",
-            "Copy this bundle to ~/Applications. Only install software you trust. Apps can access your files when launched.",
+            "Copy this bundle to MacnCheez Applications. Only install software you trust. Apps can access your files when launched.",
             "Install",
         ):
             self.install(str(bundle), lambda: install_bundle(bundle))
@@ -1090,7 +1091,7 @@ class Desktop:
         bundle = CATALOG / (name + ".app")
         if self.message(
             "Install " + name + "?",
-            "Install the local MacnCheez AppKit bundle in ~/Applications. It will run with your file permissions.",
+            "Install the local MacnCheez AppKit bundle in MacnCheez Applications. It will run with your file permissions.",
             "Install",
         ):
             self.install(key, lambda: install_bundle(bundle))

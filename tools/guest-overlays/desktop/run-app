@@ -50,13 +50,24 @@ if [[ ! -d $DPREFIX/Users ]]; then
     darling shutdown 8>&- </dev/null
 fi
 links=0
+menu=restore
+if [[ ${MACNCHEEZ_SESSION_MENU:-} == screen && $DARLING_APPKIT_BACKEND == wayland ]]; then
+    menu=screen
+fi
+unset MACNCHEEZ_SESSION_MENU
+menu_helper="$here/../desktop-session/session_menu.py"
 finish_app() {
     darling shutdown 8>&- </dev/null >/dev/null 2>&1 || return 0
+    if [[ $menu == screen ]]; then
+        python3 -I "$menu_helper" restore 8>&- || true
+    fi
     if ((links)); then
         python3 -Es "$here/../desktop-session/finder.py" links-off
     fi
 }
 trap finish_app EXIT
+# Recover a previous interrupted desktop launch before standalone use.
+python3 -I "$menu_helper" "$menu" 8>&- || true
 if [[ -n ${MACNCHEEZ_URL_SOCKET:-} && ${cpu%+webkit} == x86_64 ]]; then
     export MACNCHEEZ_ROOT="$root"
     links=1

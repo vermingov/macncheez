@@ -1,0 +1,64 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Use actual guest shells in two temporary profiles, with a synthetic Linux home.
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+guest="$root/runtime/opt/darling/bin/darling"
+test -x "$guest"
+unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS DARLING_NONROOT
+work=$(mktemp -d /tmp/mc-home.XXXXXXXX)
+export HOME="$work/linux" XDG_RUNTIME_DIR="$work" XDG_DATA_HOME="$work/data"
+export MACNCHEEZ_ROOT="$root" DARLING_ROOTLESS=1
+mkdir -p "$HOME/Documents" "$HOME/.config" "$XDG_DATA_HOME"
+cleanup() {
+    for profile in first second; do
+        export DPREFIX="$work/$profile"
+        if [[ -f $DPREFIX/.init.pid ]]; then
+            "$guest" shutdown </dev/null >/dev/null 2>&1 || true
+        fi
+        chmod u+rwx "$DPREFIX.workdir/private/work" 2>/dev/null || true
+    done
+    rm -r -- "$work"
+}
+trap cleanup EXIT
+printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' >"$HOME/.config/user-dirs.dirs"
+printf 'linux' >"$HOME/Documents/sentinel"
+export XDG_CONFIG_HOME="$work/desktop-config"
+cd "$here"
+python3 -Es - <<'PY'
+from pathlib import Path
+import os
+from apps import HOME
+from session import desktop_home
+desktop_home(HOME, Path(os.environ["XDG_CONFIG_HOME"]))
+PY
+run_guest() {
+    export DPREFIX="$work/$1"
+    "$guest" shell /bin/sh -ec "$2" </dev/null
+    "$guest" shutdown </dev/null
+}
+run_guest first '
+    cd "$HOME"
+    case "$HOME" in /Users/*) ;; *) exit 1 ;; esac
+    test "$(cat LinuxHome/Documents/sentinel)" = linux
+    test ! -f Documents/sentinel
+    printf desktop >Documents/sentinel
+    printf shared >Downloads/message
+'
+run_guest second '
+    cd "$HOME"
+    test "$(cat Documents/sentinel)" = desktop
+    test "$(cat Downloads/message)" = shared
+    test "$(cat LinuxHome/Documents/sentinel)" = linux
+'
+export XDG_CONFIG_HOME="$HOME/.config"
+run_guest first '
+    cd "$HOME"
+    test "$(cat Documents/sentinel)" = linux
+'
+test "$(cat "$HOME/Documents/sentinel")" = linux
+test "$(cat "$XDG_DATA_HOME/macncheez/desktop/Home/Documents/sentinel")" = desktop
+echo "PASS  Shared desktop folders, separate Linux files, LinuxHome and standalone mapping"

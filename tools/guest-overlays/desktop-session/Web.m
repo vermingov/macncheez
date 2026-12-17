@@ -46,6 +46,57 @@ static void rounded(NSRect frame, CGFloat radius, NSColor *color) {
     [[NSBezierPath bezierPathWithRoundedRect:frame xRadius:radius yRadius:radius] fill];
 }
 
+// The window lends the field its editor. Its current text, future typing
+// and insertion point all need the same foreground, including after a
+// live appearance change while the user is editing.
+static void styleEditor(NSText *editor, NSColor *color) {
+    if (!editor || !color) return;
+    if ([editor isKindOfClass:[NSTextView class]]) {
+        NSTextView *view = (NSTextView *)editor;
+        [view setInsertionPointColor:color];
+        NSTextStorage *storage = [view textStorage];
+        if ([storage length])
+            [storage addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0, [storage length])];
+        NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithDictionary:[view typingAttributes]];
+        [attributes setObject:color forKey:NSForegroundColorAttributeName];
+        [view setTypingAttributes:attributes];
+    } else {
+        [editor setTextColor:color];
+    }
+    [editor setNeedsDisplay:YES];
+}
+
+@interface WebAddressCell : NSTextFieldCell
+@end
+@implementation WebAddressCell
+- (NSText *)setUpFieldEditorAttributes:(NSText *)editor {
+    editor = [super setUpFieldEditorAttributes:editor];
+    styleEditor(editor, [self textColor]);
+    return editor;
+}
+@end
+
+@interface WebAddress : NSTextField
+@end
+@implementation WebAddress
++ (Class)cellClass { return [WebAddressCell class]; }
+- (void)updateInk {
+    NSAppearance *theme = [self effectiveAppearance] ?: [NSApp effectiveAppearance];
+    NSString *match = [theme bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    NSColor *ink = [NSColor colorWithCalibratedWhite:[match isEqual:NSAppearanceNameDarkAqua] ? 0.96 : 0.10 alpha:1];
+    [self setTextColor:ink];
+    styleEditor([self currentEditor], ink);
+}
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self updateInk];
+}
+- (void)textDidChange:(NSNotification *)note {
+    [super textDidChange:note];
+    styleEditor([self currentEditor], [self textColor]);
+}
+@end
+
 @interface WebBar : NSView
 @property(nonatomic) BOOL editing;
 @end
@@ -139,8 +190,12 @@ static void centered(NSString *text, NSPoint point, NSFont *font, NSColor *color
     [globe lineToPoint:NSMakePoint(x+22, y+50)];
     [globe setLineWidth:2.5];
     [globe stroke];
-    centered(_message ?: appName, NSMakePoint(x, y-36),
-             [NSFont boldSystemFontOfSize:28], [NSColor textColor]);
+    NSString *heading = _message ?: appName;
+    CGFloat available = MAX(1, NSWidth([self bounds]) - 42);
+    NSFont *font = [NSFont boldSystemFontOfSize:28];
+    CGFloat length = [heading sizeWithAttributes:@{NSFontAttributeName:font}].width;
+    if (length > available) font = [NSFont boldSystemFontOfSize:floor(28 * available / length)];
+    centered(heading, NSMakePoint(x, y-36), font, [NSColor textColor]);
     centered(_message ? @"Check the address and try again." : @"Search DuckDuckGo or enter a website above.",
              NSMakePoint(x, y-68), [NSFont systemFontOfSize:15], [NSColor secondaryLabelColor]);
 }
@@ -163,7 +218,7 @@ static char webState;
     WebBar *bar;
     WKWebView *web;
     WebStart *start;
-    NSTextField *address;
+    WebAddress *address;
     NSButton *back, *forward, *reload;
     NSURL *requested;
 }
@@ -318,8 +373,12 @@ static char webState;
 - (void)webView:(WKWebView *)view didCommitNavigation:(WKNavigation *)navigation { [self sync]; }
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation { [self sync]; }
 - (void)webView:(WKWebView *)view didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-    if ([start isHidden] && [error code] != NSURLErrorCancelled) [self showStart:@"Couldn’t open this page"];
-    else [self sync];
+    if ([start isHidden] && [error code] != NSURLErrorCancelled) {
+        NSString *message = [[error domain] isEqual:WKErrorDomain] ? [error localizedDescription] : nil;
+        [self showStart:message ?: @"Couldn’t open this page"];
+    } else {
+        [self sync];
+    }
 }
 - (void)webView:(WKWebView *)view didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
     [self webView:view didFailProvisionalNavigation:navigation withError:error];
@@ -363,7 +422,7 @@ static char webState;
     forward = tool(bar, 48, Forward, @"Forward", self, @selector(forward:));
     reload = tool(bar, width-89, Reload, @"Reload", self, @selector(refresh:));
     tool(bar, width-44, Home, @"Start Page", self, @selector(home:));
-    address = [[[NSTextField alloc] initWithFrame:NSMakeRect(103, 14, width-195, 23)] autorelease];
+    address = [[[WebAddress alloc] initWithFrame:NSMakeRect(103, 14, width-195, 23)] autorelease];
     [address setAutoresizingMask:NSViewWidthSizable];
     [address setBezeled:NO];
     [address setBordered:NO];
@@ -376,6 +435,7 @@ static char webState;
     [address setTarget:self];
     [address setAction:@selector(submit:)];
     [bar addSubview:address];
+    [address updateInk];
     start = [[[WebStart alloc] initWithFrame:NSMakeRect(0, 0, width, height-barHeight)] autorelease];
     [start setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     [body addSubview:start];

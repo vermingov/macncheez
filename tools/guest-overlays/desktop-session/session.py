@@ -12,6 +12,38 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+FOLDERS = {
+    "DESKTOP": "Desktop",
+    "DOCUMENTS": "Documents",
+    "DOWNLOAD": "Downloads",
+    "MUSIC": "Music",
+    "PICTURES": "Pictures",
+    "VIDEOS": "Movies",
+    "PUBLICSHARE": "Public",
+}
+
+
+def desktop_home(home, config):
+    """Use guest-only user-dirs.dirs. Keep HOME intact for the LinuxHome link."""
+    if not home.is_absolute() or any(c in str(home) for c in "\n\r"):
+        raise ValueError("Invalid MacnCheez home path")
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if home.is_symlink():
+        raise ValueError("MacnCheez home must be a directory")
+    for folder in (*FOLDERS.values(), ".Trash"):
+        target = home / folder
+        target.mkdir(mode=0o700, exist_ok=True)
+        if target.is_symlink():
+            raise ValueError(f"Unexpected link in MacnCheez home for {folder}")
+    config.mkdir(mode=0o700)
+    lines = []
+    for key, name in FOLDERS.items():
+        path = str(home / name)
+        escaped = "".join(("\\" if c in '\\"$`' else "") + c for c in path)
+        lines.append(f'XDG_{key}_DIR="{escaped}"\n')
+    (config / "user-dirs.dirs").write_text("".join(lines))
+
+
 def finish(process):
     if process and process.poll() is None:
         process.terminate()
@@ -96,9 +128,12 @@ def start(directory):
             env=env,
             check=True,
         )
-        shell = sp.Popen(
-            ["python3", "-Es", HERE / "shell.py"], env=env, cwd=Path.home()
-        )
+        from apps import HOME
+
+        config = directory / "config"
+        desktop_home(HOME, config)
+        env["XDG_CONFIG_HOME"] = str(config)
+        shell = sp.Popen(["python3", "-Es", HERE / "shell.py"], env=env, cwd=HOME)
         while compositor.poll() is None and shell.poll() is None:
             if clipboard and clipboard.poll() is not None:
                 clipboard = None

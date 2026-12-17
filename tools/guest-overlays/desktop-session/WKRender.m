@@ -53,7 +53,18 @@ typedef void (^JSResult)(id, NSError *);
 
 static NSError *issue(NSString *text, NSInteger code) {
     return [NSError errorWithDomain:WKErrorDomain code:code
-        userInfo:@{NSLocalizedDescriptionKey:text ?: @"The web process stopped."}];
+        userInfo:@{NSLocalizedDescriptionKey:text ?: @"The web process stopped"}];
+}
+
+static NSString *pageError(id category) {
+    // Keep diagnostics suitable for a public window even if the host returns
+    // an unexpected message or an older renderer sends a raw network error.
+    if ([category isEqual:@"certificate"]) return @"The website’s certificate isn’t trusted";
+    if ([category isEqual:@"network"]) return @"Couldn’t connect to the website";
+    if ([category isEqual:@"blocked"]) return @"This address is blocked";
+    if ([category isEqual:@"format"]) return @"This page format isn’t supported";
+    if ([category isEqual:@"process"]) return @"The web process stopped";
+    return @"Couldn’t open this page";
 }
 
 @implementation MCWebBackend {
@@ -128,7 +139,7 @@ static NSError *issue(NSString *text, NSInteger code) {
     _fd = -1;
     [_out setLength:0];
     [_in setLength:0];
-    [self fail:issue(@"Cannot connect to the WebKit renderer.", WKErrorWebContentProcessTerminated)];
+    [self fail:issue(@"The web renderer is unavailable", WKErrorWebContentProcessTerminated)];
     NSArray *pending = [_scripts allValues];
     [_scripts removeAllObjects];
     for (JSResult callback in pending) callback(nil, issue(nil, WKErrorWebContentProcessTerminated));
@@ -232,7 +243,7 @@ static NSError *issue(NSString *text, NSInteger code) {
         _current = nil;
         [_client backendDidFinishNavigation:completed];
     } else if ([event isEqual:@"error"]) {
-        [self fail:issue(m[@"error"], WKErrorUnknown)];
+        [self fail:issue(pageError(m[@"error"]), WKErrorUnknown)];
     }
 }
 

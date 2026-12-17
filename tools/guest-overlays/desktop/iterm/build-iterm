@@ -1,0 +1,94 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the original iTerm 0.11 with the MacnCheez plain-paste fix. This
+# stages a universal executable and never writes to the installed runtime.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../..")}
+core=${DARLING_SRC:-"$root/build/roblox-mac/core"}
+out=${DARLING_BUILD:-"$root/build/roblox-mac/out"}
+rt=${DARLING_ROOT:-"$root/runtime/opt/darling/libexec/darling"}
+src=${ITERM_SRC:-"$core/src/external/iterm"}
+ncurses=${NCURSES_SRC:-"$core/src/external/ncurses"}
+stage=${1:-"$root/build/desktop/iterm-stage"}
+[[ -f $src/PTYSession.m && -f $ncurses/darling/include/term.h ]] || {
+    echo 'Point ITERM_SRC and NCURSES_SRC at the iTerm and ncurses submodules.' >&2
+    exit 1
+}
+work=$(mktemp -d /tmp/mnc-iterm.XXXXXXXX)
+guest=$(realpath "$rt/../../bin/darling")
+private=(env -i "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 "HOME=$work/home"
+    "XDG_DATA_HOME=$work/data" "XDG_RUNTIME_DIR=$work" "DPREFIX=$work/prefix"
+    DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland)
+cleanup() {
+    if [[ -f $work/prefix/.init.pid ]]; then
+        "${private[@]}" "$guest" shutdown </dev/null >/dev/null 2>&1 || true
+    fi
+    if [[ -n ${server:-} ]]; then
+        kill "$server" 2>/dev/null || true
+        wait "$server" 2>/dev/null || true
+    fi
+    chmod u+rwx "$work/prefix.workdir/private/work" 2>/dev/null || true
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+mkdir "$work/home" "$work/data"
+cp "$src/PTYSession.m" "$work/"
+patch -s --batch --fuzz=0 -p1 -d "$work" < "$here/paste.patch"
+
+# Mirror the pinned submodule's sources and library dependencies. Compile
+# the patched translation unit from the staging directory only.
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+mapfile -t sources < <(sed -n '/^add_darling_executable(iTerm$/,/^)/p' "$src/CMakeLists.txt" |
+    grep -oE '[A-Za-z0-9_/]+\.m\b')
+cc=(clang -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE -fobjc-exceptions
+    -Wno-deprecated-declarations -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
+    -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types
+    -I"$ncurses/darling/include" -I"$src/Headers" -I"$src/Headers/iTerm" -I"$src" -I"$src/PSMTabBarControl/source"
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+ld=(ld64.lld -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc -lncurses -F"$rt/System/Library/Frameworks"
+    -framework AppKit -framework Foundation -framework Carbon -framework CoreFoundation)
+fixture="$work/PasteCheck.app/Contents"
+mkdir -p "$fixture/MacOS" "$fixture/Resources/English.lproj"
+cp "$src/iTerm.plist" "$fixture/Info.plist"
+cp -R "$src/prebuilt-nibs/English.lproj/MainMenu.nib" "$fixture/Resources/English.lproj/"
+
+for arch in x86_64 arm64; do
+    mkdir "$work/$arch"
+    common=()
+    for source in "${sources[@]}"; do
+        file="$src/$source"
+        if [[ $source == PTYSession.m ]]; then file="$work/$source"; fi
+        obj="$work/$arch/${source##*/}.o"
+        "${cc[@]}" -target "$arch-apple-macos26.4" -c "$file" -o "$obj" 2>"$work/compile.log" ||
+            { cat "$work/compile.log" >&2; exit 1; }
+        if [[ $source != main.m ]]; then common+=("$obj"); fi
+    done
+    "${ld[@]}" -arch "$arch" "${common[@]}" "$work/$arch/main.m.o" -o "$work/iTerm-$arch"
+    if [[ $arch == x86_64 ]]; then
+        "${cc[@]}" -target x86_64-apple-macos26.4 -c "$here/test-paste.m" -o "$work/test.o"
+        "${ld[@]}" -arch x86_64 "${common[@]}" "$work/test.o" -o "$fixture/MacOS/iTerm"
+    fi
+done
+
+# Run the alternate test main on a private compositor. No clipboard proxy,
+# terminal process or user session is started.
+printf '%s\n' 'xwayland disable' 'swaybg_command -' 'seat seat0 fallback true' > "$work/sway.conf"
+"${private[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+    "$root/desktop-bin/sway" -c "$work/sway.conf" </dev/null &
+server=$!
+for _ in {1..100}; do
+    [[ -S $work/wayland-1 ]] && break
+    sleep .05
+done
+[[ -S $work/wayland-1 ]] || { echo 'No private Wayland display' >&2; exit 1; }
+"${private[@]}" WAYLAND_DISPLAY=wayland-1 timeout 20 dbus-run-session -- \
+    "$guest" exec "$fixture/MacOS/iTerm" </dev/null
+
+llvm-lipo -create "$work/iTerm-x86_64" "$work/iTerm-arm64" -output "$work/iTerm"
+mkdir -p "$stage"
+mv -T "$work/iTerm" "$stage/iTerm"
+printf 'Staged %s/iTerm\n' "$stage"

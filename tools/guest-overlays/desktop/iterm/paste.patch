@@ -1,0 +1,6 @@
+--- a/PTYSession.m
++++ b/PTYSession.m
+@@ -859 +859,2 @@
+-	if ([sender tag]) // paste with escape;
++	// MainMenu tags only Paste With Escape as 1. Context-menu Paste can have tag -1.
++	if ([sender tag] == 1)
