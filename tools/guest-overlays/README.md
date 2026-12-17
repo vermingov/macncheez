@@ -35,6 +35,20 @@ Compile `desktop/test-wayland-unlock.m` as a guest Objective-C executable with A
 
 For the last row only, run the disposable test executable with `WAYLAND_DEBUG=client` and capture stderr to a private trace. Use `awk -f tools/guest-overlays/desktop/check-wayland-unlock.awk trace` to check that each unlock is followed by a new cursor request before the next physical movement. Keep focus on the same surface throughout. Avoid enabling protocol tracing on a personal desktop or application.
 
+## Visible cursor during relative motion
+
+Apply `desktop/wayland-locked-warp.patch` after the unlock patch above and rebuild the same target. To roll back, reverse this patch first.
+
+```sh
+warp="$PWD/tools/guest-overlays/desktop/wayland-locked-warp.patch"
+git -C src/external/cocotron apply --check "$warp" &&
+    git -C src/external/cocotron apply "$warp"
+```
+
+During a relative lock the compositor keeps its pointer at the lock anchor. A warp changes the guest position without producing motion. The backend displays the selected image or theme cursor at the requested position by adjusting the [cursor surface hotspot](https://wayland.app/protocols/wayland#wl_pointer:request:set_cursor) in surface coordinates. Normal shape selection resumes at unlock. A hidden cursor stays hidden.
+
+Run the two-drag test above again with `KEEP_CURSOR=1 LOCK_WARP=1`. The test moves the visible cursor 64 points right and 32 up from each anchor. Check the image stays at that offset during both drags, the relative events continue, both unlocks restore the cursor and the early motion mask is 3. With the default pointer, the locked surface hotspot should be the ordinary hotspot minus 64 in X and plus 32 in Y. Check the disposable trace with the same AWK script.
+
 ## Metal frame sharing
 
 On compatible GPUs, test `src/external/cocotron/tests/quartzcore-metal-zero-copy.sh` before opting in. Check color, resize, synchronization and the performance comparison on the same renderer. In a stopped guest set the boolean `CAMetalLayerZeroCopy` in the `org.darlinghq.QuartzCore` preferences domain to true for that profile. Restart the guest application. QuartzCore can fall back to CPU copies if DMA-BUF import or synchronization fails. Remove the preference and restart to restore the default. The synthetic presentation rate measures compositor throughput only.

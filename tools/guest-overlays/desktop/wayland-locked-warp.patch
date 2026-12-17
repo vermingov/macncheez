@@ -1,0 +1,136 @@
+--- a/CoreGraphics/Wayland.backend/CGSWaylandCursor.h
++++ b/CoreGraphics/Wayland.backend/CGSWaylandCursor.h
+@@ -58,6 +58,7 @@
+     uint32_t _appliedSerial;
+     int _appliedKind;
+     uintptr_t _appliedKey;
++    int32_t _appliedOffsetX, _appliedOffsetY;
+ }
+
+ - (instancetype) initWithConnection: (CGSConnectionWayland *) connection pointer: (CGSWaylandPointer *) pointer;
+--- a/CoreGraphics/Wayland.backend/CGSWaylandCursor.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandCursor.m
+@@ -288,6 +288,15 @@
+         return;
+     }
+
++    // The compositor freezes the pointer during a lock. A cursor surface
++    // can still follow the application's warp through its hotspot.
++    CGPoint offset = [_pointer lockedCursorOffset];
++    int32_t offsetX = (int32_t) offset.x, offsetY = (int32_t) offset.y;
++    if (offsetX != _appliedOffsetX || offsetY != _appliedOffsetY) {
++        _appliedOffsetX = offsetX;
++        _appliedOffsetY = offsetY;
++        _appliedKind = AppliedNothing;
++    }
+     CGSCursor *cursor = [_connection cursor];
+     BOOL image = [cursor isImage];
+     float pointerScale = 1.0f;
+@@ -296,7 +305,7 @@
+     // A shape needs neither a cursor surface nor a theme when the compositor draws it. The protocol requires the
+     // latest wl_pointer.enter serial, which is the one the surface cursor uses too. The compositor-drawn shape
+     // has no pointer-size control, so an enlarged pointer uses our raster instead.
+-    if (!image && _shapeDevice != NULL && !scaledByAccessibility) {
++    if (!image && _shapeDevice != NULL && !scaledByAccessibility && !offsetX && !offsetY) {
+         _preferredScale120 = 0;
+         uint32_t shape = cursor != nil ? cursorShapeForName([cursor themeName]) : WP_CURSOR_SHAPE_DEFAULT;
+         if ([self alreadyApplied: AppliedShape key: shape serial: serial])
+@@ -369,7 +378,7 @@
+     WaylandMarshal(_surface, WP_SURFACE_DAMAGE, NULL, 0, damage);
+     union wl_argument none[1] = {{.o = NULL}};
+     WaylandMarshal(_surface, WP_SURFACE_COMMIT, NULL, 0, none);
+-    [self setPointerCursorSurface: _surface serial: serial hotX: (int32_t) hotSpot.x hotY: (int32_t) hotSpot.y];
++    [self setPointerCursorSurface: _surface serial: serial hotX: (int32_t) hotSpot.x - offsetX hotY: (int32_t) hotSpot.y - offsetY];
+ }
+
+ @end
+--- a/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
++++ b/CoreGraphics/Wayland.backend/CGSWaylandPointer.h
+@@ -120,6 +120,8 @@
+     CGPoint _warpPoint;
+     // What the pointer shows (see CGSWaylandCursor.h).
+     CGSWaylandCursor *_cursorObject;
++    // The compositor keeps the pointer here while the app can still warp its cursor.
++    CGPoint _physicalPoint;
+ }
+
+ - (instancetype) initWithConnection: (CGSConnectionWayland *) connection;
+@@ -157,6 +159,7 @@
+ - (void) updatePointerLock;
+ - (void) releasePointerLockObjects;
+ - (BOOL) pointerLocked;
++- (CGPoint) lockedCursorOffset;
+ // An event of a lock object (the locked pointer, the relative pointer, the lock of a warp).
+ - (void) lockEvent: (uint32_t) opcode kind: (int) kind proxy: (struct wl_proxy *) proxy arguments: (union wl_argument *) args;
+ // CGWarpMouseCursorPosition(): the global point; kCGErrorCannotComplete when there is no surface or the
+--- a/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandPointer.m
+@@ -409,6 +409,7 @@
+         _enterSerial = args[0].u;
+         _focus = (struct wl_proxy *) args[1].o;
+         _point = CGPointMake(wl_fixed_to_double(args[2].f), wl_fixed_to_double(args[3].f));
++        _physicalPoint = _point;
+         // A motion's delta does not reach across surfaces, whose coordinates are their own.
+         _located = YES;
+         _lastPoint = _point;
+@@ -483,6 +484,7 @@
+     _atUnlockHint = NO;
+
+     _point = CGPointMake(x, y);
++    _physicalPoint = _point;
+     BOOL used = [observer respondsToSelector: @selector(nativeConnectionPointerMovedToX:y:)] &&
+                 [observer nativeConnectionPointerMovedToX: x y: y];
+     // The pointer over a window's own frame is the frame's, not the content's.
+@@ -653,6 +655,12 @@
+
+ - (BOOL) pointerLocked {
+     return _lock != NULL && _lockActive;
++}
++
++- (CGPoint) lockedCursorOffset {
++    if (!_lockActive || !_located || _focus == NULL || _lockSurface != _focus)
++        return CGPointZero;
++    return CGPointMake(round(_point.x - _physicalPoint.x), round(_point.y - _physicalPoint.y));
+ }
+
+ // Makes the lock objects match the connection's mouse association: with the mouse disconnected from the
+@@ -714,8 +722,10 @@
+     WaylandMarshal(_lockSurface, WP_SURFACE_COMMIT, NULL, 0, none);
+     _atUnlockHint = _lockActive && _lockSurface == _focus && _located;
+     [self releasePointerLockObjects];
+-    if (_atUnlockHint)
++    if (_atUnlockHint) {
++        _physicalPoint = _point;
+         [_cursorObject pointerUnlocked];
++    }
+ }
+
+ - (void) releasePointerLockObjects {
+@@ -745,6 +755,8 @@
+         if (proxy == _lock) {
+             BOOL wasActive = _lockActive;
+             _lockActive = opcode == WP_LOCKED_POINTER_EV_LOCKED;
++            if (!wasActive && _lockActive)
++                [_cursorObject setNeedsApply];
+             if (wasActive && !_lockActive && _lockSurface == _focus)
+                 [_cursorObject pointerUnlocked];
+         }
+@@ -819,13 +831,17 @@
+         wl_fixed_from_double(target.y) == wl_fixed_from_double(_point.y))
+         return kCGErrorSuccess;
+     _atUnlockHint = NO;
++    BOOL moved = _point.x != target.x || _point.y != target.y;
+     _point = target;
+     _lastPoint = target;
+     _remainderX = _remainderY = kNothing;
+     if ([observer respondsToSelector: @selector(nativeConnectionPointerWarpedToX:y:)])
+         [observer nativeConnectionPointerWarpedToX: target.x y: target.y];
+-    if (_lock != NULL)
++    if (_lock != NULL) {
++        if (moved && _lockActive)
++            [_cursorObject setNeedsApply];
+         return kCGErrorSuccess;
++    }
+     [_connection noteMouseWarp];
+
+     // A compositor with pointer-warp can move the real pointer to the point in the surface. The serial is

@@ -27,6 +27,11 @@ static BOOL restore, offset;
 
 - (void)rightMouseDragged:(NSEvent *)event {
     drags++;
+    // Test a visible cursor displaced from the compositor's lock anchor.
+    if (getenv("LOCK_WARP")) {
+        errors += CGWarpMouseCursorPosition(CGPointMake(anchor.x + 64, anchor.y - 32)) != kCGErrorSuccess;
+        return;
+    }
     errors += CGWarpMouseCursorPosition(anchor) != kCGErrorSuccess;
 }
 
