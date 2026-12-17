@@ -12,6 +12,8 @@ typedef signed char BOOL;
 - (const void *)bytes;
 @end
 @interface NSFileHandle : NSObject
+- (NSData *_Nullable)readDataUpToLength:(unsigned long)length error:(NSError *_Nullable *_Nullable)error
+    __attribute__((swift_name("readBlock(_:)")));
 - (BOOL)writeData:(NSData *)data error:(NSError **)error;
 - (instancetype)initWithFileDescriptor:(int)fd closeOnDealloc:(BOOL)close;
 - (void)closeFile;

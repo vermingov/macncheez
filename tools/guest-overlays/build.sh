@@ -310,6 +310,18 @@ accessibility_client() {
     install -m755 build/test-ax "$app/MacOS/TestAX"
 }
 
+bilinear() {
+    local fw=$frameworks/MetalPerformanceShaders.framework/Versions/A
+    "${objc[@]}" "$src/Bilinear.m" -o build/Bilinear.o
+    "${objc[@]}" "$src/test-bilinear.m" -o build/test-bilinear.o
+    base_library "$fw/MetalPerformanceShaders" "$fw/MPSBase" MetalPerformanceShaders
+    "${ldobjc[@]}" -dylib -install_name "$fw/MetalPerformanceShaders" -current_version 122.5.6 \
+        -compatibility_version 1 -reexport_library "$root$fw/MPSBase" build/Bilinear.o \
+        -framework Metal -o build/MetalPerformanceShaders
+    "${ldobjc[@]}" build/test-bilinear.o build/MetalPerformanceShaders -framework Metal -o build/test-bilinear
+    install -m644 build/MetalPerformanceShaders "$root$fw/MetalPerformanceShaders"
+}
+
 frame_rate() {
     local lib=$swift/libswiftQuartzCore.dylib base=$swift/libQuartzBase.dylib
     local frontend=("$src/swift-darwin" -I "$src/rate" -emit-object -parse-as-library)
@@ -372,6 +384,8 @@ directory() {
     "${objc[@]}" "$src/test-pipe.m" -o build/test-pipe.o
     local transfer=("${files[@]}" "$foundation"/{URL,URLRequest,Boxing,ReferenceConvertible,Data}.swift)
     local part test
+    "${transfer[@]}" -primary-file "$src/Read.swift" -o build/Read.o
+    "${transfer[@]}" "$src/Read.swift" -primary-file "$src/test-read.swift" -o build/TestRead.o
     for part in Archive Session; do
         test=test-${part,,}
         "${transfer[@]}" -primary-file "$src/$part.swift" -o "build/$part.o"
@@ -391,7 +405,7 @@ directory() {
     "${cc[@]}" -fvisibility=hidden "$src/IDNA.c" -o build/IDNA.o
     "$src/swift-darwin" -I "$src/modules" -emit-object -parse-as-library "$src/Encoding.swift" -o build/Encoding.o
     "${ldobjc[@]}" -dylib -install_name "$lib" -compatibility_version 300.0 \
-        -current_version 1349.0 build/Archive.o build/Session.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o build/Localizations.o build/SignatureCache.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
+        -current_version 1349.0 build/Archive.o build/Session.o build/Read.o build/Write.o build/FilePath.o build/Predicates.o build/Comparator.o build/Directory.o build/BundleStrings.o build/Localizations.o build/SignatureCache.o -framework CoreFoundation build/IDNA.o build/Encoding.o -licucore \
         -L"$root$swift" -lswiftCore -lswift_Concurrency -reexport_library "$root$base" -o build/libswiftFoundation.dylib
     install -m 644 build/libswiftFoundation.dylib "$root$lib"
     for part in Archive Session; do
@@ -399,7 +413,7 @@ directory() {
         "${ldobjc[@]}" "build/$test.o" "build/Test$part.o" -L"$root$swift" -lswiftCore \
             -lswift_Concurrency "$root$lib" -o "build/$test"
     done
-    "${ldobjc[@]}" build/test-pipe.o build/TestWrite.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-pipe
+    "${ldobjc[@]}" build/test-pipe.o build/TestWrite.o build/TestRead.o -L"$root$swift" -lswiftCore "$root$lib" -o build/test-pipe
     locale_fixture
     "${objc[@]}" "$src/test-signatures.m" -o build/test-signatures.o
     "${ldobjc[@]}" build/test-signatures.o "$root$lib" -o build/test-signatures
@@ -652,6 +666,7 @@ workspace_apple
 sharing
 geometry
 accessibility_client
+bilinear
 frame_rate
 logstore
 requirements
