@@ -1,5 +1,10 @@
+#ifdef __linux__
+#include <SDL.h>
+#include <GL/gl.h>
+#else
 #import <AppKit/AppKit.h>
 #import <OpenGL/gl.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -13,10 +18,24 @@ static int compare(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 int main(void) {
+    enum { width = 1920, height = 1080, frames = 300 };
+#ifdef __linux__
+    {
+        if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
+        atexit(SDL_Quit);
+        SDL_Window *window = SDL_CreateWindow("Swap test", SDL_WINDOWPOS_UNDEFINED,
+                SDL_WINDOWPOS_UNDEFINED, width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_BORDERLESS);
+        if (!window || !SDL_GL_CreateContext(window) || SDL_GL_SetSwapInterval(0)) {
+            fprintf(stderr, "%s\n", SDL_GetError());
+            return 1;
+        }
+        SDL_Delay(400);
+        SDL_PumpEvents();
+#else
     @autoreleasepool {
         [NSApplication sharedApplication];
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1280,720)
-                                                      styleMask:NSWindowStyleMaskTitled
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,width,height)
+                                                      styleMask:NSWindowStyleMaskBorderless
                                                         backing:NSBackingStoreBuffered defer:NO];
         [window makeKeyAndOrderFront:nil];
         NSOpenGLPixelFormatAttribute attributes[] = {NSOpenGLPFADoubleBuffer, NSOpenGLPFAColorSize, 24, 0};
@@ -28,10 +47,14 @@ int main(void) {
         [gl makeCurrentContext];
         GLint interval = 0;
         [gl setValues:&interval forParameter:NSOpenGLCPSwapInterval];
-        glViewport(0,0,1280,720);
+#endif
+        GLint viewport[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        printf("GL %s initial viewport %d %d\n", glGetString(GL_RENDERER), viewport[2], viewport[3]);
+        if (viewport[2] != width || viewport[3] != height) return 3;
+        glViewport(0,0,width,height);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        enum { frames = 120 };
         double swaps[frames], start = 0;
         for (int i = -10; i < frames; ++i) {
             if (i == 0) {glFinish(); start = ms();}
@@ -42,11 +65,15 @@ int main(void) {
                 glRectf(-1,-1,1,1);
             if (i < 0) {
                 unsigned char pixel[4];
-                glReadPixels(10,10,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+                glReadPixels(width-1,height-1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
                 if (pixel[i & 1 ? 0 : 2] < 240) return 2;
             }
             double before = ms();
+#ifdef __linux__
+            SDL_GL_SwapWindow(window);
+#else
             [gl flushBuffer];
+#endif
             if (i >= 0) swaps[i] = ms() - before;
             double deadline = ms() + 2.0;
             while (ms() < deadline) {} // simulate independent work between frame submissions

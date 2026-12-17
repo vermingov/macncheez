@@ -1,0 +1,51 @@
+--- a/QuartzCore/CALayer.m
++++ b/QuartzCore/CALayer.m
+@@ -213,5 +213,5 @@
+         return;
+     }
+-    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
++    [NS_EXTRA(CALayer, self)->_context _startTimerForLayer: self];
+ }
+
+--- a/QuartzCore/CALayerContext.m
++++ b/QuartzCore/CALayerContext.m
+@@ -1,3 +1,4 @@
+ #import <Foundation/NSArray.h>
++#import <Foundation/NSDate.h>
+ #import <Foundation/NSString.h>
+ #import <QuartzCore/CALayer.h>
+@@ -536,4 +537,23 @@
+ }
+
++// CALayer resolves its context on the main thread. A queued Metal frame
++// can wake the run loop immediately instead of waiting one animation tick.
++// Leave display pacing to -flush and coalesce presents in the existing timer.
++- (void) _startTimerForLayer: (CALayer *) layer {
++    BOOL starting = _timer == nil;
++    [self startTimerIfNeeded];
++#ifndef __ppc__
++    if (_hidden || _renderInProgress || ![layer isKindOfClass: [CAMetalLayer class]] ||
++        ![(CAMetalLayer *) layer hasQueuedDrawables])
++        return;
++    for (CALayer *parent = layer; parent; parent = parent.superlayer)
++        if (parent.hidden)
++            return;
++    if ((starting || metalLayerSwapInterval(_layer) == 0) &&
++        [[_timer fireDate] timeIntervalSinceNow] > 0)
++        [_timer setFireDate: [NSDate date]];
++#endif
++}
++
+ - (void) startTimerIfNeeded {
+     // Metal and OpenGL layers present from arbitrary app threads. A timer scheduled there
+--- a/QuartzCore/CALayerInternal.h
++++ b/QuartzCore/CALayerInternal.h
+@@ -23,4 +23,8 @@
+
+ @class CAArchiveWriter, CAArchiveReader;
++
++@interface CALayerContext (LayerScheduling)
++- (void) _startTimerForLayer: (CALayer *) layer;
++@end
+
+ @interface CALayer (Internal)

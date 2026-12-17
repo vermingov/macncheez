@@ -56,12 +56,22 @@ Other backends keep their previous behavior. The change leaves the Metal
 import and return fences in place.
 
 Build `test-wayland-swap.m` as a guest executable with AppKit, Foundation
-and OpenGL and run it inside a private Wayland compositor. It draws twenty
-blended rectangles, checks warm-up pixels, and times 120 swaps with 2 ms
-of independent work per frame. A final completion wait counts outstanding
-work toward total time. Compare median and p95 submission time on the same
-display and GPU. The throughput metric counts submissions and does not
-measure displayed game frames.
+and OpenGL. For a native Linux comparison, install the SDL2 and OpenGL
+development headers and compile the same source as C.
+
+```sh
+cc -O2 -x c test-wayland-swap.m -o native-swap $(pkg-config --cflags --libs sdl2 gl)
+```
+
+Alternate the two executables on the same GPU in a private 1920 × 1080
+Wayland compositor at scale 1. Set `SDL_VIDEODRIVER=wayland` for the
+native test. Check the printed renderer and viewport. Exit status 3
+means the drawable size does not match. Both versions blend twenty
+rectangles per frame, check warm-up pixels at the far corner and time
+300 swaps with 2 ms of independent work per frame. A final completion
+wait counts outstanding work toward total time. Compare median and p95
+submission times and throughput across runs. This measures a shared GL
+workload. An application's renderer and displayed frame rate can differ.
 
 Also run Cocotron's `tests/nsopenglcontext-draw-buffer-after-view.m` and
 the `basic`, `resize`, `pool`, `sync`, `inflight` and `mixed` scenarios of
@@ -127,3 +137,38 @@ out on the first repeated `EV_CLEAR` and exited 4.
 
 To revert, apply each patch with `git apply --reverse` in its submodule
 and rebuild the library.
+
+## Composited Metal presents
+
+Apple documents [displaySyncEnabled](https://developer.apple.com/documentation/quartzcore/cametallayer/displaysyncenabled)
+as synchronizing to the display by default and allowing earlier presentation
+when disabled. The animation timer used to add a 60 Hz limit even when
+the surface swap interval was zero.
+
+Apply the patch from the repository root and rebuild QuartzCore with Metal
+enabled. Reverse the patch and rebuild to roll back.
+
+```sh
+fixes="$PWD/tools/guest-overlays/runtime-fixes"
+git -C src/external/cocotron apply --check "$fixes/metal-present-timer.patch"
+git -C src/external/cocotron apply "$fixes/metal-present-timer.patch"
+```
+
+The layer passes its identity to the context on the main thread. A queued
+present can advance the first timer firing or an unsynchronized frame.
+Repeated requests share the same timer. The swap still honors the tree's
+display synchronization setting. Hidden layers and requests during rendering
+retain the ordinary timer path.
+
+Run the pinned Cocotron `tests/quartzcore-metal-zero-copy.m` executable
+with `DARLING_METAL_ZERO_COPY=1 ZC_PERF_SIZE=1920x1080` and the `perf`
+argument several times before and after the patch. This scenario disables
+display sync, warms up the drawable pool and queues 100 frames from a
+worker. Require all 100 composited frames, no nudges and a clean exit.
+Check whether the previous 60 presents per second ceiling is gone on a
+GPU capable of exceeding it. Also run the scenarios listed above, plus
+`hidden`, `alpha`, `layers16` and the plane, main-thread wait and
+flipped-opaque tests. The drawable slot reuse test exercises the composited
+pool. Use the fixture's own preferences domain with
+`CAMetalLayerForceOpenGL` enabled in a disposable prefix on a system with
+native presentation planes.
