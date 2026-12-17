@@ -81,11 +81,11 @@ if [[ ! -e $DPREFIX/home && ! -L $DPREFIX/home && -d /home ]]; then
     ln -s /Volumes/SystemRoot/home "$DPREFIX/home"
 fi
 cd "$bundle/Contents/MacOS"
+if [[ -n ${MACNCHEEZ_APPEARANCE:-} && -x "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" ]]; then
+    timeout -k 2 8 darling exec "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" "$MACNCHEEZ_APPEARANCE" 8>&- </dev/null || true
+fi
 if [[ $cpu == *+webkit ]]; then
     export MACNCHEEZ_ROOT="$root" PATH="$root/desktop-bin:$PATH"
-    if [[ -n ${MACNCHEEZ_APPEARANCE:-} && -x "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" ]]; then
-        darling exec "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" "$MACNCHEEZ_APPEARANCE" 8>&- </dev/null || true
-    fi
     python3 -I "$here/../desktop-session/web_run.py" darling exec "$exe" "$@" 8>&- </dev/null
 else
     darling exec "$exe" "$@" 8>&- </dev/null

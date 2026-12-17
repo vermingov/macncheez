@@ -73,6 +73,7 @@ class PreferenceTest(unittest.TestCase):
         commands = []
         shell.ipc = commands.append
         d = Desktop.__new__(Desktop)
+        d.views, d.frame_apps = {}, set()
         d.changing_appearance = False
         d.apps = {"settings": App("System Settings", "preferences-system")}
         d.apps["demo"] = App("Web Demo", "", handles_web=True)

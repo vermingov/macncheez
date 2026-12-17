@@ -1,8 +1,10 @@
-# iTerm plain paste
+# iTerm appearance and plain paste
 
 The context menu creates a Paste item without setting its tag. Cocotron gives newly created menu items tag −1. The original iTerm 0.11 code treated every nonzero tag as a request to add backslashes. In the Edit menu, only **Paste With Escape** uses tag 1. The overlay checks for that exact tag.
 
 On the default Wayland mapping, Super sends Command and Alt sends Option. **Edit → Paste**, Super+V and the context menu should paste plain text. **Paste With Escape** and Super+Alt+V should keep their explicit escaping behavior.
+
+With the desktop appearance enabled, the default black-on-white or white-on-black profile follows AppKit appearance changes. The session adapts its background, text, bold text, cursor and selection without writing profile colors. Named custom profiles, custom background images and nonneutral foreground or background pairs keep their settings. Standalone sessions leave the feature off.
 
 ## Build and test
 

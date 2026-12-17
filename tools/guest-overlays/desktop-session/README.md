@@ -46,6 +46,14 @@ The desktop registers a browser with Launch Services in Finder's profile. For or
 
 The renderer is private to MacnCheez Web. It does not supply Safari, Apple system WebKit or the dependencies checked by [Zephium 1.0.5](https://github.com/zephium-browser/Zephium/blob/v1.0.5/desktop/src/platform/macos.rs#L127-L168). See the [installer inventory](COMPONENTS.md) for what was compared.
 
+### Keyboard and windows
+
+The nested compositor copies the main Hyprland keyboard layout at startup. When xkbcli is available, unsupported keymaps fall back to the compositor default. For Danish keyboards use AltGr+2 for @. Apply the [Wayland keyboard patch](../desktop/wayland-altgr.patch) to the Cocotron CoreGraphics backend and rebuild as described in the [overlay guide](../README.md).
+
+Tap either Super key while MacnCheez Desktop is focused and fullscreen on Hyprland to toggle Applications. Super combinations leave the grid alone. In windowed mode the host keeps its launcher shortcut. The dock icon is available in both modes.
+
+Use **Window → Restore Window Controls** to bring back a centered, draggable title bar. To request a frame at launch, set `desktop_frame` to true for the registry key in `launch-options.json`. Use the absolute bundle path for installed apps and the adapter key for dedicated launchers. This also handles a late request for client-side decoration. The user can still enter fullscreen afterward.
+
 ### Clipboard
 
 On hosts supporting the Wayland ext or wlr data-control protocol, use Super V, right-click **Paste**, or **Edit → Paste** in iTerm to paste Linux clipboard text. Apply the [iTerm paste overlay](../desktop/iterm/) to keep plain Paste distinct from the explicit **Paste With Escape** action. The helper offers text to the guest on demand. Guest applications can request it. Primary selections, images, files and entries marked as KDE password-manager secrets are excluded. Copying in the guest leaves the Linux clipboard unchanged. Launch with `MACNCHEEZ_CLIPBOARD=0 macncheez desktop` to disable the bridge.

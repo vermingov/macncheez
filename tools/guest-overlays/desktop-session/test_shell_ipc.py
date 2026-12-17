@@ -33,6 +33,7 @@ class ShellIPCTests(unittest.TestCase):
         self.ui.arrangement = shell.Arrangement()
         self.ui.hidden = []
         self.ui.apps = {}
+        self.ui.frame_apps = set()
         self.ui.pending_links = {}
         self.ui.mapped = set()
         self.ui.current = Mock()
@@ -103,6 +104,21 @@ class ShellIPCTests(unittest.TestCase):
                     env.get("MACNCHEEZ_WEB_BUNDLE"),
                     "/Volumes/SystemRoot" + str(folder) if valid else None,
                 )
+
+    def test_launcher_tick_on_main_loop(self):
+        self.stream.return_value.__enter__.return_value.stdout = [
+            b'{"first":false,"payload":"macncheez-launcher"}',
+        ]
+        self.ui.watch()
+        self.glib.idle_add.assert_called_once_with(self.ui.toggle_launcher)
+        self.ui.search, self.ui.owners, self.ui.internal = None, {}, {}
+        self.ui.open = Mock()
+        self.idle()
+        self.ui.open.assert_called_once_with("apps")
+        self.ui.internal["apps"] = window = Mock()
+        self.ui.owners[1] = "apps"
+        self.assertFalse(self.ui.toggle_launcher())
+        window.destroy.assert_called_once_with()
 
     def test_snapshot_applied_on_main_loop(self):
         self.read.assert_not_called()

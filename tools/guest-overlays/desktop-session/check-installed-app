@@ -48,15 +48,20 @@ def installed(apps):
     prefix = apps.app_prefix(apps.TERMINAL)
     before = apps.registry()
     prefix.parent.mkdir(parents=True, exist_ok=True)
+    script = Path.cwd() / "catalog-example.sh"
+    script.write_text("set -eu\n" + FIXTURE)
     try:
+        # Only the local, test-owned fixture is served. Both the reader and
+        # installer run inside the same disposable guest profile.
         sp.run(
             [
                 GUEST,
                 "shell",
-                "/bin/sh",
+                "/bin/zsh",
                 "-ec",
-                FIXTURE,
+                'set -o pipefail; cd ~/ && /usr/bin/curl -fsS "$1" | /bin/bash -s -- "$2"',
                 "fixture",
+                "file:///Volumes/SystemRoot" + str(script),
                 "/Volumes/SystemRoot" + str(apps.CATALOG),
             ],
             env=dict(os.environ, DPREFIX=str(prefix)),

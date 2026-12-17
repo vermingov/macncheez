@@ -35,7 +35,10 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/home" "$work/data"
 cp "$src/PTYSession.m" "$work/"
-patch -s --batch --fuzz=0 -p1 -d "$work" < "$here/paste.patch"
+cp "$here/desktop-colors.inc" "$work/"
+for change in colors paste; do
+    patch -s --batch --fuzz=0 -p1 -d "$work" < "$here/$change.patch"
+done
 
 # Mirror the pinned submodule's sources and library dependencies. Compile
 # the patched translation unit from the staging directory only.

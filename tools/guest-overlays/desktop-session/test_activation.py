@@ -29,6 +29,63 @@ esac
 """
 
 
+class LayoutTests(unittest.TestCase):
+    def test_launcher_is_scoped_to_own_fullscreen_window(self):
+        import os
+        from unittest.mock import patch
+
+        from session import launcher_allowed
+
+        env = {
+            "HYPRLAND_INSTANCE_SIGNATURE": "test",
+            "SWAYSOCK": f"/tmp/sway-ipc.{os.getuid()}.1729.sock",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("session.sp.check_output") as request,
+        ):
+            for mode in (0, 1, 2, 3):
+                request.return_value = json.dumps({**CLIENT, "fullscreen": mode})
+                self.assertEqual(launcher_allowed(), mode in (2, 3))
+            for window in (OTHER, {**CLIENT, "mapped": False}, {**CLIENT, "pid": 91}):
+                request.return_value = json.dumps({**window, "fullscreen": 2})
+                self.assertFalse(launcher_allowed())
+            request.side_effect = sp.TimeoutExpired("hyprctl", 1)
+            self.assertFalse(launcher_allowed())
+
+    def test_main_keyboard_and_fallback(self):
+        from unittest.mock import patch
+
+        from session import keyboard_environment
+
+        env = {"HYPRLAND_INSTANCE_SIGNATURE": "test"}
+        with patch("session.sp.check_output") as request:
+            self.assertEqual(keyboard_environment({}), {})
+            request.assert_not_called()
+            main = {
+                "main": True,
+                "layout": "dk",
+                "variant": "nodeadkeys",
+                "options": "compose:ralt",
+            }
+            request.return_value = json.dumps({"keyboards": [{"layout": "us"}, main]})
+            keys = keyboard_environment(env)
+            self.assertNotIn("XKB_DEFAULT_RULES", keys)
+            self.assertNotIn("XKB_DEFAULT_MODEL", keys)
+            self.assertEqual(keys["XKB_DEFAULT_LAYOUT"], "dk")
+            self.assertEqual(keys["XKB_DEFAULT_VARIANT"], "nodeadkeys")
+            self.assertEqual(keys["XKB_DEFAULT_OPTIONS"], "compose:ralt")
+            with patch(
+                "session.sp.run", side_effect=sp.CalledProcessError(1, ["xkbcli"])
+            ):
+                self.assertEqual(keyboard_environment(env), {})
+            for malformed in (None, {}, {"keyboards": [{**main, "layout": "dk;exit"}]}):
+                request.return_value = json.dumps(malformed)
+                self.assertEqual(keyboard_environment(env), {})
+            request.side_effect = sp.TimeoutExpired("hyprctl", 1)
+            self.assertEqual(keyboard_environment(env), {})
+
+
 class ActivationTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))

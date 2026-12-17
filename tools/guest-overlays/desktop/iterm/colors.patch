@@ -1,0 +1,19 @@
+--- a/PTYSession.m
++++ b/PTYSession.m
+@@ -51,0 +52 @@
++#include <stdlib.h>
+@@ -52,0 +54 @@
++#include "desktop-colors.inc"
+@@ -93 +95,4 @@
+-	gettimeofday(&lastInput, NULL);
++    if (getenv("MACNCHEEZ_APPEARANCE"))
++        [NSApp addObserver:self forKeyPath:@"effectiveAppearance"
++                   options:0 context:&desktopAppearanceContext];
++    gettimeofday(&lastInput, NULL);
+@@ -124 +129,3 @@
+-	[icon release];
++    if (getenv("MACNCHEEZ_APPEARANCE"))
++        [NSApp removeObserver:self forKeyPath:@"effectiveAppearance"];
++    [icon release];
+@@ -1104,0 +1112 @@
++    [self applyDesktopColors:displayProfile];

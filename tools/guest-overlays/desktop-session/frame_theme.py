@@ -15,3 +15,22 @@ def command(dark: bool) -> str:
         f"client.focused_inactive {inactive}; "
         f"client.unfocused {inactive}"
     )
+
+
+def needs_frame(view, previous):
+    if view.get("hidden") or not view.get("visible"):
+        return False
+    if not previous or not previous.get("app_id"):
+        return True
+    return (
+        not view.get("fullscreen_mode")
+        and view.get("border") in ("csd", "none", "pixel")
+        and previous.get("border") == "normal"
+    )
+
+
+def restore(vid, center=False):
+    action = f"[con_id={int(vid)}] fullscreen disable, floating enable, border normal 1"
+    if center:
+        action += ", move position center"
+    return action

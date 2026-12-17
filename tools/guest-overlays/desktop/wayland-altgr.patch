@@ -1,0 +1,10 @@
+--- a/CoreGraphics/Wayland.backend/CGSWaylandKeymap.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandKeymap.m
+@@ -252 +252 @@
+-    case XKB_KEY_ISO_Level3_Shift: case XKB_KEY_Mode_switch: return kVK_Function;
++    case XKB_KEY_ISO_Level3_Shift: case XKB_KEY_Mode_switch: return kVK_RightOption;
+@@ -293,2 +293,2 @@
+-        if ([self modifierActive: "Mod5"]) // AltGr
+-            flags |= kCGEventFlagMaskSecondaryFn;
++        // XKB already applied the level selector to the text. Reporting it
++        // as Fn makes clients use the unmodified key for printable symbols.

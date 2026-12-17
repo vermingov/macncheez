@@ -4,6 +4,12 @@ This branch builds selected frameworks against a private Darling installation at
 
 For source builds, see [kernel and Metal fixes](runtime-fixes/README.md) for the optional event queue and shader translator patches.
 
+## Wayland keyboard layout
+
+Apply `desktop/wayland-altgr.patch` from the Cocotron checkout with `patch -p1` and rebuild `Wayland_cgbackend`. XKB already translates a level-three selection to its text. Advertising Fn as well made some apps consume a printable character as a function key. Keep the physical right Option identity without adding an Fn shortcut to the resulting text.
+
+Test on a disposable desktop with the Danish layout. In iTerm dismiss the first-run panel, type AltGr+2, then AltGr with 7, 8, 9 and 0. Expect `@{[]}`. Verify plain 2, the Danish letters and function keys separately. The application-specific terminal colors and paste tests are described in [iTerm](desktop/iterm/README.md).
+
 ## Wayland pointer release
 
 CoreGraphics commits a cursor position hint when releasing an active relative pointer lock. A request to restore that same position before the next motion used to take another short lock on compositors without pointer-warp and start the local motion suppression interval. The patch coalesces the duplicate at Wayland coordinate precision. A different target still goes through the normal warp path.

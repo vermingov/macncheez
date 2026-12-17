@@ -24,6 +24,83 @@ FOLDERS = {
 }
 
 
+def keyboard_environment(env):
+    """Match the main Hyprland keyboard in the nested compositor only."""
+    if not env.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return {}
+    try:
+        devices = json.loads(
+            sp.check_output(["hyprctl", "-j", "devices"], timeout=1, stderr=sp.DEVNULL)
+        )
+        board = next(b for b in devices["keyboards"] if b.get("main"))
+        if not board.get("layout"):
+            return {}
+        result = {}
+        probe = ["xkbcli", "compile-keymap", "--test"]
+        for key in ("layout", "variant", "model", "options", "rules"):
+            value = board.get(key, "")
+            if (
+                not isinstance(value, str)
+                or len(value) > 1024
+                or any(
+                    not c.isascii() or not (c.isalnum() or c in "_:,.-+") for c in value
+                )
+            ):
+                return {}
+            # An empty rules name makes libxkbcommon load rules/.pre.
+            # Leave unspecified fields to the system defaults.
+            if value:
+                result["XKB_DEFAULT_" + key.upper()] = value
+                probe.extend(["--" + key, value])
+        # Do not let a host-only layout or rules file take down the guest.
+        try:
+            sp.run(
+                probe,
+                stdin=sp.DEVNULL,
+                stdout=sp.DEVNULL,
+                stderr=sp.DEVNULL,
+                check=True,
+                timeout=1,
+            )
+        except FileNotFoundError:
+            pass
+        return result
+    except (
+        AttributeError,
+        KeyError,
+        OSError,
+        StopIteration,
+        TypeError,
+        ValueError,
+        sp.SubprocessError,
+    ):
+        return {}
+
+
+def launcher_allowed():
+    """Only the focused fullscreen outer desktop owns a bare Super tap."""
+    if not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
+        return False
+    try:
+        active = json.loads(
+            sp.check_output(
+                ["hyprctl", "-j", "activewindow"], timeout=1, stderr=sp.DEVNULL
+            )
+        )
+        pid = active.get("pid")
+        return (
+            active.get("class") == "macncheez-desktop"
+            and active.get("mapped") is True
+            and active.get("fullscreen") in (2, 3)
+            and type(pid) is int
+            and pid > 0
+            and Path(os.environ["SWAYSOCK"]).name
+            == f"sway-ipc.{os.getuid()}.{pid}.sock"
+        )
+    except (AttributeError, KeyError, OSError, ValueError, sp.SubprocessError):
+        return False
+
+
 def activate():
     """Raise the outer host window without starting another compositor."""
     if not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
@@ -168,7 +245,9 @@ def start(directory):
         QT_QPA_PLATFORM="wayland",
         GTK_USE_PORTAL="0",
     )
-    compositor = sp.Popen(["sway", "-c", HERE / "desktop.conf"], env=env)
+    compositor = sp.Popen(
+        ["sway", "-c", HERE / "desktop.conf"], env=env | keyboard_environment(env)
+    )
     shell = clipboard = None
     try:
         # The compositor selects an unused socket. Never guess its name.
@@ -233,6 +312,12 @@ def start(directory):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--launcher"]:
+        if launcher_allowed():
+            os.execlp(
+                "swaymsg", "swaymsg", "-q", "-t", "send_tick", "macncheez-launcher"
+            )
+        sys.exit(0)
     if sys.argv[1:] == ["--activate"]:
         if activate():
             sys.exit(0)

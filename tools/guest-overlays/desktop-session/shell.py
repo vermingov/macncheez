@@ -33,6 +33,7 @@ from apps import (
     app_prefix,
     bundle_info,
     install_bundle,
+    launch_options,
     open_in_browser,
     quit_guest,
     registry,
@@ -195,6 +196,11 @@ class Desktop:
         self.mapped, self.refreshers = set(), {}
         self.pending_links = {}
         self.busy, self.apps = set(), registry()
+        self.frame_apps = {
+            key
+            for key, prefs in launch_options().items()
+            if isinstance(prefs, dict) and prefs.get("desktop_frame") is True
+        }
         self.install_snapshot = None
         self.scanning = False
         self.portal = LinkPortal(self)
@@ -266,7 +272,9 @@ class Desktop:
         dark = self.prefs["dark"]
         ipc(frame_theme.command(dark))
         targets = [
-            (key, self.running[key]) for key in (FINDER, WEB) if key in self.running
+            (key, self.running[key])
+            for key in (FINDER, WEB, TERMINAL)
+            if key in self.running
         ]
         if self.changing_appearance or not targets:
             return
@@ -559,6 +567,13 @@ class Desktop:
             ("Full Screen     Alt F10", self.fullscreen if self.active else None),
         ]
         active = self.views.get(self.active)
+        if active and active.get("pid") != os.getpid():
+            items.append(
+                (
+                    "Restore Window Controls",
+                    lambda: ipc(frame_theme.restore(active["id"], center=True)),
+                )
+            )
         if active and not active["fullscreen_mode"]:
             moves = [(name, lambda mode=name: self.tile(mode)) for name in POSITIONS]
             pair = self.arrangement.pair(self.active)
@@ -678,7 +693,15 @@ class Desktop:
                 stdout=sp.PIPE,
                 stderr=sp.DEVNULL,
             ) as stream:
-                for _ in stream.stdout:
+                for event in stream.stdout:
+                    if b"macncheez-launcher" in event:
+                        try:
+                            tick = json.loads(event)
+                        except ValueError:
+                            continue
+                        if tick == {"first": False, "payload": "macncheez-launcher"}:
+                            GLib.idle_add(self.toggle_launcher)
+                            continue
                     if not queued.is_set():
                         queued.set()
                         GLib.idle_add(changed)
@@ -709,6 +732,16 @@ class Desktop:
             if appid == k or appid.casefold() == app.name.casefold():
                 return k
         return None
+
+    def verify_frame(self, vid):
+        # A client can renegotiate its decoration after the first configure.
+        # Sway does not always publish a window event for that transition.
+        view = self.views.get(vid)
+        if view and not view.get("hidden") and not view.get("fullscreen_mode"):
+            # Reassert the frame once. Border changes may be silent, so
+            # even a cached "normal" value is insufficient here.
+            ipc(f"[con_id={vid}] border normal 1")
+        return False
 
     def update(self, snapshot=None, error=None):
         if snapshot is None and error is None:
@@ -749,11 +782,21 @@ class Desktop:
         self.tree_delay = 125
         if self.tree_changed:
             self.pending = GLib.timeout_add(45, self.update)
+        previous = self.views
         self.views = views
         if self.overview is not None and set(self.overview.ids) != self.views.keys():
             self.overview.window.destroy()
         self.hidden = [i for i in self.hidden if self.views.get(i, {}).get("hidden")]
         self.owners = {i: self.owner(v) for i, v in self.views.items()}
+        # Only apply the launch preference to new top-level windows or
+        # transitions to client decorations. Respect subsequent fullscreen.
+        for vid, key in self.owners.items():
+            if key in self.frame_apps and frame_theme.needs_frame(
+                views[vid], previous.get(vid)
+            ):
+                ipc(frame_theme.restore(vid))
+                if vid not in previous:
+                    GLib.timeout_add(2200, self.verify_frame, vid)
         self.mapped.update(self.owners.values())
         for key in self.pending_links.keys() & self.mapped:
             url = self.pending_links.pop(key)
@@ -962,7 +1005,7 @@ class Desktop:
                 env["MACNCHEEZ_WEB_BUNDLE"] = "/Volumes/SystemRoot" + str(
                     browser.bundle.resolve()
                 )
-            if key in (FINDER, WEB):
+            if key in (FINDER, WEB, TERMINAL):
                 env["MACNCHEEZ_APPEARANCE"] = "dark" if self.prefs["dark"] else "light"
             if key == FINDER:
                 env["MACNCHEEZ_WEB_HANDLER"] = self.prefs["browser"]
@@ -1065,6 +1108,17 @@ class Desktop:
         content.set_margin_top(4)
         window.add(content)
         return window, content
+
+    def toggle_launcher(self):
+        if self.search is not None:
+            self.search.window.destroy()
+        if self.overview is not None:
+            self.overview.window.destroy()
+        if "apps" in self.internal and self.owners.get(self.active) == "apps":
+            self.internal["apps"].destroy()
+        else:
+            self.open("apps")
+        return False
 
     def app_grid(self, key):
         self.apps = registry()
