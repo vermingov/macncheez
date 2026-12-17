@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Drive the tree reader and subscription in isolation, without a display."""
+
+import os
+import subprocess as sp
+import unittest
+from unittest.mock import Mock, patch
+
+with patch.dict(
+    os.environ,
+    {
+        "HOME": "/nonexistent",
+        "LANG": "C.UTF-8",
+        "MC_SESSION": "/nonexistent",
+        "MACNCHEEZ_ROOT": "/nonexistent",
+        "GDK_BACKEND": "wayland",
+        "WAYLAND_DISPLAY": "/nonexistent/wayland",
+    },
+    clear=True,
+):
+    import shell
+
+
+TREE = b'{"nodes":[{"id":42,"app_id":"Demo","focused":true}]}'
+
+
+class ShellIPCTests(unittest.TestCase):
+    def setUp(self):
+        self.ui = object.__new__(shell.Desktop)
+        self.ui.views = {1: {"id": 1}}
+        self.ui.active = 1
+        self.ui.overview = self.ui.pending = None
+        self.ui.arrangement = shell.Arrangement()
+        self.ui.hidden = []
+        self.ui.apps = {}
+        self.ui.pending_links = {}
+        self.ui.mapped = set()
+        self.ui.current = Mock()
+        self.ui.owner = Mock(return_value="demo")
+        self.ui.build_dock = Mock()
+        self.ui.stop = Mock()
+
+        self.glib = self.enterContext(patch.object(shell, "GLib"))
+        self.thread = self.enterContext(patch.object(shell, "Thread"))
+        self.stream = self.enterContext(patch.object(shell.sp, "Popen"))
+        self.read = self.enterContext(patch.object(shell.sp, "check_output"))
+        self.read.return_value = TREE
+        self.ui.update()
+
+    def worker(self):
+        self.thread.call_args.kwargs["target"]()
+
+    def idle(self):
+        callback, *args = self.glib.idle_add.call_args.args
+        self.assertFalse(callback(*args))
+
+    def timer(self):
+        delay, callback = self.glib.timeout_add.call_args.args
+        self.assertFalse(callback())
+        return delay
+
+    def test_install_scan_only_refreshes_changes_and_catches_exit(self):
+        self.ui.running = {}
+        self.ui.install_snapshot, self.ui.scanning = None, False
+        self.ui.reload_apps = Mock()
+        self.ui.scan_installs()
+        self.assertFalse(self.ui.scanning)
+        self.ui.running[shell.TERMINAL] = Mock()
+        with patch.object(shell, "terminal_installs") as scan:
+            scan.side_effect = [[], [], OSError(), ["new"], ["new", "last"]]
+            for count in (1, 1, 1, 2, 3):
+                if count == 3:
+                    self.ui.running.clear()
+                self.ui.scan_installs()
+                self.ui.scan_installs()
+                self.worker()
+                self.idle()
+                self.assertEqual(self.ui.reload_apps.call_count, count)
+            self.ui.scan_installs()
+            self.assertFalse(self.ui.scanning)
+            self.assertEqual(scan.call_count, 5)
+
+    def test_snapshot_applied_on_main_loop(self):
+        self.read.assert_not_called()
+        self.worker()
+        self.assertEqual(self.ui.active, 1)
+        self.ui.build_dock.assert_not_called()
+        self.idle()
+        self.assertEqual(self.ui.active, 42)
+        self.assertEqual(self.ui.views.keys(), {42})
+        self.ui.current.set_text.assert_called_once_with("Demo")
+        self.ui.build_dock.assert_called_once()
+        self.glib.timeout_add.assert_not_called()
+
+    def test_failed_queries_preserve_views_then_recover_and_reset_delay(self):
+        self.read.side_effect = [
+            sp.TimeoutExpired("swaymsg", 2),
+            sp.CalledProcessError(1, "swaymsg"),
+            FileNotFoundError(),
+            b"{",
+            b"null",
+            b'{"nodes":[{"app_id":"missing-id"}]}',
+            TREE,
+            b"no output",
+        ]
+        for delay in (250, 500, 1000, 2000, 4000, 4000):
+            self.worker()
+            self.idle()
+            self.assertEqual(self.ui.views, {1: {"id": 1}})
+            self.assertEqual(self.ui.active, 1)
+            self.ui.stop.assert_not_called()
+            self.assertEqual(self.timer(), delay)
+        self.worker()
+        self.idle()
+        self.assertEqual(self.ui.active, 42)
+        self.assertIsNone(self.ui.pending)
+        self.ui.update()
+        self.worker()
+        self.idle()
+        self.assertEqual(self.timer(), 250)
+
+    def test_changes_during_read_coalesce_and_force_a_fresh_snapshot(self):
+        self.stream.return_value.__enter__.return_value.stdout = [b"event"] * 100
+        self.ui.watch()
+        self.assertIn('"tick"', self.stream.call_args.args[0][-1])
+        self.glib.idle_add.assert_called_once()
+        self.idle()
+        self.glib.timeout_add.assert_not_called()
+        self.worker()
+        self.idle()
+        self.glib.timeout_add.assert_called_once()
+        self.assertEqual(self.timer(), 45)
+        self.read.return_value = b'{"nodes":[]}'
+        self.worker()
+        self.idle()
+        self.assertEqual(self.ui.views, {})
+        self.assertIsNone(self.ui.active)
+        self.assertIsNone(self.ui.pending)
+
+    def test_events_do_not_bypass_a_pending_retry(self):
+        self.read.return_value = b""
+        self.worker()
+        self.idle()
+        self.stream.return_value.__enter__.return_value.stdout = [b"event"]
+        self.ui.watch()
+        self.idle()
+        self.glib.timeout_add.assert_called_once_with(250, self.ui.update)
+        self.thread.assert_called_once()
+
+    def test_subscription_tick_refreshes_an_idle_shell(self):
+        self.worker()
+        self.idle()
+        self.stream.return_value.__enter__.return_value.stdout = [b'{"first":true}']
+        self.ui.watch()
+        self.idle()
+        self.assertEqual(self.timer(), 45)
+        self.read.return_value = b'{"nodes":[]}'
+        self.worker()
+        self.idle()
+        self.assertIsNone(self.ui.active)
+        self.assertEqual(self.ui.views, {})
+
+    def test_stream_loss_reconnects_only_when_the_main_loop_runs(self):
+        self.stream.return_value.__enter__.return_value.stdout = []
+        self.ui.watch()
+        self.stream.assert_called_once()
+        self.glib.timeout_add_seconds.assert_called_once()
+        delay, reconnect = self.glib.timeout_add_seconds.call_args.args
+        self.assertGreaterEqual(delay, 1)
+        self.assertFalse(reconnect())
+        self.thread.assert_called_with(target=self.ui.watch, daemon=True)
+        self.stream.side_effect = OSError()
+        self.worker()
+        self.assertEqual(self.stream.call_count, 2)
+        self.assertEqual(self.glib.timeout_add_seconds.call_count, 2)
+        self.ui.stop.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

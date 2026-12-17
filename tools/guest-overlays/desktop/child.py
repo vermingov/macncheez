@@ -68,6 +68,24 @@ def accept_child(listener, executable):
         yield channel
 
 
+def nested_worker(executable):
+    """Wait for a workspace child for the lifetime of the parent application."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from desktop import serve
+
+    # A workspace app may be opened long after login and may be relaunched.
+    # Each new process has to pass identity checks and request sharing again.
+    with socket.socket(fileno=0) as listener:
+        while True:
+            channel, _ = listener.accept()
+            with channel:
+                if matches_process(channel, executable):
+                    try:
+                        serve(channel, interactive=True, nested=True)
+                    except ConnectionError:
+                        pass
+
+
 def worker(executable, interactive):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from desktop import serve
@@ -83,8 +101,11 @@ def worker(executable, interactive):
         serve(channel, interactive=interactive)
 
 
-def run(executable, guest_bundle, command, *, interactive=False):
+def run(executable, guest_bundle, command, *, interactive=False, nested=False):
     mode = "--serve" if interactive else "--observe"
+    if nested:
+        interactive = True
+        mode = "--serve-nested"
     with (
         endpoint(guest_bundle) as (listener, options),
         subprocess.Popen(
@@ -99,6 +120,8 @@ def run(executable, guest_bundle, command, *, interactive=False):
                 command, env={**os.environ, **options}, check=False
             ).returncode
         finally:
+            if nested:
+                helper.terminate()
             try:
                 reply, _ = helper.communicate(timeout=1)
             except subprocess.TimeoutExpired:
@@ -119,7 +142,11 @@ def run(executable, guest_bundle, command, *, interactive=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("--serve", "--observe"):
+    if len(sys.argv) == 3 and sys.argv[1] == "--serve-nested":
+        nested_worker(sys.argv[2])
+    elif len(sys.argv) >= 5 and sys.argv[1] == "--nested":
+        sys.exit(run(sys.argv[2], sys.argv[3], sys.argv[4:], nested=True))
+    elif len(sys.argv) == 3 and sys.argv[1] in ("--serve", "--observe"):
         try:
             worker(sys.argv[2], sys.argv[1] == "--serve")
         except OSError as error:
@@ -127,4 +154,6 @@ if __name__ == "__main__":
     elif len(sys.argv) >= 5 and sys.argv[1] == "--check":
         sys.exit(run(sys.argv[2], sys.argv[3], sys.argv[4:]))
     else:
-        sys.exit("Usage: child.py --check EXECUTABLE GUEST_BUNDLE COMMAND [ARGS...]")
+        sys.exit(
+            "Usage: child.py {--check|--nested} EXECUTABLE GUEST_BUNDLE COMMAND [ARGS...]"
+        )

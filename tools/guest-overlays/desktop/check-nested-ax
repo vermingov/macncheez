@@ -1,0 +1,43 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# No fallback to the user's display, desktop bus, profiles or network.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+base=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+rt="$base/runtime/opt/darling/libexec/darling"
+[[ -x $base/darling && -x $base/stop && -x $base/desktop-bin/sway && -x $base/desktop-bin/swaymsg ]] || {
+    echo 'Build the private guest runtime and Desktop compositor first.' >&2
+    exit 1
+}
+tmp=$(mktemp -d /tmp/mc-ax.XXXXXXXX)
+trap 'rm -r -- "$tmp"' EXIT
+clang -target x86_64-apple-macos26.4 -Wall -Werror -c "$here/test-nested-ax.c" -o "$tmp/probe.o"
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
+    -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem \
+    -F"$rt/System/Library/Frameworks" -framework ApplicationServices -framework CoreFoundation \
+    "$tmp/probe.o" -o "$tmp/probe"
+
+uid=$(id -u)
+gid=$(id -g)
+exec 3<<<"guest:x:$uid:$gid:Guest:/home/guest:/bin/bash"
+exec 4<<<"guest:x:$gid:"
+exec 5<<<"$(dbus-uuidgen)"
+timeout -s KILL 55 bwrap --die-with-parent --new-session --unshare-all --unshare-net \
+    --clearenv --setenv HOME /home/guest --setenv USER guest --setenv LOGNAME guest \
+    --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin \
+    --symlink usr/lib /lib --symlink usr/lib /lib64 \
+    --dir /etc --file 3 /etc/passwd --file 4 /etc/group --file 5 /etc/machine-id \
+    --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/fonts /etc/fonts \
+    --ro-bind /etc/dbus-1 /etc/dbus-1 --dir /etc/xdg --dir /var/tmp --dir /var/cache \
+    --proc /proc --dev /dev --tmpfs /tmp --dir /home/guest \
+    --perms 0700 --dir "/run/user/$uid" \
+    --ro-bind "$base/runtime" /compat/runtime --ro-bind "$base/darling" /compat/darling \
+    --ro-bind "$base/stop" /compat/stop --ro-bind "$here" /compat/desktop \
+    --ro-bind "$base/desktop-bin/sway" /compat/desktop-bin/sway \
+    --ro-bind "$base/desktop-bin/swaymsg" /compat/desktop-bin/swaymsg \
+    --ro-bind "$tmp/probe" /compat/probe --chdir /compat \
+    --setenv MACNCHEEZ_ROOT /compat --setenv GDK_BACKEND wayland \
+    --setenv NO_AT_BRIDGE 1 --setenv GSETTINGS_BACKEND memory \
+    dbus-run-session -- python3 -I -u /compat/desktop/test-nested-ax.py </dev/null

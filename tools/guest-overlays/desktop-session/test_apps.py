@@ -31,6 +31,189 @@ class BundleTest(unittest.TestCase):
         self.plist.write_bytes(plistlib.dumps({"CFBundleExecutable": "Demo"}))
         self.destination = self.directory / "Applications"
 
+    def terminal(self):
+        root = self.directory / "test-root"
+        data = root / "data/desktop"
+        data.mkdir(parents=True)
+        self.enterContext(
+            patch.multiple(
+                apps,
+                ROOT=root,
+                SYSTEM=root / "system",
+                CATALOG=root / "catalog",
+                APPS=self.destination,
+                LEGACY_APPS=root / "legacy",
+                DATA=data,
+                TERMINAL=str(root / "system/iTerm.app"),
+                LAUNCHER=root / "macncheez",
+            )
+        )
+        # Redirect the absolute Linux application directory too. The guest
+        # fixture must be independent of software installed on this machine.
+        self.enterContext(
+            patch.object(
+                apps,
+                "Path",
+                side_effect=lambda name: (
+                    root / "linux" if name == "/Applications" else Path(name)
+                ),
+            )
+        )
+        self.enterContext(
+            patch.object(apps.pwd, "getpwuid")
+        ).return_value.pw_name = "guest"
+        self.prefix = apps.app_prefix(apps.TERMINAL)
+        self.user = self.prefix / "Users/guest/Applications"
+        self.system = self.prefix / "Applications"
+        self.user.mkdir(parents=True)
+        self.system.mkdir()
+
+    def test_launch_preferences_are_explicit_and_scoped(self):
+        target = self.bundle / "Contents/Resources/Tool.app"
+        shutil.copytree(self.bundle / "Contents/MacOS", target / "Contents/MacOS")
+        shutil.copyfile(self.plist, target / "Contents/Info.plist")
+        default = (apps.LAUNCHER, "run", self.bundle)
+        for option in (None, {}, {"software_rendering": "true"}, ["invalid"]):
+            self.assertEqual(apps.desktop_command(self.bundle, option), default)
+        relative = "Contents/Resources/Tool.app"
+        options = {"workspace_child": relative, "software_rendering": True}
+        command = apps.desktop_command(self.bundle, options)
+        self.assertEqual(command[3], "--nested")
+        self.assertEqual(command[4], target / "Contents/MacOS/Demo")
+        self.assertEqual(command[5], "/Volumes/SystemRoot" + str(target))
+        self.assertEqual(command[6:], (*default, "--disable-gpu"))
+        linked = target.with_name("Other.app")
+        linked.symlink_to(target)
+        for item in (
+            str(target),
+            "../Demo.app",
+            "Contents/Resources/Other.app",
+            "Contents/Resources/../Resources/Tool.app",
+            "Contents/Resources/Missing.app",
+            "Contents/Info.plist",
+            False,
+        ):
+            self.assertEqual(
+                apps.desktop_command(self.bundle, {"workspace_child": item}), default
+            )
+        with patch.object(apps, "DATA", self.directory):
+            config = self.directory / "launch-options.json"
+            for entry in ("[]", "true", "{", "null"):
+                config.write_text(entry)
+                self.assertEqual(apps.launch_options(), {})
+            config.write_text('{"Demo":{"software_rendering":true}}')
+            self.assertIs(apps.launch_options()["Demo"]["software_rendering"], True)
+
+    def test_terminal_ordinary_apps_and_utilities(self):
+        self.terminal()
+        paths = {
+            self.user / "Demo.app",
+            self.user / "Utilities/Personal Tool.app",
+            self.system / "Shared.app",
+            self.system / "Utilities/Shared Tool.app",
+        }
+        for path in paths:
+            shutil.copytree(self.bundle, path)
+        for other in (
+            self.user / "Extra/Nested.app",
+            self.system / "Utilities/Extra/Deep.app",
+            self.prefix / "Users/other/Applications/Other.app",
+        ):
+            shutil.copytree(self.bundle, other)
+        self.assertEqual(set(dict(apps.terminal_installs())), paths)
+        registry = apps.registry()
+        for path in paths:
+            app = registry[str(path)]
+            self.assertEqual(app.name, path.stem)
+            self.assertEqual(app.bundle, path)
+            self.assertEqual(app.command, (apps.LAUNCHER, "run", path))
+            self.assertEqual(
+                (app.kind, app.cpu, app.executable), ("macOS", "x86_64", "Demo")
+            )
+
+    def test_terminal_name_collisions(self):
+        self.terminal()
+        existing = self.destination / "Demo.app"
+        preferred = self.user / "Second.app"
+        collisions = [
+            self.user / "dEmO.app",
+            self.system / "SECOND.app",
+            self.user / "system settings.app",
+        ]
+        for path in [existing, preferred, *collisions]:
+            shutil.copytree(self.bundle, path)
+        registry = apps.registry()
+        self.assertIn(str(existing), registry)
+        self.assertIn(str(preferred), registry)
+        self.assertEqual(registry["settings"].kind, "MacnCheez")
+        for path in collisions:
+            self.assertNotIn(str(path), registry)
+
+    def test_terminal_exclusions(self):
+        self.terminal()
+        hidden = self.user / "Demo.app"
+        visible = self.system / "Utilities/Tool.app"
+        for path in (hidden, visible):
+            shutil.copytree(self.bundle, path)
+        rules = apps.DATA / "excluded-installs.json"
+        rules.write_text('["dEMo.App"]')
+        self.assertEqual(list(dict(apps.terminal_installs())), [visible])
+        self.assertNotIn(str(hidden), apps.registry())
+        for invalid in ("[", "{}", '["Demo.app", 1]'):
+            rules.write_text(invalid)
+            self.assertEqual(list(apps.terminal_installs()), [])
+        rules.unlink()
+        self.assertIn(str(hidden), apps.registry())
+
+    def test_terminal_install_in_progress(self):
+        self.terminal()
+        path = self.user / self.bundle.name
+        plist = path / "Contents/Info.plist"
+        binary = path / "Contents/MacOS/Demo"
+        binary.parent.mkdir(parents=True)
+        plist.write_bytes(b"<plist><dict>")
+        self.assertNotIn(str(path), apps.registry())
+        shutil.copyfile(self.plist, plist)
+        self.assertNotIn(str(path), apps.registry())
+        shutil.copyfile(self.binary, binary)
+        self.assertNotIn(str(path), apps.registry())
+        binary.chmod(0o755)
+        self.assertIn(str(path), apps.registry())
+        binary.unlink()
+        self.assertNotIn(str(path), apps.registry())
+
+    def test_terminal_filters_helpers_and_invalid_bundles(self):
+        self.terminal()
+        for name, metadata in (
+            ("Background", {"LSBackgroundOnly": True}),
+            ("Shortcut", {"MacnCheezLink": "link"}),
+            ("Framework", {"CFBundlePackageType": "FMWK"}),
+            ("Traversal", {"CFBundleExecutable": "../Demo"}),
+            (".Hidden", {}),
+            ("Control\nName", {}),
+        ):
+            contents = (
+                shutil.copytree(self.bundle, self.user / (name + ".app")) / "Contents"
+            )
+            shutil.copy2(self.binary, contents / "Demo")
+            (contents / "Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleExecutable": "Demo", **metadata})
+            )
+        self.assertEqual(list(apps.terminal_installs()), [])
+
+    def test_terminal_rejects_linked_paths(self):
+        self.terminal()
+        (self.user / "Utilities").symlink_to(self.directory)
+        (self.user / "Escape.app").symlink_to(self.bundle)
+        for name, target in (("Metadata", self.plist), ("Binary", self.binary)):
+            path = shutil.copytree(self.bundle, self.system / (name + ".app"))
+            link = path / target.relative_to(self.bundle)
+            link.unlink()
+            link.symlink_to(target)
+        self.assertEqual(list(apps.terminal_installs()), [])
+        safe = shutil.copytree(self.bundle, self.user / "Safe.app")
+        self.assertEqual(list(dict(apps.terminal_installs())), [safe])
+
     def test_web_handlers(self):
         for types in (None, [None, "http"], [{"CFBundleURLSchemes": ["http"]}]):
             self.assertFalse(

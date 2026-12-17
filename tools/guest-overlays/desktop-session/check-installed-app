@@ -1,0 +1,192 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise offline shell installation, desktop discovery and AppKit launch."""
+
+import json
+import os
+import resource
+import signal
+import subprocess as sp
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASE = Path(os.environ.get("MACNCHEEZ_ROOT", HERE.parents[3])).resolve()
+BIN = BASE / "desktop-bin"
+GUEST = BASE / "runtime/opt/darling/bin/darling"
+QUIET = {"stdin": sp.DEVNULL, "stdout": sp.DEVNULL, "stderr": sp.DEVNULL}
+
+# Only the two in-tree catalog fixtures are copied, by the guest's own shell.
+FIXTURE = """
+case "$HOME" in /Users/*) ;; *) exit 1 ;; esac
+test ! -L "$HOME/Applications"
+test ! -L /Applications
+mkdir -p "$HOME/Applications"
+test ! -e "$HOME/Applications/Calculator.app"
+test ! -e /Applications/Converter.app
+cp -R "$1/Calculator.app" "$HOME/Applications/Calculator.app"
+cp -R "$1/Converter.app" /Applications/Converter.app
+test -x "$HOME/Applications/Calculator.app/Contents/MacOS/Calculator"
+test -x /Applications/Converter.app/Contents/MacOS/Converter
+"""
+
+
+def shutdown(prefix):
+    if (prefix / ".init.pid").exists():
+        sp.run(
+            [GUEST, "shutdown"],
+            env=dict(os.environ, DPREFIX=str(prefix)),
+            timeout=10,
+            check=True,
+            **QUIET,
+        )
+
+
+def installed(apps):
+    prefix = apps.app_prefix(apps.TERMINAL)
+    before = apps.registry()
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        sp.run(
+            [
+                GUEST,
+                "shell",
+                "/bin/sh",
+                "-ec",
+                FIXTURE,
+                "fixture",
+                "/Volumes/SystemRoot" + str(apps.CATALOG),
+            ],
+            env=dict(os.environ, DPREFIX=str(prefix)),
+            timeout=30,
+            check=True,
+            **QUIET,
+        )
+    finally:
+        shutdown(prefix)
+    [calculator] = (prefix / "Users").glob("*/Applications/Calculator.app")
+    registry = apps.registry()
+    for path in (calculator, prefix / "Applications/Converter.app"):
+        key = str(path)
+        if path.resolve(strict=True) != path or key in before or key not in registry:
+            raise SystemExit(
+                f"Guest installation not discovered at its own path: {path.name}"
+            )
+        app = registry[key]
+        if (
+            app.bundle != path
+            or app.executable != path.stem
+            or tuple(map(os.fspath, app.command)) != (str(apps.LAUNCHER), "run", key)
+        ):
+            raise SystemExit(f"Wrong bundle or launch command for {path.name}")
+        binary = Path("Contents/MacOS") / app.executable
+        if (path / binary).read_bytes() != (
+            apps.CATALOG / path.name / binary
+        ).read_bytes():
+            raise SystemExit(f"Installed binary differs from catalog: {path.name}")
+        yield app
+
+
+def display(work, sway):
+    for _ in range(120):
+        ipc = next(work.glob("sway-ipc.*.sock"), None)
+        wayland = next((p for p in work.glob("wayland-*") if p.is_socket()), None)
+        if ipc and ipc.is_socket() and wayland:
+            os.environ.update(WAYLAND_DISPLAY=wayland.name, SWAYSOCK=str(ipc))
+            return [BIN / "swaymsg", "-s", ipc, "-r"]
+        if sway.poll() is not None:
+            break
+        time.sleep(0.05)
+    raise SystemExit("Private compositor did not start")
+
+
+def launch(apps, app, msg):
+    from session import finish
+
+    child = sp.Popen(["dbus-run-session", "--", *app.command], **QUIET)
+    try:
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            if child.poll() is not None:
+                raise SystemExit(f"{app.name} exited before showing a window")
+            nodes = [json.loads(sp.check_output([*msg, "-t", "get_tree"], timeout=3))]
+            while nodes:
+                node = nodes.pop()
+                nodes.extend(node["nodes"] + node["floating_nodes"])
+                if node.get("name") != app.name or not node.get("app_id"):
+                    continue
+                if not node["visible"] or node["rect"]["width"] < 100:
+                    continue
+                sp.run(
+                    [*msg, "-q", f"[con_id={node['id']}] kill"], timeout=3, check=True
+                )
+                if child.wait(timeout=12):
+                    raise SystemExit(f"{app.name} failed to close cleanly")
+                return
+            time.sleep(0.1)
+        raise SystemExit(f"No visible {app.name} window")
+    finally:
+        # A normal run-app exit already shuts its own guest down. Only take
+        # over if the launcher is still alive after a failed window check.
+        if child.poll() is None:
+            try:
+                shutdown(apps.app_prefix(str(app.bundle)))
+            finally:
+                finish(child)
+
+
+def check(work):
+    # These imports must see the synthetic HOME, XDG data and no live DPREFIX.
+    os.environ.clear()
+    os.environ.update(
+        HOME=str(work / "linux"),
+        XDG_RUNTIME_DIR=str(work),
+        XDG_CONFIG_HOME=str(work / "config"),
+        XDG_DATA_HOME=str(work / "data"),
+        MACNCHEEZ_ROOT=str(BASE),
+        DARLING_ROOTLESS="1",
+        PATH="/usr/local/bin:/usr/bin:/bin",
+        LANG="C.UTF-8",
+    )
+    os.chdir(work)
+    sys.path.insert(0, str(HERE))
+    import apps
+    from session import desktop_home, finish
+
+    apps.LINUX_HOME.mkdir()
+    desktop_home(apps.HOME, work / "config")
+    fixtures = list(installed(apps))
+    config = work / "sway.conf"
+    config.write_text(
+        "xwayland disable\nswaybg_command -\nseat seat0 fallback true\n"
+        'for_window [app_id=".*"] floating enable\n'
+    )
+    sway = sp.Popen(
+        [BIN / "sway", "-c", config],
+        env=dict(
+            os.environ,
+            WLR_BACKENDS="headless",
+            WLR_RENDERER="pixman",
+            WLR_HEADLESS_OUTPUTS="1",
+            WLR_LIBINPUT_NO_DEVICES="1",
+        ),
+        **QUIET,
+    )
+    try:
+        msg = display(work, sway)
+        for app in fixtures:
+            launch(apps, app, msg)
+    finally:
+        finish(sway)
+
+
+if __name__ == "__main__":
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    with tempfile.TemporaryDirectory(prefix="mci-", dir="/tmp") as directory:
+        check(Path(directory))
+    print(
+        "PASS  Guest ~/Applications and /Applications discovered and launched Calculator and Converter"
+    )

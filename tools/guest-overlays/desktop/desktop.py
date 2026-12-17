@@ -254,15 +254,19 @@ def local_session():
         return False
 
 
-def serve(channel, *, interactive=True):
-    portal = Permission()
+def serve(channel, *, interactive=True, nested=False):
+    portal = None if nested else Permission()
     bridge = None
+    next_check = 0
     context = GLib.MainContext.default()
     try:
         while True:
             if bridge and bridge.dialog:
                 while context.pending():
                     context.iteration(False)
+                if nested and bridge.dialog and time.monotonic() >= next_check:
+                    bridge.check_session()
+                    next_check = time.monotonic() + 1
                 if not select.select([channel], [], [], 0.04)[0]:
                     continue
             op = channel.recv(81)
@@ -280,11 +284,18 @@ def serve(channel, *, interactive=True):
                     continue
                 if not bridge:
                     try:
-                        sys.path.insert(0, str(Path(__file__).resolve().parent))
-                        from ax import Bridge
+                        directory = str(Path(__file__).resolve().parent)
+                        if sys.path[0:1] != [directory]:
+                            sys.path.insert(0, directory)
+                        if nested:
+                            from nested_ax import Bridge
 
-                        bridge = Bridge()
-                    except (ImportError, ValueError):
+                            bridge = Bridge(local_session)
+                        else:
+                            from ax import Bridge
+
+                            bridge = Bridge()
+                    except (ImportError, OSError, ValueError):
                         channel.sendall(denied)
                         continue
                 channel.sendall(bridge.dispatch(op))
@@ -298,7 +309,7 @@ def serve(channel, *, interactive=True):
                 except (GLib.Error, KeyError, ValueError, TypeError, IndexError):
                     pass
             elif op in (b"P", b"R"):
-                if interactive:
+                if interactive and portal is not None:
                     flags = portal.check(prompt=op == b"R")
             else:
                 return
@@ -306,7 +317,8 @@ def serve(channel, *, interactive=True):
     finally:
         if bridge:
             bridge.close()
-        portal.close()
+        if portal is not None:
+            portal.close()
 
 
 if __name__ == "__main__":

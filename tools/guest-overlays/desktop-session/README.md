@@ -8,6 +8,7 @@ The desktop runs a private nested Wayland compositor and D-Bus session. The shel
 
 - Open Applications from the Dock or press Alt Space to search applications, files and actions. Use the arrow keys to select a result and Enter to open it. File previews and file search are limited to supported local items.
 - Drag on the wallpaper to select shortcuts together. Drag the selection to move it. Right-click for layout options. Removing a shortcut leaves its app installed. Drag Dock icons to reorder them and use their context menus to pin or remove apps. Downloads and Trash open as stacks.
+- Drag a title bar to move a window. Drag a frame edge or corner to resize it. For windows with custom controls, use Alt with a left or right drag. **Window → Move & Resize** can [tile two windows](https://support.apple.com/guide/mac-help/mac-window-tiling-icons-keyboard-shortcuts-mchl9674d0b0/26/mac/26) horizontally or vertically. The focused window takes the first position and the next eligible recent window takes the second. Use **Return to Previous Size** for each window separately.
 - Click the clock for notifications or open Control Center for quick changes. System Settings controls appearance, wallpaper, Desktop & Dock, the menu bar and accessibility. Appearance changes apply to the shell, window decorations, Finder and MacnCheez Web. Other Mac apps can have independent settings.
 - Finder uses a separate guest profile. Its Applications folder includes stock apps and launcher bundles for installed apps with dedicated profiles. The launcher sends an ID to the desktop, which chooses the command from its application list. LinuxHome and shared folders use the permissions of your Linux account.
 - The App Store offers three locally built Objective-C AppKit utilities. Get installs Calculator, Stopwatch or Converter in the MacnCheez Applications folder. Open starts it through the runtime.
@@ -22,6 +23,18 @@ Inside the desktop, the standard Mac Desktop, Documents, Downloads, Movies, Musi
 Each app keeps its existing profile, including Library and files at the root of its home. Each new desktop session generates its own `user-dirs.dirs` for the guest runtime. Existing Linux documents remain where they are. Native launches use the host folder settings. New app installs use `$XDG_DATA_HOME/macncheez/Applications`. Bundles previously installed in the host's `~/Applications` remain discoverable.
 
 The desktop passes `MACNCHEEZ_SESSION_MENU=screen` to its app launchers. The launcher temporarily selects AppKit's screen menu while it holds the profile lock. The compositor keeps the extra row hidden until Alt F9. The next standalone launch can restore the old preference after an interrupted desktop session. External adapters that discard the environment must pass the setting to their own launcher.
+
+### Applications installed from iTerm
+
+Applications and Spotlight discover self-contained Mac bundles in the terminal guest’s `~/Applications`, `/Applications` and their immediate `Utilities` subfolders. The desktop checks for changes in the background while iTerm is open and again when it exits. Newly discovered apps can be dragged from Applications to the desktop. Discovery reads bundle metadata and executable headers. It never runs an installer or starts an app. Select an app to launch it with its own profile. Files, daemons and frameworks installed elsewhere in iTerm’s profile do not follow the app into that profile.
+
+Existing registered apps take precedence over a new bundle with the same name. The user Applications folder takes precedence over the guest system folder. Hidden bundles, launcher links, background-only packages and redirected directories or executables are skipped. The optional `excluded-installs.json` in the desktop settings directory is a JSON array of bundle filenames to omit. Discovery stops for that profile if the list is malformed. These checks do not verify publishers or make untrusted software safe.
+
+### Window accessibility in a nested session
+
+The desktop can pass a private accessibility connection to an explicitly selected Intel helper opened by a Mac app through NSWorkspace. The desktop owner can set `workspace_child` to a relative path such as `Contents/Resources/Assistant.app` in that app’s entry in `$XDG_DATA_HOME/macncheez/desktop/launch-options.json`. This file maps absolute installed bundle paths to option dictionaries. An independent `software_rendering` boolean appends `--disable-gpu` for programs that support that argument. Neither option is enabled by default.
+
+The helper verifies the connecting process and the nested compositor. A permission request opens an app picker inside the session. **Share app** exposes one selected app's window titles, geometry and focus through [AXUIElement](https://developer.apple.com/documentation/applicationservices/axuielement). **AXRaise** brings a selected window forward. Sharing ends when you choose **Stop sharing**, close the selected app, lock the session or disconnect. A new helper process has to ask again. The bridge requires an unlocked local logind session and a directly launched private compositor. It does not expose host windows, screen pixels, individual controls, keyboard or pointer input. This is a compatibility layer for a subset of macOS APIs. It does not change the reported system version or any service eligibility.
 
 ### Web links and browsing
 
@@ -71,14 +84,19 @@ python3 -m unittest -v
 ./check-browser
 ./check-web
 ./check-home
+./check-installed-app
 ./install-launcher
 ```
 
-The compositor build verifies the Sway 1.12 source archive, applies the desktop patch, and installs the private compositor, data-control helper and licenses under `desktop-bin`. The catalog build requires a matching universal runtime with cctools and installs the apps, appearance and Launch Services helpers under `desktop-catalog`. To fix OpenGL surfaces covered by a later backing layer, build the [Wayland backend overlay](../README.md#wayland-resize-subwindow-ordering-and-menu-placement). The launcher installer adds a per-user entry and `~/.local/bin/macncheez-desktop`. Settings live under `macncheez/desktop` in the XDG data directory.
+The compositor build verifies the Sway 1.12 source archive, applies the window and scroll patches, and installs the private compositor, data-control helper and licenses under `desktop-bin`. The catalog build requires a matching universal runtime with cctools and installs the apps, appearance and Launch Services helpers under `desktop-catalog`. To fix OpenGL surfaces covered by a later backing layer, build the [Wayland backend overlay](../README.md#wayland-resize-subwindow-ordering-and-menu-placement). The launcher installer adds a per-user entry and `~/.local/bin/macncheez-desktop`. Settings live under `macncheez/desktop` in the XDG data directory.
 
 ## Verification and limits
 
 `check-home` opens two guest profiles and checks shared Mac folders, LinuxHome, and switching one profile back to its standalone folders. `check-browser` uses temporary bundles and a private guest profile. It tests HTTP and HTTPS registration across restarts, invalid inputs and delivery through the guest's `open` command. `check-web` starts the actual browser on a private compositor and checks a loopback page's JavaScript title, painted colors and clean exit. Run `../desktop/check-wayland-order` to test OpenGL layering and `../desktop/check-dual-arch` after installing the optional ARM64 runtime.
+
+`check-installed-app` uses an offline guest shell to copy two catalog apps into separate application folders, then checks that each discovered command opens a visible AppKit window on a private display. `check-window-edges` and `check-scroll` require a C compiler, Wayland development files, `wayland-scanner` and [wlr-virtual-pointer-unstable-v1.xml](https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/blob/master/unstable/wlr-virtual-pointer-unstable-v1.xml). Set `VIRTUAL_POINTER_XML` to its absolute path if wlr-protocols is outside `/usr/share`. The tests use synthetic input on private headless outputs. They check movement, eight resize directions, output shrink and the [single axis source per pointer frame](https://wayland.app/protocols/wayland#wl_pointer:event:axis_source) rule with wlroots 0.20.2.
+
+Run `../desktop/check-nested-ax` with Bubblewrap, Clang, LLD, PyGObject, GTK 3, AT-SPI and the guest build directory's `darling` and `stop` launchers. It builds an Intel Mach-O test client, uses the consent controls on a disposable Wayland display and verifies window scope, focus changes and revocation. No account is needed.
 
 For an interactive check, use a temporary home and a disposable outer Wayland display. Verify one outer window. Move and select shortcuts, restore a minimized window, check the fullscreen escape and relaunch to verify saved preferences. Open Finder and Web together, switch appearances and check both windows. Paste harmless quoted text through iTerm’s context menu. Check that the spaces and quotes are preserved. Save a document in the Mac Documents folder. Confirm it appears in Finder and is separate from Linux Documents. Check both foreground and caret colors while editing the Web address in each appearance. Open two different local web links in succession and verify the second page appears in the same browser. Play a move in Chess, then resize and toggle fullscreen. The board and pieces should stay visible.
 

@@ -76,6 +76,7 @@ class PreferenceTest(unittest.TestCase):
         d.changing_appearance = False
         d.apps = {"settings": App("System Settings", "preferences-system")}
         d.apps["demo"] = App("Web Demo", "", handles_web=True)
+        d.install_snapshot, d.scanning = None, False
         d.internal, d.owners, d.refreshers, d.running = {}, {}, {}, {}
         d.theme = Gtk.Settings.get_default()
         d.clock, d.status, d.panel = Gtk.Label(), Gtk.Label(), Gtk.Box()
@@ -112,7 +113,6 @@ class PreferenceTest(unittest.TestCase):
             patch.object(shell, "background", side_effect=lambda job, done: job()),
             patch.object(shell, "open_in_browser") as send,
             patch.object(d, "launch") as launch,
-            patch.object(shell.sp, "check_output", return_value=b'{"nodes":[]}'),
         ):
             d.browse(url)
             send.assert_not_called()
@@ -120,7 +120,8 @@ class PreferenceTest(unittest.TestCase):
             d.mapped.add("demo")
             d.overview = None
             d.arrangement, d.current, d.hidden = Mock(), Mock(), []
-            d.update()
+            d.tree_changed = False
+            d.update({"nodes": []})
             send.assert_called_once_with(d.apps["demo"], url)
             self.assertFalse(d.pending_links)
             d.running["demo"].poll.return_value = 0

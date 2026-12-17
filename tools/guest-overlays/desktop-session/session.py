@@ -54,6 +54,43 @@ def finish(process):
             process.wait()
 
 
+def exit_status(component, code):
+    """Keep process arguments, window titles and session paths out of diagnostics."""
+    if code == 0:
+        return 0
+    if code < 0:
+        number = -code
+        try:
+            reason = f"signal {signal.Signals(number).name} ({number})"
+        except ValueError:
+            reason = f"signal {number}"
+        code = 128 + number
+    else:
+        reason = f"status {code}"
+    print(f"MacnCheez Desktop {component} exited with {reason}", file=sys.stderr)
+    return code
+
+
+def supervise(compositor, shell, clipboard):
+    while True:
+        code = compositor.poll()
+        if code is not None:
+            return exit_status("compositor", code)
+        shell_code = shell.poll()
+        if shell_code is not None:
+            # GTK can lose the display and exit before Sway finishes exiting.
+            # Prefer the compositor's result in that case, including a clean
+            # close of the outer window. Never count our own cleanup signals.
+            try:
+                code = compositor.wait(timeout=0.25)
+            except sp.TimeoutExpired:
+                return exit_status("shell", shell_code)
+            return exit_status("compositor", code)
+        if clipboard and clipboard.poll() is not None:
+            clipboard = None
+        time.sleep(0.25)
+
+
 def start(directory):
     env = os.environ.copy()
     for key in (
@@ -87,11 +124,15 @@ def start(directory):
         # The compositor selects an unused socket. Never guess its name.
         ready = directory / "ready"
         for _ in range(200):
-            if compositor.poll() is not None:
-                raise RuntimeError("The nested compositor exited during startup")
+            code = compositor.poll()
+            if code is not None:
+                return exit_status("compositor", code)
             if ready.exists():
                 break
             time.sleep(0.05)
+        else:
+            print("MacnCheez Desktop compositor startup timed out", file=sys.stderr)
+            return 1
         display, ipc = ready.read_text().splitlines()
         if (
             display == env["WAYLAND_DISPLAY"]
@@ -134,11 +175,7 @@ def start(directory):
         desktop_home(HOME, config)
         env["XDG_CONFIG_HOME"] = str(config)
         shell = sp.Popen(["python3", "-Es", HERE / "shell.py"], env=env, cwd=HOME)
-        while compositor.poll() is None and shell.poll() is None:
-            if clipboard and clipboard.poll() is not None:
-                clipboard = None
-            time.sleep(0.25)
-        return shell.poll() or 0
+        return supervise(compositor, shell, clipboard)
     finally:
         finish(clipboard)
         finish(shell)

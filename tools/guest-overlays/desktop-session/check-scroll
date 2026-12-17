@@ -1,0 +1,59 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run only against our own throwaway Wayland display.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+xml=${VIRTUAL_POINTER_XML:-/usr/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml}
+[[ -f $xml ]] || { echo "Set VIRTUAL_POINTER_XML to wlr-virtual-pointer-unstable-v1.xml" >&2; exit 2; }
+work=$(mktemp -d /tmp/mc-scroll.XXXXXXXX)
+cleanup() {
+    if [[ -n ${client:-} ]]; then kill "$client" 2>/dev/null || true; wait "$client" 2>/dev/null || true; fi
+    if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
+    rm -r -- "$work"
+}
+trap cleanup EXIT
+wayland-scanner client-header "$xml" "$work/pointer.h"
+wayland-scanner private-code "$xml" "$work/pointer.c"
+cc -I"$work" "$here/test-scroll-frame.c" "$work/pointer.c" -lwayland-client -o "$work/scroll"
+cd "$work"
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS
+export HOME=$work XDG_RUNTIME_DIR=$work XDG_CONFIG_HOME=$work XDG_DATA_HOME=$work
+printf '%s\n' 'xwayland disable' 'swaybg_command -' 'seat seat0 fallback true' >config
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
+    "$root/desktop-bin/sway" -c "$work/config" >log 2>&1 &
+server=$!
+for _ in {1..120}; do [[ ! -S wayland-1 ]] || break; sleep .05; done
+test -S wayland-1
+export WAYLAND_DISPLAY=wayland-1
+GDK_BACKEND=wayland NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory WAYLAND_DEBUG=client python3 -I - <<'PY' 2>events &
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+w=Gtk.Window()
+w.set_title("Scroll fixture")
+w.show_all()
+Gtk.main()
+PY
+client=$!
+for _ in {1..100}; do grep -q 'wl_surface[@#].*\.attach(wl_buffer' events && break; sleep .05;done
+grep -q 'wl_surface[@#].*\.attach(wl_buffer' events || { tail -5 events;exit 1; }
+sleep .2
+timeout 10 ./scroll || { tail -6 log;exit 1; }
+sleep .25
+kill -0 "$server" "$client"
+python3 -I - <<'PY'
+import re
+from pathlib import Path
+events=re.findall(r"wl_pointer[@#]\d+\.(axis_source|axis|frame)\(",Path("events").read_text())
+print({key:events.count(key) for key in set(events)})
+assert events.count("axis") == 96
+assert events.count("axis_source") == 80
+sources=0
+for event in events:
+    if event=="axis_source": sources+=1
+    if event=="frame": sources=0
+    assert sources<=1
+print("PASS  One source per frame, all 96 scroll events delivered")
+PY

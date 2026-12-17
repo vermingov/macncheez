@@ -44,9 +44,42 @@
 @@ -16,0 +17,2 @@
 +#include "sway/tree/root.h"
 +#include "sway/tree/arrange.h"
-@@ -369,0 +372,25 @@
+@@ -79 +81,5 @@
+-	if (!cont->view || (surface && cont->view->surface != surface)) {
++	// Treat content subsurfaces as part of this view, but leave separate
++	// popup roots and their input entirely to the client.
++	if (!cont->view || (surface && cont->view->surface != surface &&
++			(!container_is_floating(cont) ||
++			wlr_surface_get_root_surface(surface) != cont->view->surface))) {
+@@ -89,0 +96,27 @@
++	// Match the frame currently under the pointer, even while the next
++	// resize transaction is waiting on a client. Keep the 1px visual border.
++	const struct sway_container_state *frame = &cont->current;
++	if (frame->border == B_NORMAL && !frame->fullscreen_mode &&
++			container_is_floating(cont) && !cursor->active_constraint) {
++		double x = cursor->cursor->x - frame->x;
++		double y = cursor->cursor->y - frame->y;
++		bool top = y < 12;
++		bool bottom = y >= frame->height - 12;
++		bool left = x < (top ? 9 : 12); // leave titlebar controls clickable
++		bool right = x >= frame->width - 12;
++		if ((top || bottom) && (left || right)) {
++			return (top ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM) |
++				(left ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT);
++		}
++		if (x < 6) {
++			return WLR_EDGE_LEFT;
++		} else if (x >= frame->width - 6) {
++			return WLR_EDGE_RIGHT;
++		} else if (y < 5) {
++			return WLR_EDGE_TOP;
++		} else if (y >= frame->height - 6) {
++			return WLR_EDGE_BOTTOM;
++		}
++		return WLR_EDGE_NONE;
 +	}
 +
+@@ -371,0 +405,25 @@
 +	// Handle the three server-side titlebar controls before starting a drag.
 +	if (titlebar_left_btn_pressed && state == WL_POINTER_BUTTON_STATE_PRESSED &&
 +			cont->view && is_floating_or_child && !is_fullscreen_or_child &&
@@ -70,11 +103,35 @@
 +			transaction_commit_dirty();
 +			return;
 +		}
++	}
++
+@@ -614,0 +673,7 @@
++	// The larger resize grip extends slightly over the client surface.
++	// Use the same test for hover and press so the cursor previews the drag.
++	if (surface && node && node->type == N_CONTAINER &&
++			container_is_floating(node->sway_container) &&
++			find_resize_edge(node->sway_container, surface, cursor)) {
++		surface = NULL;
++	}
 --- a/sway/desktop/xdg_shell.c
 +++ b/sway/desktop/xdg_shell.c
 @@ -18,0 +19 @@
 +#include "sway/tree/root.h"
-@@ -384,0 +386,14 @@
+@@ -326 +327,5 @@
+-			// Only set the toplevel size the current container actually has a size.
++			// The transaction may have constrained a client-initiated resize.
++			// Request the fitted content size rather than echoing an oversized
++			// buffer back to the client.
++			transaction_commit_dirty_client();
++			struct sway_container_state *frame = &view->container->pending;
+@@ -328,2 +333,2 @@
+-				wlr_xdg_toplevel_set_size(view->wlr_xdg_toplevel, view->geometry.width,
+-					view->geometry.height);
++				wlr_xdg_toplevel_set_size(view->wlr_xdg_toplevel,
++					frame->content_width, frame->content_height);
+@@ -331 +335,0 @@
+-			transaction_commit_dirty_client();
+@@ -384,0 +389,14 @@
 +static void handle_request_minimize(struct wl_listener *listener, void *data) {
 +	struct sway_xdg_shell_view *xdg =
 +		wl_container_of(listener, xdg, request_minimize);
@@ -89,9 +146,9 @@
 +	}
 +}
 +
-@@ -466,0 +482 @@
+@@ -466,0 +485 @@
 +	wl_list_remove(&xdg_shell_view->request_minimize.link);
-@@ -507,0 +524,3 @@
+@@ -507,0 +527,3 @@
 +	xdg_shell_view->request_minimize.notify = handle_request_minimize;
 +	wl_signal_add(&toplevel->events.request_minimize,
 +			&xdg_shell_view->request_minimize);
@@ -103,10 +160,10 @@
 +++ b/sway/desktop/transaction.c
 @@ -2,0 +3 @@
 +#include <math.h>
-@@ -167,0 +169,36 @@
+@@ -167,0 +169,52 @@
 +// A floating view can be positioned by the client, the seat or an output
 +// change. Constrain the decorated frame before taking the transaction snapshot.
-+static void keep_titlebar_accessible(struct sway_container *con, bool server_request) {
++static void keep_titlebar_accessible(struct sway_container *con) {
 +	struct sway_container_state *frame = &con->pending;
 +	struct sway_workspace *ws = frame->workspace;
 +	if (!ws || !con->view || con->node.destroying || frame->fullscreen_mode ||
@@ -114,9 +171,10 @@
 +		return;
 +	}
 +
-+	// Bound compositor-initiated sizes, including decorations, without
-+	// asking a fixed-size client for less than its minimum on every commit.
-+	if (server_request && (frame->width > ws->width || frame->height > ws->height)) {
++	// Clients can choose their initial size or change it between configures.
++	// Fit their decorated frames as well, respecting fixed client minima.
++	bool fitted = false;
++	if (frame->width > ws->width || frame->height > ws->height) {
 +		double min_w, min_h, max_w, max_h;
 +		view_get_constraints(con->view, &min_w, &max_w, &min_h, &max_h);
 +		double dx = fmax(0, fmin(frame->width - ws->width,
@@ -127,21 +185,36 @@
 +		frame->height -= dy;
 +		frame->content_width -= dx;
 +		frame->content_height -= dy;
++		fitted = dx > 0 || dy > 0;
 +	}
 +
 +	// Keep controls and a draggable section visible. Allow moving the
 +	// lower part of a tall window past the Dock, as on a Mac.
 +	double right = ws->x + ws->width - fmin(160, frame->width);
 +	double bottom = ws->y + ws->height - fmin(60, frame->height);
-+	double x = fmax(ws->x, fmin(frame->x, right));
++	// A smaller output can leave the fitted window at its old coordinates.
++	// Keep every edge reachable on that fit, without pinning subsequent drags.
++	if (fitted && frame->width <= ws->width) {
++		right = ws->x + ws->width - frame->width;
++	}
++	if (fitted && frame->height <= ws->height) {
++		bottom = ws->y + ws->height - frame->height;
++	}
++	// A fixed-size client can be wider than the output. Start with its
++	// controls visible, then allow a drag to reveal its opposite edge.
++	double left = ws->x;
++	if (con->current.width > 0) {
++		left += fmin(0, ws->width - frame->width);
++	}
++	double x = fmax(left, fmin(frame->x, right));
 +	double y = fmax(ws->y, fmin(frame->y, bottom));
 +	if (x != frame->x || y != frame->y) {
 +		container_floating_translate(con, x - frame->x, y - frame->y);
 +	}
 +}
 +
-@@ -209,0 +247 @@
-+		keep_titlebar_accessible(node->sway_container, server_request);
+@@ -209,0 +263 @@
++		keep_titlebar_accessible(node->sway_container);
 --- a/sway/commands.c
 +++ b/sway/commands.c
 @@ -125,0 +126,2 @@
@@ -214,3 +287,21 @@
 +++ b/include/sway/layers.h
 @@ -15,0 +16 @@
 +	bool menu_revealed;
+--- a/sway/input/seatop_resize_floating.c
++++ b/sway/input/seatop_resize_floating.c
+@@ -83 +83,5 @@
+-	width = fmin(width, max_width - border_width);
++	// Width and height here describe the entire frame. The workspace
++	// maximum includes decorations, while client limits describe content.
++	// Subtracting the titlebar again shrinks a full-height window even
++	// when dragging only its left or right edge.
++	width = fmin(width, max_width);
+@@ -86 +90 @@
+-	height = fmin(height, max_height - border_height);
++	height = fmin(height, max_height);
+@@ -95 +99 @@
+-		width = fmin(width, view_max_width - border_width);
++		width = fmin(width, view_max_width + border_width);
+@@ -98 +102 @@
+-		height = fmin(height, view_max_height - border_height);
++		height = fmin(height, view_max_height + border_height);

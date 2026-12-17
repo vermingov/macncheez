@@ -11,6 +11,7 @@ echo '29ca7caac960d13e02d8213418d91a5422c7c23102a283ceab944c57c5e1efcf  sway.tar
 tar -xzf sway.tar.gz
 cd sway-1.12
 patch -p1 < "$here/sway-desktop.patch"
+patch -p1 < "$here/sway-axis.patch"
 cp "$here/mc_preview.c" sway/commands/
 meson setup --buildtype=release -Dwerror=false -Dc_args=-Wno-error=switch \
     -Dman-pages=disabled -Dtray=disabled -Dswaybar=false -Dswaynag=false build

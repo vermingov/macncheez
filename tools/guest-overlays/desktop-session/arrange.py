@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Floating window frame placement in the nested display's usable area."""
 
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 
 class Frame(NamedTuple):
@@ -71,25 +71,66 @@ def workspace(tree):
                 node["type"] == "workspace"
                 and node["name"] == output["current_workspace"]
             ):
-                return Frame(**node["rect"])
+                return node
     return None
 
 
+def eligible_windows(space, views):
+    # Sway's focus stack is most recent first. Only direct floating windows
+    # can be moved independently, and only on the current workspace.
+    floating = {node["id"] for node in space.get("floating_nodes", ())}
+    for vid in space.get("focus", ()):
+        if vid not in floating or vid not in views:
+            continue
+        view = views[vid]
+        if (
+            view.get("visible", True)
+            and not view["hidden"]
+            and not view["fullscreen_mode"]
+        ):
+            yield vid, view
+
+
 class Arrangement:
+    pairs: ClassVar = {
+        "Left & Right": ("Left", "Right"),
+        "Right & Left": ("Right", "Left"),
+        "Top & Bottom": ("Top", "Bottom"),
+        "Bottom & Top": ("Bottom", "Top"),
+    }
+
     def __init__(self):
         self.previous = {}
         self.area = None
+        self.eligible = {}
 
     def update(self, tree, views):
-        self.area = workspace(tree)
+        space = workspace(tree)
+        area = Frame(**space["rect"]) if space else None
+        self.eligible = dict(eligible_windows(space, views)) if space else {}
+        self.area = area
         self.previous = {
             vid: rect for vid, rect in self.previous.items() if vid in views
         }
+
+    def pair(self, active):
+        if active in self.eligible:
+            for other in self.eligible:
+                if other != active:
+                    return active, other
 
     def move(self, view, position):
         if not self.area or not view or view["hidden"] or view["fullscreen_mode"]:
             return
         vid = view["id"]
+        if position in self.pairs:
+            pair = self.pair(vid)
+            if not pair:
+                return
+            return "; ".join(
+                self.move(self.eligible[i], side)
+                for i, side in zip(pair, self.pairs[position])
+            )
         if position == "Restore":
             target = self.previous.pop(vid, None)
             return target.command(vid) if target else None

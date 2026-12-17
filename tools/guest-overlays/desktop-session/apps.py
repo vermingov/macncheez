@@ -2,8 +2,10 @@
 """Discover installed bundles and keep host launch adapters separate from guest apps."""
 
 import hashlib
+import json
 import os
 import plistlib
+import pwd
 import shutil
 import stat
 import subprocess as sp
@@ -93,10 +95,18 @@ def bundle_info(bundle):
     try:
         if bundle.suffix != ".app":
             return None
-        with (bundle / "Contents/Info.plist").open("rb") as f:
+        metadata = bundle / "Contents/Info.plist"
+        if not metadata.is_file() or metadata.stat().st_size > 4 * 1024**2:
+            return None
+        with metadata.open("rb") as f:
             data = plistlib.load(f)
         name = data["CFBundleExecutable"]
-        if not isinstance(name, str) or Path(name).name != name or not name:
+        if (
+            not isinstance(name, str)
+            or Path(name).name != name
+            or not name
+            or "\n" in name
+        ):
             return None
         binary = bundle / "Contents/MacOS" / name
         if (
@@ -175,6 +185,105 @@ def bundle_icon(path, info):
     return "application-x-executable"
 
 
+def terminal_installs():
+    """Only inspect the two guest application directories, never shell history."""
+    prefix = app_prefix(TERMINAL)
+    try:
+        ignored = json.loads((DATA / "excluded-installs.json").read_text())
+        if not isinstance(ignored, list) or not all(
+            isinstance(s, str) for s in ignored
+        ):
+            return
+        excluded = {name.casefold() for name in ignored}
+    except FileNotFoundError:
+        excluded = set()
+    except (OSError, ValueError):
+        return
+    login = pwd.getpwuid(os.getuid()).pw_name
+    roots = (prefix / "Users" / login / "Applications", prefix / "Applications")
+    for root in roots:
+        for folder in (root, root / "Utilities"):
+            try:
+                if not folder.is_dir() or folder.resolve(strict=True) != folder:
+                    continue
+                entries = sorted(folder.glob("*.app"))
+            except (OSError, RuntimeError):
+                continue
+            for path in entries:
+                if path.name.startswith(".") or path.name.casefold() in excluded:
+                    continue
+                if any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in path.name):
+                    continue
+                try:
+                    metadata = path / "Contents/Info.plist"
+                    if metadata.resolve(strict=True) != metadata:
+                        continue
+                    info = bundle_info(path)
+                    if not info or info.get("CFBundlePackageType", "APPL") != "APPL":
+                        continue
+                    binary = path / "Contents/MacOS" / info["CFBundleExecutable"]
+                    if binary.resolve(strict=True) != binary:
+                        continue
+                    if info.get("MacnCheezLink") or info.get("LSBackgroundOnly"):
+                        continue
+                    yield path, info
+                except (OSError, ValueError, RuntimeError):
+                    # An installer may still be populating the bundle.
+                    continue
+
+
+def launch_options():
+    # Preferences belong to the desktop owner. Never take options from the
+    # installed app, an installer, or a request received by FinderLink.
+    try:
+        options = json.loads((DATA / "launch-options.json").read_text())
+        if isinstance(options, dict):
+            return options
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def desktop_command(bundle, options):
+    command = (LAUNCHER, "run", bundle)
+    if not isinstance(options, dict):
+        return command
+    if options.get("software_rendering") is True:
+        command += ("--disable-gpu",)
+    relative = options.get("workspace_child")
+    if not isinstance(relative, str) or not relative:
+        return command
+    try:
+        child = bundle / relative
+        if (
+            Path(relative).is_absolute()
+            or child.resolve(strict=True) != child
+            or not child.is_relative_to(bundle / "Contents")
+        ):
+            return command
+        info = bundle_info(child)
+        if not info:
+            return command
+        executable = child / "Contents/MacOS" / info["CFBundleExecutable"]
+        if executable.resolve(strict=True) != executable or not intel_executable(
+            executable
+        ):
+            return command
+    except (OSError, ValueError, RuntimeError):
+        return command
+    # The helper verifies the connecting peer and asks before sharing.
+    helper = Path(__file__).resolve().parent.parent / "desktop/child.py"
+    return (
+        "python3",
+        "-I",
+        helper,
+        "--nested",
+        executable,
+        "/Volumes/SystemRoot" + str(child),
+        *command,
+    )
+
+
 def registry():
     apps = {
         "apps": App("Applications", "view-app-grid-symbolic"),
@@ -225,23 +334,38 @@ def registry():
         LEGACY_APPS / "Utilities",
     ):
         bundles.extend(sorted(folder.glob("*.app")))
-    for path in bundles:
-        info = bundle_info(path)
+
+    options = launch_options()
+
+    def register(path, info):
         if not info:
-            continue
-        key = str(path.resolve())
-        if key in apps:
-            continue
-        apps[key] = App(
-            path.stem,
-            icons.get(path.stem) or bundle_icon(path, info),
-            (LAUNCHER, "run", path),
-            "macOS",
-            info["CFBundleExecutable"],
-            path,
-            macho.select(path / "Contents/MacOS" / info["CFBundleExecutable"]),
-            declares_web(info),
-        )
+            return
+        try:
+            key = str(path.resolve(strict=True))
+            if key in apps:
+                return
+            apps[key] = App(
+                path.stem,
+                icons.get(path.stem) or bundle_icon(path, info),
+                desktop_command(path, options.get(key)),
+                "macOS",
+                info["CFBundleExecutable"],
+                path,
+                macho.select(path / "Contents/MacOS" / info["CFBundleExecutable"]),
+                declares_web(info),
+            )
+        except (OSError, ValueError, RuntimeError):
+            return
+
+    for path in bundles:
+        register(path, bundle_info(path))
+    # Keep existing apps and dedicated launcher profiles authoritative. A
+    # shell install cannot replace one just by copying a same-named bundle.
+    names = {app.name.casefold() for app in apps.values()}
+    for path, info in terminal_installs():
+        if path.stem.casefold() not in names:
+            register(path, info)
+            names.add(path.stem.casefold())
     return apps
 
 

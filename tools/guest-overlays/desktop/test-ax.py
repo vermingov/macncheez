@@ -91,6 +91,34 @@ def check_lifetime():
     assert child.run(sys.executable, bundle, ["/usr/bin/false"]) == 1
 
 
+def check_nested_lifetime():
+    # The parent can open the same tool repeatedly. Each process receives a
+    # new connection, with no remembered permissions or input portal.
+    bundle = "/Volumes/SystemRoot/compat/TestAX.app"
+    endpoint = None
+
+    def launch(command, *, env, check):
+        nonlocal endpoint
+        assert env["DARLING_WORKSPACE_BUNDLE"] == bundle
+        endpoint = Path(
+            env["DARLING_WORKSPACE_DESKTOP"].removeprefix("/Volumes/SystemRoot")
+        )
+        for _ in range(2):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+                peer.settimeout(4)
+                peer.connect(str(endpoint))
+                for op in (b"P", b"R"):
+                    peer.sendall(op)
+                    assert desktop.REPLY.unpack(peer.recv(1024))[1] == 0
+                peer.sendall(ax.REQUEST.pack(b"A", b"T", 0, 0, b""))
+                assert peer.recv(81) == ax.reply(ax.DENIED)
+        return subprocess.CompletedProcess(command, 0)
+
+    with patch.object(child.subprocess, "run", launch):
+        assert child.run(sys.executable, bundle, ["test-launch"], nested=True) == 0
+    assert endpoint and not endpoint.exists()
+
+
 def check_wrong_peer():
     with child.endpoint("/Volumes/SystemRoot/compat/TestAX.app") as (listener, _):
         path = listener.getsockname()
@@ -202,6 +230,7 @@ if __name__ == "__main__":
         check_wrong_peer()
         check_diagnostic()
         check_lifetime()
+        check_nested_lifetime()
         for workspace in (False, True):
             print("Testing workspace launch" if workspace else "Testing direct launch")
             with subprocess.Popen(

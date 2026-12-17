@@ -1,0 +1,100 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise real compositor pointer grabs in an isolated headless display.
+set -euo pipefail
+ulimit -c 0
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+xml=${VIRTUAL_POINTER_XML:-/usr/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml}
+[[ -f $xml ]] || { echo "Set VIRTUAL_POINTER_XML to wlr-virtual-pointer-unstable-v1.xml" >&2; exit 2; }
+work=$(mktemp -d /tmp/mc-edges.XXXXXXXX)
+cleanup() {
+    if [[ -n ${client:-} ]]; then kill "$client" 2>/dev/null || true; wait "$client" 2>/dev/null || true; fi
+    if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
+    rm -r -- "$work"
+}
+trap cleanup EXIT
+protocol=wlr-virtual-pointer-unstable-v1
+wayland-scanner client-header "$xml" "$work/$protocol-client-protocol.h"
+wayland-scanner private-code "$xml" "$work/$protocol.c"
+cc -I"$work" "$here/../../../src/external/cocotron/tests/wayland-virtual-pointer.c" \
+    "$work/$protocol.c" -lwayland-client -lm -o "$work/pointer"
+cd "$work"
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS
+export HOME=$work XDG_RUNTIME_DIR=$work XDG_CONFIG_HOME=$work XDG_DATA_HOME=$work
+# Cocotron's virtual pointer uses a 1920x1080 absolute coordinate range.
+cat >config <<'CONFIG'
+xwayland disable
+swaybg_command -
+output * mode 1920x1080
+seat seat0 fallback true
+titlebar_padding 78 7
+for_window [title="^Window Grip Test$"] floating enable, border normal 1
+CONFIG
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
+    "$root/desktop-bin/sway" -c "$work/config" >log 2>&1 &
+server=$!
+for _ in {1..120}; do [[ ! -S wayland-1 ]] || break; sleep .05; done
+test -S wayland-1
+export WAYLAND_DISPLAY=wayland-1
+sockets=("$work"/sway-ipc.*.sock)
+test -S "${sockets[0]}"
+export SWAYSOCK=${sockets[0]}
+GDK_BACKEND=wayland NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory python3 -I - <<'PY' &
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+w = Gtk.Window()
+w.set_title("Window Grip Test")
+w.set_decorated(False)
+w.set_default_size(700, 450)
+w.show_all()
+Gtk.main()
+PY
+client=$!
+python3 -I - "$root/desktop-bin/swaymsg" <<'PY'
+import json
+import subprocess as sp
+import sys
+import time
+
+def ipc(*args):
+    return json.loads(sp.check_output([sys.argv[1], "-r", *args], timeout=3))
+
+def find(node):
+    if node.get("name") == "Window Grip Test" and node.get("deco_rect", {}).get("height"):
+        r = node["rect"]
+        h = node["deco_rect"]["height"]
+        return (r["x"], r["y"] - h, r["width"], r["height"] + h)
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        result = find(child)
+        if result:
+            return result
+
+def frame(expected=None):
+    for _ in range(60):
+        current = find(ipc("-t", "get_tree"))
+        if current and (not expected or all(abs(a - b) <= 2 for a, b in zip(current, expected))):
+            return current
+        time.sleep(.035)
+    raise AssertionError((expected, current))
+
+def drag(x, y, dx, dy):
+    commands = f"abs {x} {y}\ngap 30\nbutton 272 1\ngap 30\nabs {x + dx} {y + dy}\ngap 50\nbutton 272 0\n"
+    sp.run(["./pointer"], input=commands, text=True, timeout=4, check=True, stdout=sp.DEVNULL)
+
+x, y, w, h = frame()
+drag(x + 150, y + 15, 42, 26)
+frame((x + 42, y + 26, w, h))
+for i, j in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]:
+    x, y, w, h = frame()
+    inset = 8 if i and j else 4
+    px = x + (inset if i < 0 else w - inset if i > 0 else w // 2)
+    py = y + (inset if j < 0 else h - inset if j > 0 else h // 2)
+    drag(px, py, -i * 30, -j * 20)
+    frame((x + (30 if i < 0 else 0), y + (20 if j < 0 else 0),
+           w - abs(i) * 30, h - abs(j) * 20))
+ipc("output HEADLESS-1 mode 420x270")
+frame((0, 0, 420, 270))
+print("PASS  Title drag, all eight resize directions and smaller-output placement")
+PY

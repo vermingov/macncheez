@@ -1,0 +1,12 @@
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -383 +383,8 @@
+-	seatop_pointer_axis(cursor->seat, event);
++	// Wayland defines one axis source per pointer frame. Nested backends
++	// may combine a finger stop with a wheel event, or vice versa.
++	struct wlr_seat *seat = cursor->seat->wlr_seat;
++	if (seat->pointer_state.sent_axis_source &&
++			seat->pointer_state.cached_axis_source != event->source) {
++		wlr_seat_pointer_notify_frame(seat);
++	}
++	seatop_pointer_axis(cursor->seat, event);

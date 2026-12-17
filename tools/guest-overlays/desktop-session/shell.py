@@ -36,6 +36,7 @@ from apps import (
     open_in_browser,
     quit_guest,
     registry,
+    terminal_installs,
 )
 from arrange import POSITIONS, Arrangement
 from art import icon, wallpaper
@@ -149,7 +150,13 @@ def background(job, done):
     def worker():
         try:
             result = job()
-        except (OSError, ValueError, RuntimeError, sp.SubprocessError) as exc:
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            RuntimeError,
+            sp.SubprocessError,
+        ) as exc:
             GLib.idle_add(done, None, str(exc))
         else:
             GLib.idle_add(done, result, None)
@@ -188,6 +195,8 @@ class Desktop:
         self.mapped, self.refreshers = set(), {}
         self.pending_links = {}
         self.busy, self.apps = set(), registry()
+        self.install_snapshot = None
+        self.scanning = False
         self.portal = LinkPortal(self)
         self.active = self.pending = self.wall_cache = None
         self.started = {}
@@ -223,6 +232,30 @@ class Desktop:
         self.build_dock()
         for refresh in list(self.refreshers.values()):
             refresh()
+        if self.search is not None:
+            self.search.refresh()
+        self.canvas.queue_draw()
+
+    def scan_installs(self):
+        # Also sample once after the terminal exits. An installer may publish
+        # its bundle and close the shell between two ticks.
+        if self.scanning:
+            return
+        terminal = self.running.get(TERMINAL)
+        if terminal is None and self.install_snapshot is None:
+            return
+        self.scanning = True
+
+        def finished(snapshot, error):
+            self.scanning = False
+            if error is None:
+                changed = snapshot != self.install_snapshot
+                self.install_snapshot = snapshot if terminal is not None else None
+                if changed:
+                    self.reload_apps()
+            return False
+
+        background(lambda: list(terminal_installs()), finished)
 
     def write_prefs(self):
         temp = SETTINGS.with_suffix(".tmp." + str(os.getpid()))
@@ -480,6 +513,7 @@ class Desktop:
                 "%a %d %b    %H:%M" if self.prefs["clock24"] else "%a %d %b    %I:%M %p"
             )
         )
+        self.scan_installs()
         starting = [
             self.apps[k].name
             for k in self.running
@@ -524,11 +558,20 @@ class Desktop:
             ("Minimize     Alt M", self.minimize if self.active else None),
             ("Full Screen     Alt F10", self.fullscreen if self.active else None),
         ]
-        if self.active and not self.views[self.active]["fullscreen_mode"]:
+        active = self.views.get(self.active)
+        if active and not active["fullscreen_mode"]:
+            moves = [(name, lambda mode=name: self.tile(mode)) for name in POSITIONS]
+            pair = self.arrangement.pair(self.active)
+            if pair:
+                moves.append(None)
+                moves.extend(
+                    (name, lambda mode=name: self.tile(mode, pair))
+                    for name in self.arrangement.pairs
+                )
             items.append(
                 (
                     "Move & Resize",
-                    [(name, lambda mode=name: self.tile(mode)) for name in POSITIONS]
+                    moves
                     + [
                         None,
                         (
@@ -555,7 +598,10 @@ class Desktop:
             )
         return items
 
-    def tile(self, mode):
+    def tile(self, mode, pair=None):
+        # A window may close or change focus while the submenu is open.
+        if pair and pair != self.arrangement.pair(self.active):
+            return
         command = self.arrangement.move(self.views.get(self.active), mode)
         if command:
             ipc(command)
@@ -600,21 +646,47 @@ class Desktop:
             ipc(f"[con_id={self.active}] kill")
 
     def watch(self):
-        with sp.Popen(
-            [
-                "swaymsg",
-                "-m",
-                "-r",
-                "-t",
-                "subscribe",
-                '["window","output","shutdown"]',
-            ],
-            stdout=sp.PIPE,
-            stderr=sp.DEVNULL,
-        ) as stream:
-            for _ in stream.stdout:
-                if not self.pending:
-                    self.pending = GLib.timeout_add(45, self.update)
+        from threading import Event
+
+        queued = Event()
+
+        def changed():
+            # Only the main loop owns the pending timer and tree state.
+            queued.clear()
+            if self.reading_tree:
+                self.tree_changed = True
+            elif self.pending is None:
+                self.pending = GLib.timeout_add(45, self.update)
+            return False
+
+        def reconnect():
+            Thread(target=self.watch, daemon=True).start()
+            return False
+
+        # Sway emits a first tick once subscribed, covering any changes
+        # between the initial snapshot and connection, or during a reconnect.
+        try:
+            with sp.Popen(
+                [
+                    "swaymsg",
+                    "-m",
+                    "-r",
+                    "-t",
+                    "subscribe",
+                    '["window","output","tick"]',
+                ],
+                stdout=sp.PIPE,
+                stderr=sp.DEVNULL,
+            ) as stream:
+                for _ in stream.stdout:
+                    if not queued.is_set():
+                        queued.set()
+                        GLib.idle_add(changed)
+        except OSError:
+            pass
+        # Reconnect only while GTK is running. The supervisor handles a
+        # compositor exit, which can also close the subscription pipe.
+        GLib.timeout_add_seconds(2, reconnect)
 
     def owner(self, view):
         title = view.get("name") or ""
@@ -638,18 +710,48 @@ class Desktop:
                 return k
         return None
 
-    def update(self):
-        self.pending = None
-        try:
-            tree = json.loads(
-                sp.check_output(["swaymsg", "-r", "-t", "get_tree"], timeout=2)
-            )
-        except (sp.SubprocessError, ValueError):
-            return self.stop()
-        self.views = {v["id"]: v for v in windows(tree)}
+    def update(self, snapshot=None, error=None):
+        if snapshot is None and error is None:
+            self.pending = None
+            self.reading_tree = True
+            self.tree_changed = False
+
+            def read_tree():
+                tree = json.loads(
+                    sp.check_output(
+                        ["swaymsg", "-r", "-t", "get_tree"],
+                        timeout=2,
+                        stderr=sp.DEVNULL,
+                    )
+                )
+                if not isinstance(tree, dict) or not isinstance(
+                    tree.get("nodes"), list
+                ):
+                    raise TypeError("Invalid compositor tree")
+                return tree
+
+            background(read_tree, self.update)
+            return False
+
+        self.reading_tree = False
+        if error is None:
+            try:
+                views = {v["id"]: v for v in windows(snapshot)}
+                self.arrangement.update(snapshot, views)
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                error = exc
+        if error is not None:
+            # A transient IPC failure must not discard the last good tree or
+            # end the desktop. Incoming events share this one retry timer.
+            self.tree_delay = min(4000, 2 * getattr(self, "tree_delay", 125))
+            self.pending = GLib.timeout_add(self.tree_delay, self.update)
+            return False
+        self.tree_delay = 125
+        if self.tree_changed:
+            self.pending = GLib.timeout_add(45, self.update)
+        self.views = views
         if self.overview is not None and set(self.overview.ids) != self.views.keys():
             self.overview.window.destroy()
-        self.arrangement.update(tree, self.views)
         self.hidden = [i for i in self.hidden if self.views.get(i, {}).get("hidden")]
         self.owners = {i: self.owner(v) for i, v in self.views.items()}
         self.mapped.update(self.owners.values())
@@ -657,7 +759,7 @@ class Desktop:
             url = self.pending_links.pop(key)
             if self.prefs["browser"] == key:
                 self.browse(url)
-        self.active = next((i for i, v in self.views.items() if v["focused"]), None)
+        self.active = next((i for i, v in self.views.items() if v.get("focused")), None)
         app = self.apps.get(self.owners.get(self.active))
         self.current.set_text(
             app.name
