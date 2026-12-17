@@ -663,17 +663,22 @@ wayland_resize() {
     local method='/^- (void) configureReportDeferred: (NSNumber \*) flags {/,/^}/p'
     sed -n "$method" "$source" | sha256sum | grep -qx '79ec328ddff6edb6da68ba7af8d1865f06d0bd2905bc14488231fd02266da933  -' ||
         { echo 'Review changed Cocotron configure handler before building the Wayland overlay.' >&2; exit 1; }
+    local activation='/^- (void) reportActivationDisplayingIfNeeded: (BOOL) displayIfNeeded {/,/^}/p'
+    sed -n "$activation" "$source" | sha256sum | grep -qx '6dade91b27e7a1f34aa560635281b9e5af271a123c7ebbdaade191c21f622afc  -' ||
+        { echo 'Review changed Cocotron activation handler before building the Wayland overlay.' >&2; exit 1; }
     local display="${source%/*}/WaylandDisplay.m"
     local menu='/^- (void) _mainMenuDidChange: (NSMenu \*) menu {/,/^}/p'
     sed -n "$menu" "$display" | sha256sum | grep -qx '6da68a07afa93ec875434b040a7a7818e862d8393f0860be868d583c7cecd808  -' ||
         { echo 'Review changed Cocotron menu handler before building the Wayland overlay.' >&2; exit 1; }
     patch --batch --fuzz=0 -o build/WaylandDisplay.m "$display" < "$src/desktop/wayland-menu.patch"
+    patch --batch --fuzz=0 -o build/WaylandActivation.m "$source" < "$src/desktop/wayland-motion.patch"
     patch --batch --fuzz=0 -o build/WaylandWindow.m "$source" < "$src/desktop/wayland-resize.patch"
     {
         sed -n '1,/\*\//p' "$source"
         echo '#import "WaylandABI.h"'
         echo '@implementation WaylandWindow (ResizeDisplay)'
         sed -n "$method" build/WaylandWindow.m
+        sed -n "$activation" build/WaylandActivation.m
         echo '@end'
         sed -n '1,/\*\//p' "$display"
         echo '@implementation WaylandDisplay (WindowMenu)'

@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static int pressed, released, drags, moves, clicks, errors;
+static int hover, pressed, released, drags, moves, clicks, errors;
 static unsigned earlyMask;
 static double releaseTime;
 static CGPoint anchor;
@@ -45,6 +45,8 @@ static BOOL restore, offset;
 }
 
 - (void)mouseMoved:(NSEvent *)event {
+    if (!pressed)
+        hover++;
     if (released == 0 || released > 2 || pressed != released)
         return;
     if (fabs([NSEvent mouseLocation].x - anchor.x) < 2)
@@ -69,7 +71,9 @@ int main(void) {
                                                    styleMask:NSTitledWindowMask
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-        [win setAcceptsMouseMovedEvents:YES];
+        BOOL automatic = getenv("AUTO_MOTION") != NULL;
+        if (!automatic)
+            [win setAcceptsMouseMovedEvents:YES];
         [win setContentView:[[[TrackView alloc] initWithFrame:[[win contentView] bounds]] autorelease]];
         [win makeKeyAndOrderFront:nil];
         [app finishLaunching];
@@ -85,6 +89,9 @@ int main(void) {
                 [app updateWindows];
             }
         }
+        printf("TEST hover=%d accepts=%d\n", hover, [win acceptsMouseMovedEvents]);
+        if (automatic && (!hover || ![win acceptsMouseMovedEvents]))
+            errors++;
         printf("TEST pressed=%d released=%d drags=%d moves=%d earlyMask=%u clicks=%d errors=%d\n",
                pressed, released, drags, moves, earlyMask, clicks, errors);
         return !(pressed == 2 && released == 2 && drags >= 2 && clicks == 1 && errors == 0 &&

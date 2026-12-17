@@ -16,6 +16,8 @@ typedef struct { Point origin; Size size; } NSRect;
 @end
 @class NSMenu;
 typedef long CFIndex;
+#define CFSTR(value) @value
+extern unsigned char CFPreferencesGetAppBooleanValue(NSString *, NSString *, unsigned char *);
 extern CFIndex CFArrayGetCount(const void *);
 extern const void *CFArrayGetValueAtIndex(const void *, CFIndex);
 enum { kCGSMenuBarStyleWindow = 1 };
@@ -25,6 +27,9 @@ extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
 + (BOOL)_usesInWindowMenuBar;
 - (void)platformWindow:(id)window frameChanged:(NSRect)frame didSize:(BOOL)didSize;
 - (void)platformWindowExposed:(id)window inRect:(NSRect)rect;
+- (BOOL)acceptsMouseMovedEvents;
+- (void)setAcceptsMouseMovedEvents:(BOOL)value;
+- (void)platformWindowActivated:(id)window displayIfNeeded:(BOOL)value;
 - (void)platformWindowDeactivated:(id)window checkForAppDeactivation:(BOOL)check;
 - (id)attachedSheet;
 - (void)makeKeyAndOrderFront:(id)sender;
@@ -52,8 +57,12 @@ extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
     NSRect _frame;
     NSUInteger _pendingActivationReports;
     BOOL _reportForced;
+    BOOL _reportingActivation;
 }
+- (void)updateInputMethodSpot;
 - (void)updateApplicationMenu;
 - (void)flushBuffer;
+@end
+@interface WaylandWindow (ResizeDisplay)
 - (void)reportActivationDisplayingIfNeeded:(BOOL)value;
 @end

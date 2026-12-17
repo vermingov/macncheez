@@ -39,13 +39,21 @@ For the last row only, run the disposable test executable with `WAYLAND_DEBUG=cl
 
 On compatible GPUs, test `src/external/cocotron/tests/quartzcore-metal-zero-copy.sh` before opting in. Check color, resize, synchronization and the performance comparison on the same renderer. In a stopped guest set the boolean `CAMetalLayerZeroCopy` in the `org.darlinghq.QuartzCore` preferences domain to true for that profile. Restart the guest application. QuartzCore can fall back to CPU copies if DMA-BUF import or synchronization fails. Remove the preference and restart to restore the default. The synthetic presentation rate measures compositor throughput only.
 
+## Continuous mouse motion on Wayland
+
+[NSWindow.acceptsMouseMovedEvents](https://developer.apple.com/documentation/appkit/nswindow/acceptsmousemovedevents) defaults to false. An application can receive clicks and drags while its views see no movement with the buttons up. For a profile that needs continuous movement, set the boolean `MacncheezContinuousMouseMotion` in the guest's `org.darlinghq.AppKit` preferences domain and restart the application. Remove the key and restart to restore normal defaults.
+
+The Wayland window requests ordinary AppKit mouse movement on each activation when the preference is true. This covers tracking areas and the content view. A later call to disable movement takes effect until the next activation. All windows in the profile use the same setting.
+
+To test, run the pointer release fixture above with `AUTO_MOTION=1 KEEP_CURSOR=1`. This skips the test's explicit subscription. Move the pointer horizontally twice before the first press, then perform the two drags. With the preference on, expect hover events before the first press, `accepts=1`, `earlyMask=3` and exit status zero. With the preference off and an otherwise default window, the same test should report `hover=0 accepts=0`, drags and clicks, zero free moves and a failing exit status.
+
 ## Wayland resize and menu placement
 
 The optional Wayland change keeps the first paint and changes to window decorations synchronous. On subsequent resizes the window still receives its size and expose notifications immediately. The backend queues the invalidated views for AppKit's next display pass, allowing an incoming layer update to share the redraw.
 
-For the private December 15 x86-64 runtime, initialize `src/external/cocotron` in the checkout and install GNU patch. With the guest stopped, run `darling-src/tools/guest-overlays/build.sh --wayland-resize` from the directory described below. This builds only the Wayland overlay. It checks the original backend and configure and menu handlers against the tested revisions, uses the backend's exported ivar offsets, and preserves the other architectures. To revert, stop the guest and restore `build/Wayland.original` as `Wayland` in the private AppKit Wayland backend's `Contents/MacOS` directory.
+For the private December 15 x86-64 runtime, initialize `src/external/cocotron` in the checkout and install GNU patch. With the guest stopped, run `darling-src/tools/guest-overlays/build.sh --wayland-resize` from the directory described below. This builds only the Wayland overlay. It checks the original backend and configure, activation and menu handlers against the tested revisions, uses the backend's exported ivar offsets, and preserves the other architectures. To revert, stop the guest and restore `build/Wayland.original` as `Wayland` in the private AppKit Wayland backend's `Contents/MacOS` directory.
 
-For a source build, apply `desktop/wayland-resize.patch` and `desktop/wayland-menu.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies both patches to temporary copies. It leaves the submodule checkout clean.
+For a source build, apply `desktop/wayland-resize.patch`, `desktop/wayland-motion.patch` and `desktop/wayland-menu.patch` to the Cocotron submodule before compiling AppKit instead. The standalone build applies all three patches to temporary copies. It leaves the submodule checkout clean.
 
 The Wayland overlay also honors an explicit `DarlingMenuBarStyle` of `window` without creating a desktop panel when there is no eligible window. Set that string in the guest preferences domain `org.darlinghq.AppKit` before launch. A full-size content view or borderless window has no room for a strip, so menu-only commands may be unavailable in this mode. The default `auto` and explicit `screen` behavior are unchanged. Test focus changes on a compositor with layer shell and verify its available work area stays constant in window mode.
 

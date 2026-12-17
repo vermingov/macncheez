@@ -1,0 +1,19 @@
+--- a/AppKit/Wayland.backend/WaylandWindow.m
++++ b/AppKit/Wayland.backend/WaylandWindow.m
+@@ -27,3 +27,4 @@
+ #import "../../CoreGraphics/Wayland.backend/CGSWindowWayland.h"
++#import <CoreFoundation/CFPreferences.h>
+ #import <CoreGraphics/CGSServerSPI.h>
+ #import <IOSurface/IOSurface.h>
+@@ -958,5 +959,11 @@
+     // The text input focus follows the keyboard focus: what the first responder takes is told before it arrives.
+     [self updateInputMethodSpot];
++    // A profile may opt its windows into unpressed motion on activation.
++    // Use the ordinary NSWindow setter so tracking areas see the same state
++    // and the application can still turn delivery off.
++    if (![_delegate acceptsMouseMovedEvents] &&
++        CFPreferencesGetAppBooleanValue(CFSTR("MacncheezContinuousMouseMotion"), CFSTR("org.darlinghq.AppKit"), 0))
++        [_delegate setAcceptsMouseMovedEvents: YES];
+     _reportingActivation = YES;
+     [_delegate platformWindowActivated: self displayIfNeeded: displayIfNeeded];
+     _reportingActivation = NO;
