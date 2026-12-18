@@ -136,6 +136,22 @@ PLIST
         export MACNCHEEZ_SESSION_MENU=screen MC_SESSION=$XDG_RUNTIME_DIR
         export MACNCHEEZ_ROOT=/ MACNCHEEZ_ARM64_RUNTIME=/mnc
         timeout -k 2 "$2" /overlays/desktop/run-app "$bundle" </dev/null
+        # A catalog install uses a fresh guest path and Launch Services.
+        # Check both first boot and a subsequent launch in that profile.
+        export DPREFIX="$HOME/catalog"
+        catalog="$HOME/.local/share/macncheez/Applications"
+        mkdir -p "$catalog"
+        mv "$bundle" "$catalog/"
+        for launch in 1 2; do
+            timeout -k 2 "$2" /overlays/desktop/run-app "$catalog/Bus.app" </dev/null
+            python3 -I - "$DPREFIX/private/var/db/launchservices.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+db.execute("SELECT 1 FROM bundle_url_type_scheme LIMIT 1")
+assert db.execute("SELECT path FROM bundle WHERE bundle_id='org.macncheez.check.bus'").fetchall() == [("/Applications/Bus.app",)]
+PY
+        done
+        echo "PASS installed guest registration and relaunch"
         exit 0
     fi
     if [[ $1 == workspace ]]; then

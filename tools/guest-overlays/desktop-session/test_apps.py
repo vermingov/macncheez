@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run with python3 -m unittest test_apps in this directory."""
 
+import fcntl
 import os
 import plistlib
 import shutil
@@ -185,6 +186,34 @@ class BundleTest(unittest.TestCase):
             conn.close()
             self.assertFalse(finder.repair_empty_registry(prefix))
             self.assertTrue(db.exists())
+
+    def test_interrupted_bundle_registry(self):
+        prefix = self.directory / "installed.profile"
+        db = prefix / "private/var/db/launchservices.db"
+        db.parent.mkdir(parents=True)
+        with sqlite3.connect(db) as conn:
+            conn.executescript("""
+                CREATE TABLE globals(key, value);
+                INSERT INTO globals VALUES('version','3');
+                CREATE TABLE bundle(id INTEGER PRIMARY KEY AUTOINCREMENT);
+            """)
+        conn.close()
+        saved = db.read_bytes()
+        with open(str(prefix) + ".run-lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertFalse(finder.repair_empty_registry(prefix))
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO bundle DEFAULT VALUES")
+        conn.close()
+        self.assertFalse(finder.repair_empty_registry(prefix))
+        with sqlite3.connect(db) as conn:
+            conn.execute("DELETE FROM bundle")
+        conn.close()
+        self.assertFalse(finder.repair_empty_registry(prefix))
+        db.write_bytes(saved)
+        self.assertTrue(finder.repair_empty_registry(prefix))
+        (backup,) = db.parent.glob("launchservices.db.incomplete-*")
+        self.assertEqual(backup.read_bytes(), saved)
 
     def test_launch_preferences_are_explicit_and_scoped(self):
         target = self.bundle / "Contents/Resources/Tool.app"

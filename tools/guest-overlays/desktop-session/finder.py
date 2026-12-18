@@ -60,7 +60,7 @@ def directory(relative, create=False, prefix=None):
 
 
 def repair_empty_registry(prefix=PREFIX):
-    """Retire only the empty, truncated v3 schema from older Finder profiles."""
+    """Retire only observed empty, truncated v3 schemas from idle profiles."""
     relative = Path("private/var/db")
     name = "launchservices.db"
     tables = {"bundle", "uti", "uti_conforms", "uti_icon"}
@@ -68,7 +68,7 @@ def repair_empty_registry(prefix=PREFIX):
         with (
             directory(relative, prefix=prefix) as folder,
             open(
-                prefix.with_suffix(".run-lock"),
+                Path(str(prefix) + ".run-lock"),
                 "a",
                 opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600),
             ) as lock,
@@ -103,7 +103,12 @@ def repair_empty_registry(prefix=PREFIX):
                             "SELECT name FROM sqlite_master WHERE type='table'"
                         )
                     }
-                    if names != tables | {"globals", "sqlite_sequence"}:
+                    # Shutdown during the old non-atomic bootstrap can leave
+                    # only bundle, or stop just before uti_tag is created.
+                    if names not in (
+                        {"globals", "sqlite_sequence", "bundle"},
+                        tables | {"globals", "sqlite_sequence"},
+                    ):
                         return False
                     if db.execute("SELECT key,value FROM globals").fetchall() != [
                         ("version", "3")
@@ -111,7 +116,7 @@ def repair_empty_registry(prefix=PREFIX):
                         return False
                     if any(
                         db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
-                        for table in tables
+                        for table in (tables & names) | {"sqlite_sequence"}
                     ):
                         return False
                 if not os.path.samestat(
@@ -349,6 +354,10 @@ if __name__ == "__main__":
     import sys
 
     from apps import FINDER, registry
+
+    if sys.argv[1:] == ["repair-registry"]:
+        repair_empty_registry(Path(os.environ["DPREFIX"]))
+        sys.exit(0)
 
     if sys.argv[1:] in (["links-on"], ["links-off"]):
         try:

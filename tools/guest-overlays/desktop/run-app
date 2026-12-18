@@ -49,15 +49,19 @@ else
 fi
 umask 077
 mkdir -p "$(dirname "$DPREFIX")"
+catalog="${XDG_DATA_HOME:-$HOME/.local/share}/macncheez/Applications"
+installed=0
+if [[ $cpu == arm64 && ${bundle%/*} == "$catalog" ]]; then
+    installed=1
+    # Recovery takes the same nonblocking lock and leaves live profiles alone.
+    if [[ -d $DPREFIX/Users ]]; then
+        MACNCHEEZ_ROOT="$root" python3 -Es "$here/../desktop-session/finder.py" repair-registry
+    fi
+fi
 exec 8>"$DPREFIX.run-lock"
 flock -n 8 || { echo "This application prefix is busy" >&2; exit 1; }
 export DARLING_ROOTLESS=1
 unset DARLING_NONROOT
-# Initialize the overlay before adding any paths. Leave existing mappings alone.
-if [[ ! -d $DPREFIX/Users ]]; then
-    darling shell /usr/bin/true 8>&- </dev/null
-    darling shutdown 8>&- </dev/null
-fi
 links=0
 menu=restore
 if [[ ${MACNCHEEZ_SESSION_MENU:-} == screen && $DARLING_APPKIT_BACKEND == wayland ]]; then
@@ -75,6 +79,12 @@ finish_app() {
     fi
 }
 trap finish_app EXIT
+# Keep the first server alive through registration. Stopping it immediately
+# after true can interrupt Launch Services while it creates the registry.
+if [[ ! -d $DPREFIX/Users ]]; then
+    darling shell /usr/bin/true 8>&- </dev/null
+    if ((!installed)); then darling shutdown 8>&- </dev/null; fi
+fi
 # Recover a previous interrupted desktop launch before standalone use.
 python3 -I "$menu_helper" "$menu" 8>&- || true
 if [[ -n ${MACNCHEEZ_URL_SOCKET:-} && ${cpu%+webkit} == x86_64 ]]; then
@@ -91,8 +101,7 @@ if [[ ! -e $DPREFIX/home && ! -L $DPREFIX/home && -d /home ]]; then
 fi
 # Installed Apple Silicon bundles need an actual guest Applications path.
 # Keep the catalog original, and never replace a different guest copy.
-catalog="${XDG_DATA_HOME:-$HOME/.local/share}/macncheez/Applications"
-if [[ $cpu == arm64 && ${bundle%/*} == "$catalog" ]]; then
+if ((installed)); then
     guest="/Applications/${bundle##*/}"
     "$here/stage-app" "$bundle"
     darling shell /System/Library/CoreServices/launchservicesd --register "$guest" 8>&- </dev/null

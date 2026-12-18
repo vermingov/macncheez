@@ -1,3 +1,7 @@
+-- A first-boot shutdown must not publish the schema version before its
+-- tables and indexes exist. launchservicesd runs this file with sqlite3_exec.
+BEGIN IMMEDIATE;
+
 CREATE TABLE `globals` (`key` TEXT PRIMARY KEY, `value` TEXT);
 INSERT INTO `globals` (`key`, `value`) VALUES ('version', '3');
 
@@ -136,3 +140,5 @@ CREATE TABLE `bundle_url_type_scheme` (
 );
 CREATE INDEX `bundle_url_type_scheme_type_index` ON `bundle_url_type_scheme`(`type`);
 CREATE INDEX `bundle_url_type_scheme_scheme_index` ON `bundle_url_type_scheme`(`scheme`);
+
+COMMIT;
