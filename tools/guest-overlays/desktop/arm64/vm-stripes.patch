@@ -1,0 +1,142 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.h
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.h
+@@ -27 +27,4 @@
+-struct emu_arm64_vm {
++// Single-page copies can proceed independently. Every mapping change
++// holds all the stripes, acquired in index order.
++#define EMU_ARM64_VM_STRIPES 16
++union emu_arm64_vm_stripe {
+@@ -28,0 +32,5 @@
++	unsigned char cache_line[64];
++};
++
++struct emu_arm64_vm {
++	union emu_arm64_vm_stripe stripes[EMU_ARM64_VM_STRIPES];
+@@ -49 +57 @@
+-#define EMU_ARM64_VM_INITIALIZER { .lock = EMU_ARM64_ACCESS_LOCK_INITIALIZER, \
++#define EMU_ARM64_VM_INITIALIZER { .stripes = { [0 ... EMU_ARM64_VM_STRIPES - 1] = { .lock = EMU_ARM64_ACCESS_LOCK_INITIALIZER } }, \
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -414,2 +414,3 @@
+-	if (pthread_mutex_lock(&vm->lock) != 0)
+-		abort();
++	for (size_t i = 0; i < EMU_ARM64_VM_STRIPES; ++i)
++		if (pthread_mutex_lock(&vm->stripes[i].lock) != 0)
++			abort();
+@@ -420 +421,26 @@
+-	if (pthread_mutex_unlock(&vm->lock) != 0)
++	for (size_t i = EMU_ARM64_VM_STRIPES; i; --i)
++		if (pthread_mutex_unlock(&vm->stripes[i - 1].lock) != 0)
++			abort();
++}
++
++// Every overlapping access shares at least one lock. A single stripe
++// pins the region table and its permissions until the copy completes.
++// Cross-page or multi-output operations use the full mapping lock.
++static pthread_mutex_t* lock_range(struct emu_arm64_vm* vm, uintptr_t address, size_t size)
++{
++	if (size > EMU_ARM64_PAGE_SIZE - (address % EMU_ARM64_PAGE_SIZE)) {
++		lock_vm(vm);
++		return NULL;
++	}
++	const uintptr_t page = address / EMU_ARM64_PAGE_SIZE;
++	pthread_mutex_t* lock = &vm->stripes[(page ^ (page >> 8)) % EMU_ARM64_VM_STRIPES].lock;
++	if (pthread_mutex_lock(lock) != 0)
++		abort();
++	return lock;
++}
++
++static void unlock_range(struct emu_arm64_vm* vm, pthread_mutex_t* lock)
++{
++	if (!lock)
++		unlock_vm(vm);
++	else if (pthread_mutex_unlock(lock) != 0)
+@@ -448 +474,2 @@
+-		vm->lock = (pthread_mutex_t)EMU_ARM64_ACCESS_LOCK_INITIALIZER;
++		for (size_t i = 0; i < EMU_ARM64_VM_STRIPES; ++i)
++			vm->stripes[i].lock = (pthread_mutex_t)EMU_ARM64_ACCESS_LOCK_INITIALIZER;
+@@ -458 +485,2 @@
+-	pthread_mutex_destroy(&vm->lock);
++	for (size_t i = 0; i < EMU_ARM64_VM_STRIPES; ++i)
++		pthread_mutex_destroy(&vm->stripes[i].lock);
+@@ -473 +501 @@
+-	lock_vm(vm);
++	pthread_mutex_t* lock = lock_range(vm, address, size);
+@@ -475 +503 @@
+-	unlock_vm(vm);
++	unlock_range(vm, lock);
+@@ -481 +509 @@
+-	lock_vm(vm);
++	pthread_mutex_t* lock = lock_range(vm, address, size);
+@@ -487 +515 @@
+-	unlock_vm(vm);
++	unlock_range(vm, lock);
+@@ -588,2 +616,6 @@
+-	const struct emu_arm64_vm_output output = { address, data, size };
+-	return emu_arm64_vm_write_outputs(vm, &output, 1);
++	pthread_mutex_t* lock = lock_range(vm, address, size);
++	const bool allowed = access_locked(vm, address, size, PROT_WRITE);
++	if (allowed && size)
++		memcpy((void*)address, data, size);
++	unlock_range(vm, lock);
++	return allowed;
+@@ -621 +653 @@
+-	lock_vm(vm);
++	pthread_mutex_t* lock = lock_range(vm, address, size);
+@@ -623 +655 @@
+-	unlock_vm(vm);
++	unlock_range(vm, lock);
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -319,0 +320,49 @@
++struct copy_worker {
++	struct emu_arm64_vm* vm;
++	uintptr_t address;
++	pthread_barrier_t* start;
++};
++
++static void* exercise_copies(void* context)
++{
++	struct copy_worker* worker = context;
++	pthread_barrier_wait(worker->start);
++	for (uint64_t value = 1; value <= 10000; ++value) {
++		uint64_t readback;
++		// The protection thread can deny a write but never a read.
++		bool written = emu_arm64_vm_write(worker->vm, worker->address, &value, sizeof(value));
++		CHECK(emu_arm64_vm_read(worker->vm, worker->address, &readback, sizeof(readback), false));
++		CHECK(written ? readback == value : readback < value);
++	}
++	return NULL;
++}
++
++static void test_concurrent_copies(void)
++{
++	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
++	const size_t page = EMU_ARM64_PAGE_SIZE;
++	const size_t span = 5 * page;
++	const int rw = PROT_READ | PROT_WRITE;
++	long base = emu_arm64_vm_map(&vm, 0, span, rw, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++	CHECK(base > 0);
++	pthread_barrier_t start;
++	CHECK(!pthread_barrier_init(&start, NULL, 5));
++	pthread_t threads[4];
++	struct copy_worker workers[4];
++	for (size_t i = 0; i < 4; ++i) {
++		// The last scalar straddles the fourth and fifth guest pages.
++		workers[i] = (struct copy_worker){ &vm, base + i * page + (i == 3 ? page - 4 : 0), &start };
++		CHECK(!pthread_create(&threads[i], NULL, exercise_copies, &workers[i]));
++	}
++	pthread_barrier_wait(&start);
++	for (int i = 0; i < 128; ++i) {
++		CHECK(!emu_arm64_vm_protect(&vm, base, span, PROT_READ));
++		CHECK(!emu_arm64_vm_protect(&vm, base, span, rw));
++	}
++	for (size_t i = 0; i < 4; ++i)
++		CHECK(!pthread_join(threads[i], NULL));
++	CHECK(!pthread_barrier_destroy(&start));
++	CHECK(!emu_arm64_vm_unmap(&vm, base, span));
++	emu_arm64_vm_destroy(&vm);
++}
++
+@@ -321,0 +371 @@
++	test_concurrent_copies();
