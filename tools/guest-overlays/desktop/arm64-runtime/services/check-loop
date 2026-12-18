@@ -5,10 +5,15 @@ umask 077
 ulimit -c 0
 here=$(dirname "$(realpath "$0")")
 source "$here/common"
-"${cc[@]}" -c "$here/check-loop.m" -o check-loop.o
-"${ld[@]}" check-loop.o -o "$stage/contract-tests/check-loop"
 export DPREFIX=$PWD/test
-timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-loop" </dev/null
-"${cc[@]}" -c "$here/check-suspend.m" -o check-suspend.o
-"${ld[@]}" check-suspend.o -o "$stage/contract-tests/check-suspend"
-timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-suspend" </dev/null
+for name in loop suspend socket fs; do
+    includes=()
+    libs=()
+    if [[ $name == fs ]]; then
+        includes=(-I"$core/src/frameworks/CoreServices/include")
+        libs=(-F"$rt$fw/CoreServices.framework/Frameworks" -framework FSEvents)
+    fi
+    "${cc[@]}" "${includes[@]}" -c "$here/check-$name.m" -o "check-$name.o"
+    "${ld[@]}" "${libs[@]}" "check-$name.o" -o "$stage/contract-tests/check-$name"
+    timeout -k 2 25 "$cmd" exec "$stage/contract-tests/check-$name" </dev/null
+done

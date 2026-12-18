@@ -1,0 +1,95 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -34,0 +35 @@
++#include <sys/inotify.h>
+@@ -753,0 +755,39 @@
++// Copy address results through host storage. A truncated address still
++// reports its full length. On failed copyout only a new fd needs closing.
++static long guest_socket_address(const uint64_t* x)
++{
++	const bool accepting = x[8] == 202 || x[8] == 242;
++	struct sockaddr_storage address = {0};
++	socklen_t actual = sizeof(address), capacity = 0;
++	if (!accepting || x[1]) {
++		if (!emu_arm64_vm_read(&guest_vm, x[2], &capacity, sizeof(capacity), false) ||
++			!emu_arm64_vm_access(&guest_vm, x[2], sizeof(capacity), PROT_WRITE))
++			return -EFAULT;
++		if (capacity > INT_MAX)
++			return -EINVAL;
++	}
++	int ret;
++	if (accepting)
++		ret = accept4(x[0], x[1] ? (struct sockaddr*)&address : NULL,
++			x[1] ? &actual : NULL, x[8] == 242 ? x[3] : 0);
++	else if (x[8] == 204)
++		ret = getsockname(x[0], (struct sockaddr*)&address, &actual);
++	else
++		ret = getpeername(x[0], (struct sockaddr*)&address, &actual);
++	if (ret < 0)
++		return -errno;
++	if (!accepting || x[1]) {
++		size_t copied = actual < capacity ? actual : capacity;
++		const struct emu_arm64_vm_output out[] = {
++			{x[1], &address, copied < sizeof(address) ? copied : sizeof(address)},
++			{x[2], &actual, sizeof(actual)},
++		};
++		if (!emu_arm64_vm_write_outputs(&guest_vm, out, 2)) {
++			if (accepting)
++				close(ret);
++			return -EFAULT;
++		}
++	}
++	return ret;
++}
++
+@@ -1300,0 +1341,9 @@
++	case 26: // inotify_init1
++		return io_result(inotify_init1((int)x[0]));
++	case 27: { // inotify_add_watch
++		char path[PATH_MAX];
++		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
++		return error ? error : io_result(inotify_add_watch(x[0], path, x[2]));
++	}
++	case 28: // inotify_rm_watch
++		return io_result(inotify_rm_watch(x[0], x[1]));
+@@ -1301,0 +1351,9 @@
++		const uint32_t request = x[1];
++		if (request == FIOCLEX || request == FIONCLEX)
++			return io_result(ioctl((int)x[0], request, 0));
++		if (request == FIONBIO) {
++			int nonblocking;
++			if (!emu_arm64_vm_read(&guest_vm, x[2], &nonblocking, sizeof(nonblocking), false))
++				return -EFAULT;
++			return io_result(ioctl((int)x[0], request, &nonblocking));
++		}
+@@ -1528,0 +1587,8 @@
++	case 201: // listen
++		return io_result(listen((int)x[0], (int)x[1]));
++	case 202: // accept
++	case 204: // getsockname
++	case 205: // getpeername
++	case 242: // accept4
++		return guest_socket_address(x);
++	case 200: // bind
+@@ -1535,0 +1602,2 @@
++		if (x[8] == 200)
++			return io_result(bind((int)x[0], (const struct sockaddr*)&address, size));
+@@ -1541,0 +1610,3 @@
++	case 210: // shutdown
++		return io_result(shutdown((int)x[0], (int)x[1]));
++	case 208: // setsockopt
+@@ -1547,0 +1619,6 @@
++		case SO_DOMAIN:
++		case SO_PROTOCOL:
++		case SO_REUSEADDR:
++		case SO_REUSEPORT:
++		case SO_KEEPALIVE:
++		case SO_BROADCAST:
+@@ -1559,0 +1637,7 @@
++		if (x[8] == 208) {
++			if ((int)x[4] < (int)sizeof(value))
++				return -EINVAL;
++			if (!emu_arm64_vm_read(&guest_vm, x[3], &value, sizeof(value), false))
++				return -EFAULT;
++			return io_result(setsockopt(x[0], SOL_SOCKET, x[2], &value, sizeof(value)));
++		}
