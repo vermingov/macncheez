@@ -61,19 +61,29 @@ def _walk(stack, root, path):
     return root
 
 
-def _empty(folder):
-    # Anchor every operation to an open directory. A link inside a cache is
-    # itself removable, but its destination (possibly LinuxHome) never is.
+def _visit(folder, *, delete):
+    # Package trees may contain owner-read-only directories (0500). Unlink
+    # requires write access on the parent. Never chmod a file or a link.
+    info = os.fstat(folder)
+    if info.st_uid != os.getuid():
+        raise ValueError("The app profile contains a folder owned by another user.")
+    mode = stat.S_IMODE(info.st_mode)
     changed = False
-    with os.scandir(folder) as entries:
-        for entry in entries:
-            if entry.is_dir(follow_symlinks=False):
-                with ExitStack() as stack:
-                    _empty(_directory(stack, folder, entry.name))
-                os.rmdir(entry.name, dir_fd=folder)
-            else:
-                os.unlink(entry.name, dir_fd=folder)
-            changed = True
+    with ExitStack() as permissions:
+        if mode & 0o700 != 0o700:
+            os.fchmod(folder, mode | 0o700)
+            permissions.callback(os.fchmod, folder, mode)
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    with ExitStack() as stack:
+                        child = _directory(stack, folder, entry.name)
+                        _visit(child, delete=delete)
+                    if delete:
+                        os.rmdir(entry.name, dir_fd=folder)
+                elif delete:
+                    os.unlink(entry.name, dir_fd=folder)
+                changed = True
     return changed
 
 
@@ -152,7 +162,11 @@ def clear(key):
                 targets.append(_directory(stack, library, name))
             except FileNotFoundError:
                 pass
+        # Check ownership, mounts and access throughout before the first
+        # unlink. Recheck each opened directory during deletion too.
+        for folder in targets:
+            _visit(folder, delete=False)
         changed = False
         for folder in targets:
-            changed |= _empty(folder)
+            changed |= _visit(folder, delete=True)
         return changed

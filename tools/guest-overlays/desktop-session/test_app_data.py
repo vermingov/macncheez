@@ -50,6 +50,52 @@ class DataTest(unittest.TestCase):
                 self.assertFalse(app_data.clear(key))
                 self.assertTrue((other / "Preferences/test/example").is_file())
 
+    def test_read_only_package(self):
+        _, _, lib = self.prepare(self.key)
+        root = lib / "Application Support"
+        folder = root / "resources" / "module"
+        folder.mkdir(parents=True)
+        package = folder / "package.json"
+        package.touch(mode=0o400)
+        external = self.target / "important"
+        external.chmod(0o400)
+        (folder / "external").hardlink_to(external)
+        for directory in (folder, folder.parent, root):
+            directory.chmod(0o500)
+        try:
+            self.assertTrue(app_data.clear(self.key))
+            self.assertEqual(root.stat().st_mode & 0o777, 0o500)
+            self.assertEqual(list(root.iterdir()), [])
+            self.assertEqual(external.stat().st_mode & 0o777, 0o400)
+        finally:
+            for directory in (root, folder.parent, folder):
+                if directory.exists():
+                    directory.chmod(0o700)
+
+    def test_preflight_before_deletion(self):
+        _, _, lib = self.prepare(self.key)
+        root = lib / "Application Support"
+        root.chmod(0o500)
+        try:
+            with patch.object(app_data.os, "unlink", side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    app_data.clear(self.key)
+            self.assertEqual(root.stat().st_mode & 0o777, 0o500)
+            boundary = lib / "Preferences/nested-mount"
+            boundary.mkdir()
+            mount = app_data._mount
+
+            def fake_mount(fd):
+                return -1 if os.path.samefile(fd, boundary) else mount(fd)
+
+            with patch.object(app_data, "_mount", side_effect=fake_mount):
+                with self.assertRaisesRegex(ValueError, "mounted folder"):
+                    app_data.clear(self.key)
+            self.assertTrue((root / "test/example").exists())
+            self.assertEqual(root.stat().st_mode & 0o777, 0o500)
+        finally:
+            root.chmod(0o700)
+
     def test_idle_only(self):
         p, lock, lib = self.prepare(self.key)
         with lock.open("a") as f:
