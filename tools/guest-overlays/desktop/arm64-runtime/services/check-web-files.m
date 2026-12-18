@@ -23,17 +23,12 @@
 @end
 @interface WKWebViewConfiguration : NSObject
 @end
-static int done;
+static int done, loaded, checking;
 @interface Delegate : NSObject
 @end
 @implementation Delegate
 - (void)webView:(WKWebView *)v didFinishNavigation:(id)nav {
-
-    [v evaluateJavaScript:@"document.title"
-        completionHandler:^(id title, NSError *error) {
-            fprintf(stderr, "title match %d error %ld\n", [title isEqual:@"Hello"], (long)error.code);
-            done = [title isEqual:@"Hello"] ? 1 : -1;
-        }];
+    loaded = 1;
 }
 - (void)webView:(WKWebView *)v didFailProvisionalNavigation:(id)nav withError:(NSError *)error {
     fprintf(stderr, "failed %s %ld\n", error.domain.UTF8String, (long)error.code);
@@ -58,18 +53,48 @@ int main(void) {
         [win setContentView:view];
         NSURL *file = [NSURL fileURLWithPath:@"/tmp/index.html"];
         NSURL *script = [NSURL fileURLWithPath:@"/tmp/app.js"];
-        if (![@"document.documentElement.style.backgroundColor = '#18c058'; document.title = 'Hello'" writeToURL:script
-                                          atomically:YES
-                                            encoding:NSUTF8StringEncoding
-                                               error:NULL] ||
+        // A disabled media backend must reject unsupported playback without
+        // a synchronous TypeError or claiming that any codec is available.
+        NSString *scriptText =
+            @"const video = document.createElement('video');"
+             "const audio = document.createElementNS('http://www.w3.org/1999/xhtml', 'audio');"
+             "const invalid = 'data:application/octet-stream;base64,AAAA';"
+             "video.src = audio.src = invalid;"
+             "async function unsupported(node) {"
+             "  node.pause();"
+             "  if (!node.paused || node.canPlayType('invalid/x-test')) return false;"
+             "  const events = [];"
+             "  node.addEventListener('loadstart', () => events.push('loadstart'));"
+             "  node.addEventListener('error', () => events.push('error'));"
+             "  const promise = node.play();"
+             "  return promise.catch(e => e.name === 'NotSupportedError' && node.error.code === 4 &&"
+             "    node.networkState === 3 && events.join(',') === 'loadstart,error');"
+             "}"
+             "Promise.all([unsupported(video), unsupported(audio)]).then(results => {"
+             "  if (results.every(value => value === true) && !('play' in document.createElement('div'))) {"
+             "    document.documentElement.style.backgroundColor = '#18c058';"
+             "    document.title = 'Hello';"
+             "  }"
+             "});";
+        if (![scriptText writeToURL:script atomically:YES encoding:NSUTF8StringEncoding error:NULL] ||
             ![@"<title>Initial</title><script src='app.js'></script>" writeToURL:file
                                                                       atomically:YES
                                                                         encoding:NSUTF8StringEncoding
                                                                            error:NULL])
             return 3;
         [view loadRequest:[NSURLRequest requestWithURL:file]];
-        for (int i = 0; i < 800 && !done; ++i)
+        // A media task can finish after the navigation callback.
+        for (int i = 0; i < 800 && !done; ++i) {
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
+            if (!loaded || checking || done) continue;
+            checking = 1;
+            [view evaluateJavaScript:@"document.title"
+                completionHandler:^(id title, NSError *error) {
+                    checking = 0;
+                    if (error) done = -1;
+                    else if ([title isEqual:@"Hello"]) done = 1;
+                }];
+        }
         if (done != 1)
             return 2;
         // Give the private compositor time to observe the script-driven color.
