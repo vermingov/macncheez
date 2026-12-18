@@ -62,6 +62,14 @@ if [[ -n $input ]]; then
         desktop+=(--ro-bind "$tmp/pointer" /pointer)
     fi
 fi
+# Mount all runtime replacements in one filesystem. Binding individual
+# files over the stage can hide them from the guest's own overlay mount.
+runtime=(--ro-bind "$stage" /mnc)
+if [[ -n ${MACNCHEEZ_ARM64_TEST_LAYER:-} ]]; then
+    layer=$(realpath -e "$MACNCHEEZ_ARM64_TEST_LAYER")
+    [[ -d $layer/opt/darling/libexec/darling && $layer != "$stage" ]] || exit 2
+    runtime=(--overlay-src "$stage" --overlay-src "$layer" --ro-overlay /mnc)
+fi
 uid=$(id -u)
 gid=$(id -g)
 exec 3<<<"guest:x:$uid:$gid:Guest:/home/guest:/bin/bash"
@@ -79,7 +87,7 @@ timeout -s KILL "$((limit + 23))" bwrap "${desktop[@]}" --die-with-parent --new-
     --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/fonts /etc/fonts \
     --ro-bind /etc/dbus-1 /etc/dbus-1 --dir /etc/xdg --dir /var/tmp --dir /var/cache \
     --proc /proc --dev /dev --tmpfs /tmp --dir /home/guest \
-    --perms 0700 --dir "/run/user/$uid" --ro-bind "$stage" /mnc \
+    --perms 0700 --dir "/run/user/$uid" "${runtime[@]}" \
     --ro-bind "$tmp/window" /window --chdir /home/guest \
     dbus-run-session -- bash -seu -- "$mode" "$limit" <<'GUEST'
 export DPREFIX=/home/guest/p DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland

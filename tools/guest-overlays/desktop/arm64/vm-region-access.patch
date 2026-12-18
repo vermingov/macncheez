@@ -1,0 +1,54 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -89 +89 @@
+-static size_t first_overlap(const struct emu_arm64_vm* vm, uintptr_t start)
++static inline uint16_t* region_hint(uintptr_t start)
+@@ -97,4 +97,13 @@
+-	const size_t slot = (start / EMU_ARM64_PAGE_SIZE) % (sizeof(hints) / sizeof(hints[0]));
+-	const size_t hint = hints[slot];
+-	if (hint < vm->count && vm->regions[hint].start <= start && start < vm->regions[hint].end)
+-		return hint;
++	return &hints[(start / EMU_ARM64_PAGE_SIZE) % (sizeof(hints) / sizeof(hints[0]))];
++}
++
++static inline bool hint_covers(const struct emu_arm64_vm* vm, size_t i, uintptr_t start)
++{
++	return i < vm->count && vm->regions[i].start <= start && start < vm->regions[i].end;
++}
++
++static size_t first_overlap(const struct emu_arm64_vm* vm, uintptr_t start)
++{
++	uint16_t* hint = region_hint(start);
++	if (hint_covers(vm, *hint, start))
++		return *hint;
+@@ -110 +119 @@
+-		hints[slot] = (uint16_t)lo;
++		*hint = (uint16_t)lo;
+@@ -166 +175 @@
+-static size_t accessible_prefix(const struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot)
++__attribute__((noinline)) static size_t accessible_prefix(const struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot)
+@@ -181,0 +191,6 @@
++	// A scalar normally fits in one already known region. Check the
++	// current bounds and permissions under the same lock as the copy.
++	// Keep the full walk for misses, empty spans and adjacent mappings.
++	const size_t i = *region_hint(address);
++	if (size && hint_covers(vm, i, address) && size <= vm->regions[i].end - address)
++		return (vm->regions[i].prot & prot) == prot;
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -317,0 +318,15 @@
++	// Both mappings share one hint slot. Repeated reads must check the
++	// second region too, even when the first byte has a valid hit.
++	struct emu_arm64_vm split = EMU_ARM64_VM_INITIALIZER;
++	CHECK(emu_arm64_vm_register(&split, address, 16, PROT_READ | PROT_WRITE));
++	CHECK(emu_arm64_vm_register(&split, address + 16, 16, PROT_READ));
++	for (int i = 0; i < 2; ++i) {
++		CHECK(emu_arm64_vm_access(&split, address, 16, PROT_WRITE));
++		CHECK(emu_arm64_vm_access(&split, address + 15, 2, PROT_READ));
++		CHECK(!emu_arm64_vm_access(&split, address + 15, 2, PROT_WRITE));
++		CHECK(!emu_arm64_vm_access(&split, address + 16, 1, PROT_EXEC));
++		CHECK(emu_arm64_vm_access(&split, address + 16, 0, PROT_WRITE));
++		CHECK(!emu_arm64_vm_access(&split, address + 16, SIZE_MAX, PROT_READ));
++	}
++	emu_arm64_vm_destroy(&split);
++

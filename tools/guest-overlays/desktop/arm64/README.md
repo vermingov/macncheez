@@ -33,6 +33,26 @@ export MACNCHEEZ_ARM64_RUNTIME="$MACNCHEEZ_ROOT/runtime-arm64"
 
 Skip the staging step if you already created the separate stage. For CPU translation without the experimental Wayland client bridge, omit the CMake option and the Wayland check. The bridge defaults to off. For each new build choose a fresh build directory. Use `CMAKE_BUILD_PARALLEL_LEVEL` to change the default of three parallel jobs. For private Boost headers pass `-DBoost_INCLUDE_DIR=/absolute/path/to/include` to build-loader. It runs the translator, VM and host-library tests with assertions enabled and records checksums of the tested binaries. Installation verifies them and replaces the two loader copies and the translation library inside the stage.
 
+### Test a loader without cloning the runtime
+
+After building the loader, use a temporary directory on a verified tmpfs mount. The following example tests a matching loader and translator against an existing stage. It requires Bubblewrap with read-only overlay support. Both input directories remain read-only in the test. A failed mount stops the test. There is no copy fallback in the test launcher.
+
+```sh
+(
+    set -eu
+    test "$(findmnt -T /tmp -no FSTYPE)" = tmpfs
+    layer=$(mktemp -d /tmp/mnc-test.XXXXXXXX)
+    trap 'rm -rf -- "$layer"' EXIT
+    rt=$layer/opt/darling/libexec/darling
+    obj=$MACNCHEEZ_ARM64_BUILD/build/src/startup/mldr
+    mkdir -p "$rt/bin" "$rt/usr/libexec/darling" "$rt/lib"
+    install -m755 "$obj/mldr" "$rt/bin/mldr"
+    ln "$rt/bin/mldr" "$rt/usr/libexec/darling/mldr"
+    install -m755 "$obj/emu/arm64/libdarling-dynarmic.so" "$rt/lib/"
+    TMPDIR=/tmp MACNCHEEZ_ARM64_TEST_LAYER="$layer" ./check-guest foundation
+)
+```
+
 ### Optional x86-64 dispatch optimization
 
 Add `-DMACNCHEEZ_ARM64_FAST_DISPATCH=ON` to the build command to test accelerated indirect branches and returns on x86-64 hosts. This is off by default. The build patches a private copy of the pinned Dynarmic emitter, leaving its checkout unchanged. Both paths check the pending halt reason before chaining to translated code so that signals can interrupt a guest loop. The translator test interrupts loops using both `br` and `ret` and has a 20-second timeout. To compare with the baseline, build without this option in a separate directory.
@@ -43,7 +63,7 @@ The translator handles [FJCVTZS](https://www.scs.stanford.edu/~zyedidia/arm64/fj
 
 For private Linux x86-64 code caches, Dynarmic changes page permissions during translation only for the append area, the remaining constant pool and any existing branches to the new block. Completed code on other pages stays executable. The translator restores read and execute permissions before dispatch and keeps its original path for cache invalidation. The CPU test links hundreds of branches to one target, replaces the target and checks each branch again.
 
-Each translated thread keeps a 16 KiB table of candidate mapping indices for recent pages. Indices above 65,535 use the normal binary search. Each single-page load, store or exchange holds one of 16 mutexes selected by page number while it checks permissions and accesses memory. Mapping changes, cross-page copies and operations with multiple outputs acquire all 16 in order. This lets unrelated threads access different pages concurrently while protecting the mapping table and keeping overlapping copies serialized. The VM test exercises index reuse across address spaces, indices wider than the table entries, gaps, cross-region accesses and concurrent copies during protection changes.
+Each translated thread keeps a 16 KiB table of candidate mapping indices for recent pages. For a nonempty span contained in a single hinted mapping, the translator checks both bounds and the current permissions directly under the page lock. Misses, empty spans and requests spanning multiple mappings still use the full range check. Indices above 65,535 use the normal binary search. Each single-page load, store or exchange holds one of 16 mutexes selected by page number while it checks permissions and accesses memory. Mapping changes, cross-page copies and operations with multiple outputs acquire all 16 in order. This lets unrelated threads access different pages concurrently while protecting the mapping table and keeping overlapping copies serialized. The VM test exercises index reuse across address spaces, indices wider than the table entries, gaps, cross-region accesses and concurrent copies during protection changes.
 
 The translator copies common scalar and 128-bit vector widths with constant-size memcpy so unaligned accesses stay valid. For the page locks, uncontended access uses an atomic acquire and release. A contending thread spins briefly before waiting on a process-private [Linux futex](https://man7.org/linux/man-pages/man2/futex.2.html). A thread that slept preserves the wakeup chain for other waiters. Forked children reset all page locks. The VM test also runs eight workers on one page, checking unaligned copies, adjacent bytes and preservation of errno.
 
