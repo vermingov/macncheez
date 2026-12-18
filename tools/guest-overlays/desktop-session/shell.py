@@ -610,6 +610,13 @@ class Desktop:
         self.top.add(panel)
         self.top.show_all()
 
+    def starting(self, key):
+        return (
+            key not in self.mapped
+            and key in self.started
+            and GLib.get_monotonic_time() - self.started[key] < 60_000_000
+        )
+
     def tick(self):
         self.clock.set_text(
             datetime.now().strftime(
@@ -620,9 +627,7 @@ class Desktop:
         starting = [
             self.apps[k].name
             for k in self.running
-            if k in self.apps
-            and k not in self.mapped
-            and GLib.get_monotonic_time() - self.started[k] < 60_000_000
+            if k in self.apps and self.starting(k)
         ]
         self.status.set_text("Opening " + ", ".join(starting) + "…" if starting else "")
         if FINDER in self.running:
@@ -997,11 +1002,12 @@ class Desktop:
         process = self.running.get(key)
         if process is not None:
             if process.poll() is None:
-                # A Mac app can outlive its last window. Ask Launch Services
-                # to reopen it, without launching a second guest session.
+                # An app may start without a window or outlive its last one.
+                # Ignore repeated clicks during startup. After that, an
+                # explicit click can send a reopen event in the same guest.
                 app = self.apps.get(key)
                 if (
-                    key in self.mapped
+                    (key in self.mapped or (key in self.started and not self.starting(key)))
                     and app
                     and app.bundle
                     and key.startswith("/")

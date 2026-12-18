@@ -6,6 +6,7 @@ import plistlib
 import shutil
 import sqlite3
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +88,37 @@ class BundleTest(unittest.TestCase):
             url = "https://example.org/"
             apps.open_in_browser(app, url)
             self.assertEqual(run.call_args.args[0][3:], ["-a", target, url])
+
+    def test_guest_install_and_reopen(self):
+        self.terminal()
+        self.destination.mkdir()
+        source = self.destination / "With Space.app"
+        shutil.copytree(self.bundle, source)
+        prefix = apps.app_prefix(str(source.resolve()))
+        helper = Path(__file__).resolve().parents[1] / "desktop/stage-app"
+
+        def stage():
+            return subprocess.run(
+                [helper, source], env=dict(os.environ, DPREFIX=str(prefix)),
+                capture_output=True, timeout=10,
+            ).returncode
+
+        self.assertEqual(stage(), 0)
+        self.assertEqual(stage(), 0)
+        guest = prefix / "Applications" / source.name
+        self.assertEqual((guest / "Contents/Info.plist").read_bytes(), self.plist.read_bytes())
+        (prefix / ".init.pid").touch()
+        app = apps.App("Demo", "", bundle=source, cpu="arm64")
+        with patch.object(apps.sp, "run") as run:
+            apps.open_in_guest(app)
+            self.assertEqual(run.call_args.args[0][3:], ["/Applications/With Space.app"])
+        (guest / "extra").write_text("keep")
+        self.assertNotEqual(stage(), 0)
+        self.assertEqual((guest / "extra").read_text(), "keep")
+        self.assertFalse((source / "extra").exists())
+        guest.rename(guest.with_name("Saved.app"))
+        guest.symlink_to(source)
+        self.assertNotEqual(stage(), 0)
 
     def test_image_selection(self):
         volumes = self.directory / "Volumes"

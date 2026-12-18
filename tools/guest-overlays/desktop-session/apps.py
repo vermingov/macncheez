@@ -412,6 +412,9 @@ def open_in_guest(app, *arguments):
     prefix = DATA / "finder" if key == FINDER else app_prefix(key)
     if not (prefix / ".init.pid").is_file():
         raise RuntimeError("The app is no longer running.")
+    guest_path = "/Volumes/SystemRoot" + key
+    if app.cpu == "arm64" and Path(key).parent == APPS:
+        guest_path = "/Applications/" + Path(key).name
     # This is the final delivery to a running browser. A guest prefix can
     # retain its launch environment, so override both forwarding variables
     # explicitly or open -a will send the link back to Desktop.browse.
@@ -431,7 +434,7 @@ def open_in_guest(app, *arguments):
             # With no document, open the bundle directly. Passing -a alone
             # can deliver the app directory as a document to the delegate.
             *(["-a"] if arguments else []),
-            "/Volumes/SystemRoot" + key,
+            guest_path,
             *arguments,
         ],
         env=env,

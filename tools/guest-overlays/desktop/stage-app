@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The caller holds the dedicated prefix's run lock.
+set -euo pipefail
+umask 077
+source_app=${1:?Expected an installed bundle}
+apps=${DPREFIX:?Missing guest prefix}/Applications
+[[ $apps == /* && ! -L $apps && -d $source_app && $source_app == /*.app ]] || exit 2
+mkdir -p -- "$apps"
+target="$apps/${source_app##*/}"
+if [[ -e $target || -L $target ]]; then
+    if [[ -d $target && ! -L $target ]] && diff --no-dereference -qr -- "$source_app" "$target" >/dev/null; then
+        exit 0
+    fi
+    echo "A different guest bundle already exists at $target. Both copies were kept." >&2
+    exit 1
+fi
+# Publish only a complete bundle, even if a copy is interrupted.
+stage=$(mktemp -d "$apps/.install.XXXXXXXX")
+trap 'rm -r -- "$stage"' EXIT
+cp -a --reflink=auto -- "$source_app" "$stage/bundle"
+mv -T --no-clobber -- "$stage/bundle" "$target"
+test ! -e "$stage/bundle"

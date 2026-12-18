@@ -89,6 +89,16 @@ fi
 if [[ ! -e $DPREFIX/home && ! -L $DPREFIX/home && -d /home ]]; then
     ln -s /Volumes/SystemRoot/home "$DPREFIX/home"
 fi
+# Installed Apple Silicon bundles need an actual guest Applications path.
+# Keep the catalog original, and never replace a different guest copy.
+catalog="${XDG_DATA_HOME:-$HOME/.local/share}/macncheez/Applications"
+if [[ $cpu == arm64 && ${bundle%/*} == "$catalog" ]]; then
+    guest="/Applications/${bundle##*/}"
+    "$here/stage-app" "$bundle"
+    darling shell /System/Library/CoreServices/launchservicesd --register "$guest" 8>&- </dev/null
+    darling shell "$guest/Contents/MacOS/$name" "$@" 8>&- </dev/null
+    exit $?
+fi
 cd "$bundle/Contents/MacOS"
 if [[ -n ${MACNCHEEZ_APPEARANCE:-} && -x "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" ]]; then
     timeout -k 2 8 darling exec "$root/desktop-catalog/Appearance.app/Contents/MacOS/Appearance" "$MACNCHEEZ_APPEARANCE" 8>&- </dev/null || true

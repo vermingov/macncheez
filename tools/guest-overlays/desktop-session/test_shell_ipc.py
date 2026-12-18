@@ -36,6 +36,7 @@ class ShellIPCTests(unittest.TestCase):
         self.ui.frame_apps = set()
         self.ui.pending_links = {}
         self.ui.mapped = set()
+        self.ui.started = {}
         self.ui.current = Mock()
         self.ui.owner = Mock(return_value="demo")
         self.ui.build_dock = Mock()
@@ -92,6 +93,26 @@ class ShellIPCTests(unittest.TestCase):
         self.assertFalse(self.ui.reopening)
         self.ui.message.assert_not_called()
         proc.terminate.assert_not_called()
+
+    def test_dock_reopens_windowless_app_after_startup(self):
+        key = "/Applications/Example.app"
+        self.ui.apps = {key: Mock(bundle=shell.Path(key))}
+        self.ui.internal, self.ui.owners, self.ui.reopening = {}, {}, {}
+        self.ui.running = {key: Mock(poll=lambda: None)}
+        self.ui.started[key] = 100
+        self.thread.reset_mock()
+        self.glib.get_monotonic_time.return_value = 60_000_099
+        self.ui.open(key)
+        self.thread.assert_not_called()
+        self.glib.get_monotonic_time.return_value += 1
+        with patch.object(shell, "open_in_guest") as send:
+            self.ui.open(key)
+            self.ui.open(key)
+            self.thread.assert_called_once()
+            self.worker()
+            self.idle()
+            send.assert_called_once_with(self.ui.apps[key])
+        self.assertNotIn(key, self.ui.mapped)
 
     def test_dock_quit_requires_explicit_confirmation(self):
         key = shell.TERMINAL
