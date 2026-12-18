@@ -185,6 +185,11 @@ if [[ $1 == web && $mapped == 1 ]]; then
             sleep 1.15
             printf '%s\n' 'gap 400' 'abs 960 540' 'gap 400' 'button 272 1' 'gap 120' 'button 272 0' 'gap 800' | /pointer
             wait "$modifier"
+        elif kill -0 "$guest" 2>/dev/null; then
+            # Cross the end of a three-field page, tab back in, then
+            # cross the start and re-enter from the other direction.
+            /keys 100 w900 15:1 15:0 w600 15:1 15:0 w600 15:1 15:0 w600 \
+                15:1 15:0 w600 15:1 15:0 w600 42:1 15:1 15:0 w600 15:1 15:0 42:0 w500
         fi
         if kill -0 "$guest" 2>/dev/null; then /keys 100 w900 30:1 30:0 w500; fi
     fi
@@ -213,6 +218,9 @@ if [[ $result != 0 ]]; then echo "Guest exited with status $result"; fi
 if [[ $1 == web ]]; then
     [[ ${painted:-0} == 1 ]] || { echo "WebKit did not present the scripted background." >&2; exit 1; }
     if [[ -x /keys ]]; then grep -Fxq 'PASS keyboard in WebKit' output || exit 1; fi
+    if [[ -x /keys && ! -x /pointer ]]; then
+        grep -Fxq 'PASS forward and backward focus traversal in WebKit' output || exit 1
+    fi
     if [[ -x /pointer ]]; then grep -Fxq 'PASS primary and context clicks in WebKit' output || exit 1; fi
     echo "PASS WebKit presented the scripted background"
 fi

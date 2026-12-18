@@ -103,6 +103,14 @@ int main(int argc, char **argv) {
             scriptText = [NSString stringWithFormat:
                 @"const requireClicks = %@;"
                  "let primary=false, secondary=false, control=false;"
+                 "const focus=[];"
+                 "if (!requireClicks) {"
+                 "  for (let i=1;i<=3;i++) {"
+                 "    const field=document.createElement('input');"
+                 "    field.addEventListener('focus',()=>focus.push(i));"
+                 "    document.documentElement.append(field);"
+                 "  }"
+                 "}"
                  "window.addEventListener('mousedown', e => {"
                  "  if (e.button===0 && !e.ctrlKey) primary=true;"
                  "});"
@@ -111,7 +119,9 @@ int main(int argc, char **argv) {
                  "  if (e.ctrlKey) control=true; else secondary=true;"
                  "});"
                  "window.addEventListener('keydown', e => {"
-                 "  if (e.key==='a' && (!requireClicks || (primary && secondary && control))) {"
+                 "  const ready = requireClicks ? primary && secondary && control :"
+                 "      focus.join(',') === '1,2,3,1,3';"
+                 "  if (e.key==='a' && ready) {"
                  "    document.documentElement.style.backgroundColor = '#18c058';"
                  "    document.title = 'Hello';"
                  "  }"
@@ -155,6 +165,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 50; ++i)
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
         if (pointer) puts("PASS primary and context clicks in WebKit");
+        if (input && !pointer) puts("PASS forward and backward focus traversal in WebKit");
         if (input) puts("PASS keyboard in WebKit");
         puts("PASS WebKit file navigation and external JavaScript");
         return 0;

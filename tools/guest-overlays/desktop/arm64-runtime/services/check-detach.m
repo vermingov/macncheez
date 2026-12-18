@@ -32,6 +32,11 @@ static NSEvent *mouseEvent(NSUInteger type, NSUInteger flags) {
 - (instancetype)initWithContentRect:(NSRect)rect styleMask:(NSUInteger)style
                             backing:(NSUInteger)store defer:(BOOL)defer;
 - (void)setContentView:(id)view;
+- (void)selectKeyViewFollowingView:(id)view;
+- (void)selectKeyViewPrecedingView:(id)view;
+- (BOOL)makeFirstResponder:(id)responder;
+- (id)firstResponder;
+- (int)keyViewSelectionDirection;
 - (BOOL)registerScrollViewSeparatorTrackingAdapter:(id)adapter;
 - (void)unregisterScrollViewSeparatorTrackingAdapter:(id)adapter;
 - (id)inspectorBar;
@@ -40,8 +45,45 @@ static NSEvent *mouseEvent(NSUInteger type, NSUInteger flags) {
 @interface NSView : NSObject
 - (instancetype)initWithFrame:(NSRect)frame;
 - (NSWindow *)window;
+- (void)addSubview:(id)view;
+- (BOOL)becomeFirstResponder;
 - (void)viewWillMoveToWindow:(NSWindow *)window;
 @end
+@interface Field : NSView
+@property(nonatomic, weak) Field *next;
+@property(nonatomic, weak) Field *previous;
+@property(nonatomic) int direction;
+@end
+@implementation Field
+- (BOOL)acceptsFirstResponder { return YES; }
+- (id)nextValidKeyView { return self.next; }
+- (id)previousValidKeyView { return self.previous; }
+- (BOOL)becomeFirstResponder {
+    self.direction = self.window.keyViewSelectionDirection;
+    return [super becomeFirstResponder];
+}
+@end
+
+static BOOL checkKeyViews(NSRect rect) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];
+    NSView *host = [[NSView alloc] initWithFrame:rect];
+    [window setContentView:host];
+    Field *a = [[Field alloc] initWithFrame:rect], *b = [[Field alloc] initWithFrame:rect];
+    [host addSubview:a];
+    [host addSubview:b];
+    a.next = b;
+    b.previous = a;
+    if (![window makeFirstResponder:a]) return NO;
+    [window selectKeyViewPrecedingView:a];
+    if (window.firstResponder != a) return NO;
+    [window selectKeyViewFollowingView:a];
+    if (window.firstResponder != b || b.direction != 1) return NO;
+    [window selectKeyViewFollowingView:b];
+    if (window.firstResponder != b) return NO;
+    [window selectKeyViewPrecedingView:b];
+    return window.firstResponder == a && a.direction == 2 && window.keyViewSelectionDirection == 0;
+}
+
 static unsigned frames, detached, released;
 @interface Adapter : NSObject
 @end
@@ -91,6 +133,8 @@ int main(void) {
             [NSMenu menuTypeForEvent:nil] != 0) return 14;
         fprintf(stderr, "PASS primary, secondary and Control-click classification\n");
         NSRect rect = NSMakeRect(0, 0, 100, 100);
+        if (!checkKeyViews(rect)) return 15;
+        fprintf(stderr, "PASS valid key views and missing neighbours\n");
         @autoreleasepool {
             NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];
             Content *view = [[Content alloc] initWithFrame:rect];

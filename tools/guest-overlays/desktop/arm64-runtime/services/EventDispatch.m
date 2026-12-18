@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #include <pthread.h>
 
 @implementation NSApplication (EventDispatch)
@@ -60,5 +61,32 @@
 // https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKitLegacy/mac/WebCoreSupport/WebChromeClient.mm#L817
 - (NSCursor *)_cursorRectCursor {
     return [self.keyWindow mc_activeRectCursor];
+}
+@end
+
+// The pinned Cocotron window helper records the direction around
+// makeFirstResponder: and restores it afterwards (AppKit/NSWindow.m).
+@interface NSWindow (CocotronSelection)
+- (void)_makeFirstResponder:(NSResponder *)responder selecting:(NSSelectionDirection)direction;
+@end
+
+// An absent neighbour leaves the current responder alone. In particular,
+// sending makeFirstResponder:nil here would resign an embedded editor.
+// https://developer.apple.com/documentation/appkit/nswindow/selectkeyview(following:)
+// https://developer.apple.com/documentation/appkit/nswindow/selectkeyview(preceding:)
+@implementation NSWindow (KeyViewSelection)
++ (void)load {
+    method_exchangeImplementations(class_getInstanceMethod(self, @selector(selectKeyViewFollowingView:)),
+                                   class_getInstanceMethod(self, @selector(mc_followingView:)));
+    method_exchangeImplementations(class_getInstanceMethod(self, @selector(selectKeyViewPrecedingView:)),
+                                   class_getInstanceMethod(self, @selector(mc_precedingView:)));
+}
+- (void)mc_followingView:(NSView *)view {
+    NSView *candidate = [view nextValidKeyView];
+    if (candidate) [self _makeFirstResponder:candidate selecting:NSSelectingNext];
+}
+- (void)mc_precedingView:(NSView *)view {
+    NSView *candidate = [view previousValidKeyView];
+    if (candidate) [self _makeFirstResponder:candidate selecting:NSSelectingPrevious];
 }
 @end
