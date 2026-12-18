@@ -1,0 +1,14 @@
+--- a/src/common/kevent.c
++++ b/src/common/kevent.c
+@@ -152 +152,2 @@
+-            if (filt->kn_create(filt, kn) < 0) {
++            int created = filt->kn_create(filt, kn);
++            if (created < 0) {
+@@ -154 +155 @@
+-                errno = EBADF;
++                errno = src->filter == EVFILT_PROC && created == -ESRCH ? ESRCH : EBADF;
+--- a/src/linux/proc.c
++++ b/src/linux/proc.c
+@@ -221 +221 @@
+-			return -1;
++			return ret == -ESRCH ? -ESRCH : -1;

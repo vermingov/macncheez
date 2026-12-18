@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the ARM64 slice in a private directory. Keep all other slices intact.
+set -euo pipefail
+umask 077
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+xnu=$core/src/external/xnu
+queue=$core/src/external/libkqueue
+xnu_pin=be7d771da6c1a38e2349a7742a6ea5ad5674b7b1
+queue_pin=74adc7297d19d6d6c19ce065c6a50b1db86a69e2
+[[ $(git -C "$xnu" rev-parse HEAD) == "$xnu_pin" ]]
+grep -Fxq '#define GIT_COMMIT_HASH "fdb097292d"' "$out/src/include/darling-config.h"
+scratch=$(mktemp -d "$work/kernel.XXXXXXXX")
+trap 'shutdown; find "$scratch" -xdev -depth -delete' EXIT
+mkdir -p "$scratch"/{kqueue,xnu,out/src/{external/darlingserver,startup,include}}
+git -C "$queue" archive "$queue_pin" | tar xf - -C "$scratch/kqueue"
+patch --batch --fuzz=0 -p1 --directory="$scratch/kqueue" < "$here/process-exit.patch"
+git -C "$xnu" archive "$xnu_pin" darling/src/libsystem_kernel | tar xf - -C "$scratch/xnu"
+ln -s "$xnu/libsyscall" "$xnu/osfmk" "$scratch/xnu/"
+ln -s "$core/src" "$scratch/src"
+ln -s "$core/$sdk" "$scratch/out/src/include/System"
+cp "$here/kernel.cmake" "$scratch/CMakeLists.txt"
+cp -r "$out/src/external/darlingserver/." "$scratch/out/src/external/darlingserver/"
+cp "$out/src/startup/rtsig.h" "$scratch/out/src/startup/"
+cmake -S "$scratch" -B "$scratch/out" -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_ASM_COMPILER=clang \
+    -DCMAKE_AR="$(command -v llvm-ar)" -DCMAKE_RANLIB="$(command -v llvm-ranlib)" \
+    -DDARLING_SRC="$core" -DDARLING_BUILD="$out"
+cmake --build "$scratch/out" --target system_kernel --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
+lib=$rt/usr/lib/system
+kernel=$lib/libsystem_kernel.dylib
+[[ $(realpath "$kernel") == "$kernel" && -f $kernel ]]
+archive=$scratch/out/src/external/xnu/darling/src/libsystem_kernel/libsystem_kernel.a
+"$rt/Library/Developer/DarlingCLT/usr/bin/ld" -dylib -arch arm64 -platform_version macos 26.4 26.4 \
+    -bind_at_load -syslibroot "$rt" -install_name /usr/lib/system/libsystem_kernel.dylib \
+    -compatibility_version 1.0 -force_load "$archive" "$lib/libsystem_c.dylib" \
+    "$lib/libcompiler_rt.dylib" "$lib/libdyld.dylib" -upward_library "$lib/libsystem_malloc.dylib" \
+    -upward_library "$lib/libsystem_pthread.dylib" -o "$scratch/libsystem_kernel.dylib"
+exports() { llvm-nm --arch=arm64 -gU "$1" | awk '{print $NF}' | LC_ALL=C sort; }
+exports "$kernel" >"$scratch/original.exports"
+exports "$scratch/libsystem_kernel.dylib" >"$scratch/new.exports"
+cmp "$scratch/original.exports" "$scratch/new.exports"
+llvm-lipo "$kernel" -replace arm64 "$scratch/libsystem_kernel.dylib" -output "$scratch/universal"
+"${cc[@]}" -c "$here/check-process.m" -o process.o
+"${ld[@]}" process.o -o "$stage/contract-tests/check-process"
+export DPREFIX=$PWD/test
+shutdown
+cp -p "$kernel" "$scratch/original"
+chmod 755 "$scratch/universal"
+mv -T "$scratch/universal" "$kernel"
+if ! timeout -k 2 25 "$cmd" exec "$stage/contract-tests/check-process" </dev/null; then
+    shutdown
+    mv -T "$scratch/original" "$kernel"
+    exit 1
+fi

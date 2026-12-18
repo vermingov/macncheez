@@ -20,7 +20,7 @@ git -C "$parent/dserver" checkout --detach fa60f1b016212ee6a52c496978646a6ef7f78
 git clone https://github.com/dlbeer/quirc.git "$parent/quirc"
 git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c850
 
-./build-server
+./build-server && ./build-kernel
 ./check-loop && ./build-unwind
 ./build-task && ./build-window && ./check-graphics
 ./build-png && ./build-tiff && ./build-fonts
@@ -34,10 +34,13 @@ git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c85
 
 On an x86-64 host, `build-server` uses the nightly's [darlingserver source](https://github.com/darlinghq/darlingserver/tree/9c2961161eafddbc1bd092145810668c4539a79d) in `$DARLING_SRC/src/external/darlingserver`. It needs the configured nightly build with `build-mig`, `migcom`, `rtsig.h` and generated RPC headers, plus the OpenSSL 3 and libxml2 development files. This is separate from the newer launch requirement headers used by `build-task`. Stop guest apps before rebuilding. The script compares the generated RPC header with the loader build and installs the server only inside the disposable stage. It restores the previous executable if the guest check fails.
 
+Next, `build-kernel` rebuilds the ARM64 slice of libsystem_kernel with the same nightly headers, bootstrap commands, LLVM archiver, and DarlingCLT linker from the guest. The checkout needs the pinned [XNU fork](https://github.com/darlinghq/darling-xnu/tree/be7d771da6c1a38e2349a7742a6ea5ad5674b7b1) and [libkqueue](https://github.com/darlinghq/darling-libkqueue/tree/74adc7297d19d6d6c19ce065c6a50b1db86a69e2). The build uses private copies of the kernel sources and queue filter. It compares all exported symbol names before replacing the slice, keeps the other architectures intact and restores the original library if the guest process test fails.
+
 The window check starts a private Sway compositor and requires both an AppKit visibility result and a mapped window. The XPC check uses guest launchd and a separate service process. The Vision fixture decodes the same QR payload through CGImage and two file formats. No account or network is needed for these checks after fetching sources.
 
 ## Coverage and limitations
 
+- [Process exit notifications](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/kqueue.2.html) preserve the server's ESRCH when EVFILT_PROC cannot find the child. A closed queue still returns EBADF. The test holds a live child on a pipe, verifies NOTE_EXIT and checks both errors.
 - The server handles the [ARM64 basic task information flavor](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/task_info.h) with the existing 64-bit task counters. Both layouts use ten 32-bit words. The check queries the current guest task with a short buffer, the legacy flavor and the current Mach flavor. Memory totals reflect the translated process, including its translator.
 - [Foundation process working directories](https://developer.apple.com/documentation/foundation/process/currentdirectorypath) support resetting the URL to inherit the parent directory. Initialize the pinned src/external/foundation submodule before building. The ARM64 task overlay uses one waitpid thread per child to report termination and wake run loops. This costs a thread per concurrent child. The prebuilt kernel can still return EBADF when registering EVFILT_PROC after a child exits. This check covers both captured output and delivery of a nonzero exit to a termination handler.
 - AppKit keeps the last presented buffer while a visible window is being resized. The readiness callback balances the flush hold. There is no live frame to hold on a hidden window. See the [open WebKit caller](https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKit/UIProcess/API/mac/WKWebViewMac.mm#L153) and the [completion path](https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKit/UIProcess/API/Cocoa/WKWebView.mm#L2088). The check covers a missing snapshot, multiple holds, repeated completion and cancellation.
