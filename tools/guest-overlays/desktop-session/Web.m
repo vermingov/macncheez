@@ -3,7 +3,7 @@
 #import <WebKit/WKWebView.h>
 
 extern void MCWebRegister(void);
-extern void MCWebSelectAll(WKWebView *web);
+extern void MCWebEdit(WKWebView *web, NSString *action);
 static NSString *const appName = @"MacnCheez Web";
 static const CGFloat barHeight = 52;
 
@@ -221,9 +221,14 @@ static NSMenu *submenu(NSMenu *main, NSString *name) {
     NSUInteger modifiers = [event modifierFlags] &
         (NSCommandKeyMask | NSControlKeyMask | NSAlternateKeyMask | NSShiftKeyMask);
     NSString *key = [[event charactersIgnoringModifiers] lowercaseString];
-    if ((modifiers == NSControlKeyMask || modifiers == NSCommandKeyMask) &&
-        ([key isEqual:@"a"] || [key isEqual:@"\001"])) {
-        [(id)[self delegate] selectAll:self];
+    if (modifiers == NSControlKeyMask || modifiers == NSCommandKeyMask ||
+        modifiers == (NSControlKeyMask | NSShiftKeyMask)) {
+        id controller = [self delegate];
+        if ([key isEqual:@"v"] || [key isEqual:@"\026"]) [controller paste:self];
+        else if ([key isEqual:@"c"] || [key isEqual:@"\003"]) [controller copy:self];
+        else if ([key isEqual:@"x"] || [key isEqual:@"\030"]) [controller cut:self];
+        else if ([key isEqual:@"a"] || [key isEqual:@"\001"]) [controller selectAll:self];
+        else return [super performKeyEquivalent:event];
         return YES;
     }
     return [super performKeyEquivalent:event];
@@ -250,9 +255,9 @@ static char webState;
     NSMenu *app = submenu(menu, appName);
     [app addItemWithTitle:@"Quit MacnCheez Web" action:@selector(terminate:) keyEquivalent:@"q"];
     NSMenu *edit = submenu(menu, @"Edit");
-    [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-    [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-    [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [[edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"] setTarget:self];
+    [[edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"] setTarget:self];
+    [[edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"] setTarget:self];
     [[edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"] setTarget:self];
     NSMenu *go = submenu(menu, @"Go");
     [[go addItemWithTitle:@"Open Location…" action:@selector(focus:) keyEquivalent:@"l"] setTarget:self];
@@ -263,10 +268,32 @@ static char webState;
     [NSApp setMainMenu:menu];
 }
 
+- (void)paste:(id)sender {
+    id editor = [address currentEditor];
+    if (editor) [editor paste:sender];
+    else if (![web isHidden]) MCWebEdit(web, @"paste");
+    else {
+        [address selectText:nil];
+        [(id)[address currentEditor] paste:sender];
+    }
+}
+
+- (void)copy:(id)sender {
+    id editor = [address currentEditor];
+    if (editor) [editor copy:sender];
+    else if (![web isHidden]) MCWebEdit(web, @"copy");
+}
+
+- (void)cut:(id)sender {
+    id editor = [address currentEditor];
+    if (editor) [editor cut:sender];
+    else if (![web isHidden]) MCWebEdit(web, @"cut");
+}
+
 - (void)selectAll:(id)sender {
-    NSText *editor = [address currentEditor];
+    id editor = [address currentEditor];
     if (editor) [editor selectAll:sender];
-    else if (![web isHidden]) MCWebSelectAll(web);
+    else if (![web isHidden]) MCWebEdit(web, @"selectAll");
     else [address selectText:nil];
 }
 

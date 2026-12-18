@@ -243,6 +243,45 @@ class WebHostTest(unittest.TestCase):
         scheme = "https" if tls else "http"
         return f"{scheme}://127.0.0.1:{server.server_port}"
 
+    def test_private_pixels(self):
+        path = Path(str(self.path) + ".pixels")
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.send("resize", width=800, height=600)
+        self.navigate("html", html=PAGE)
+        time.sleep(0.25)
+        self.send("frame", raw=True)
+        frame = self.receive("pixels")
+        self.assertEqual((frame["width"], frame["height"]), (800, 600))
+        self.assertEqual(path.stat().st_size, 800 * 600 * 4)
+        with path.open("rb", buffering=0) as source:
+            # Sample inside the solid background, clear of GTK window edges.
+            source.seek((300 * 800 + 400) * 4)
+            self.assertEqual(source.read(3), bytes([0, 0, 255]))
+            self.send("frame", raw=True)
+            self.receive("idle")
+            self.evaluate("document.body.style.background='blue'")
+            time.sleep(0.2)
+            self.send("frame", raw=True)
+            self.receive("pixels")
+            source.seek((300 * 800 + 400) * 4)
+            self.assertEqual(source.read(3), bytes([255, 0, 0]))
+
+    def test_paste_and_cut(self):
+        self.navigate("html", html='<textarea id="entry">replace</textarea>')
+        self.evaluate("entry.focus(); entry.select()")
+        text = "a@b\næøå — words"
+        self.send("paste", text=text)
+        for _ in range(40):
+            if self.evaluate("entry.value") == text:
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.evaluate("entry.value"), text)
+        self.send("selectAll")
+        self.send("cut", id=32)
+        self.assertEqual(self.receive("clipboard"),
+                         {"event": "clipboard", "id": 32, "text": text})
+        self.assertEqual(self.evaluate("entry.value"), "")
+
     def test_select_all(self):
         self.navigate(
             "html", html='<p>select this page</p><input id="entry" value="existing">'

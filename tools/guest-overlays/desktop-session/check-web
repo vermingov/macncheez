@@ -31,7 +31,16 @@ window.addEventListener("load", () => setTimeout(() => {
 }, 200));
 </script>
 <body style="margin:0; height:100vh">
-<input autofocus value="replace me" onselect="if(this.selectionEnd-this.selectionStart===10)document.title='Selection ready'">
+<div id="probe" style="position:fixed;bottom:0;left:0;width:100%;height:100px"></div>
+<script>
+let frame=0;
+function tick() {
+    document.getElementById("probe").style.background = "rgb(" + (++frame % 251) + ",63,127)";
+    requestAnimationFrame(tick);
+}
+if (location.hash == "#motion") tick();
+</script>
+<input autofocus value="replace me" oninput="if(this.value==='paste-@-&#230;')document.title='Paste ready'" onselect="if(this.selectionEnd-this.selectionStart===10)document.title='Selection ready'">
 </body>
 """
 
@@ -82,7 +91,8 @@ def painted(env, rect):
     return True
 
 
-def check_input(work, env, msg, port):
+def check_input(work, env, msg, port, source):
+
     # Compile and use the key fixture on this test's private compositor only.
     src = Path(__file__).resolve().parents[3] / "src/external/cocotron/tests"
     xml = src / "wayland-virtual-keyboard.xml"
@@ -106,20 +116,48 @@ def check_input(work, env, msg, port):
     else:
         raise SystemExit("Ctrl+A did not select the page input")
 
+    def copy(text):
+        sp.run(["wl-copy", "--type", "text/plain;charset=utf-8"], env=source,
+               input=text.encode(), check=True, timeout=4, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        time.sleep(0.1)
+
+    paste = ["29:1", "47:1", "47:0", "29:0"]
+    copy("paste-@-æ")
+    send(paste)
+    for _ in range(50):
+        tree = json.loads(sp.check_output([*msg, "-t", "get_tree"], env=env, timeout=3))
+        if any("Paste ready" in (w["name"] or "") for w in windows(tree)):
+            print("PASS  Ctrl+V into a focused web field", flush=True)
+            break
+        time.sleep(0.05)
+    else:
+        raise SystemExit("Ctrl+V did not paste in the page input")
+
+    def check_copy(expected):
+        copy("unrelated")
+        send([*select, "w100", "29:1", "46:1", "46:0", "29:0"])
+        for _ in range(40):
+            result = sp.run(["wl-paste", "--no-newline"], env=env, timeout=3,
+                            stdout=sp.PIPE, stderr=sp.DEVNULL)
+            if result.returncode == 0 and result.stdout == expected.encode():
+                return
+            time.sleep(0.05)
+        raise SystemExit("Ctrl+C did not replace the test clipboard")
+
+    check_copy("paste-@-æ")
+    print("PASS  Ctrl+C from webpage", flush=True)
+
     # Command-L, type junk, then replace it with a local download URL.
     events = ["125:1", "38:1", "38:0", "125:0", "w150", "45:1", "45:0", *select, "w100"]
-    codes = dict(zip("1234567890htp./:file", [*range(2, 12), 35, 20, 25, 52, 53, 39, 33, 23, 38, 18], strict=True))
-    for ch in f"http://127.0.0.1:{port}/file":
-        if ch == ":":
-            events.append("42:1")
-        events.extend([f"{codes[ch]}:1", f"{codes[ch]}:0"])
-        if ch == ":":
-            events.append("42:0")
-    send([*events, "28:1", "28:0"])
+    copy(f"http://127.0.0.1:{port}/file")
+    send([*events, *paste, "w180"])
+    check_copy(f"http://127.0.0.1:{port}/file")
+    print("PASS  Ctrl+C from address bar", flush=True)
+    send(["28:1", "28:0"])
     dest = work / "data/macncheez/desktop/Home/Downloads/web-test.txt"
     for _ in range(80):
         if dest.exists() and dest.read_bytes() == b"MacnCheez download":
-            print("PASS  Ctrl+A in page and address field, download to Mac home")
+            print("PASS  Ctrl+A, address paste and download to Mac home")
             return
         time.sleep(0.1)
     raise SystemExit("Address replacement or download failed")
@@ -134,6 +172,34 @@ def stop(proc):
     except sp.TimeoutExpired:
         proc.kill()
         proc.wait()
+
+
+def check_bridge(work, env, msg, port, config):
+    # Exercise the real Linux-to-guest helper between two disposable
+    # compositors. Do not inherit a desktop socket for either clipboard.
+    host = work / "host"
+    host.mkdir(mode=0o700)
+    source = dict(env, XDG_RUNTIME_DIR=str(host), WAYLAND_DISPLAY="wayland-1")
+    source.pop("SWAYSOCK", None)
+    headless = dict(source, WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
+                    WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
+    headless.pop("WAYLAND_DISPLAY")
+    sway = sp.Popen([BIN / "sway", "-c", config], cwd=host, stdin=sp.DEVNULL, env=headless)
+    try:
+        for _ in range(100):
+            if (host / "wayland-1").is_socket():
+                break
+            time.sleep(0.05)
+        else:
+            raise SystemExit("Private source display unavailable")
+        bridge = sp.Popen([BIN / "mc-clipboard", host / "wayland-1", work / "wayland-1"],
+                          env=env, stdin=sp.DEVNULL)
+        try:
+            check_input(work, env, msg, port, source)
+        finally:
+            stop(bridge)
+    finally:
+        stop(sway)
 
 
 def check(work, port, portal):
@@ -204,7 +270,7 @@ for_window [app_id=".*"] floating enable
                         first_id = node["id"]
                         browser = apps.App("Web", "", bundle=APP, handles_web=True)
                         with patch.dict(os.environ, env, clear=True):
-                            apps.open_in_browser(browser, f"http://127.0.0.1:{port}/second")
+                            apps.open_in_browser(browser, f"http://127.0.0.1:{port}/second" + ("#motion" if "--motion" in sys.argv else ""))
                         try:
                             portal.recv(1, socket.MSG_DONTWAIT)
                         except BlockingIOError:
@@ -216,8 +282,22 @@ for_window [app_id=".*"] floating enable
                         break
                     if node["id"] != first_id:
                         raise SystemExit("Second link opened another window")
+                    if "--motion" in sys.argv:
+                        rect = node["rect"]
+                        x = rect["x"] + rect["width"] // 2
+                        y = rect["y"] + rect["height"] - 48
+                        values = set()
+                        begin = time.monotonic()
+                        while time.monotonic() - begin < 3:
+                            pixels = sp.check_output(
+                                ["grim", "-t", "ppm", "-g", f"{x},{y} 4x4", "-"],
+                                env=env, timeout=3).split(b"\n", 3)[-1]
+                            values.add(pixels[:3])
+                        print(f"Motion sample: {len(values)} distinct colors in 3 seconds", flush=True)
+                        if len(values) < 30:
+                            raise SystemExit("Animation did not exceed the old 120 ms frame limit")
                     if "--input" in sys.argv:
-                        check_input(work, env, msg, port)
+                        check_bridge(work, env, msg, port, config)
                     sp.check_call([*msg, "-q", f'[con_id={node["id"]}] kill'], env=env, timeout=3)
                     if app.wait(timeout=12):
                         raise SystemExit(f"Browser failed to close cleanly ({app.returncode})")

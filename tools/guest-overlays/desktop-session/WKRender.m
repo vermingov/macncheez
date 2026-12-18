@@ -3,6 +3,9 @@
 // application uses a private socket to its own WebKitGTK helper.
 #import <AppKit/AppKit.h>
 #import "WKWebViewBackend.h"
+#import <CoreGraphics/CoreGraphics.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -16,17 +19,47 @@ typedef void (^JSResult)(id, NSError *);
 @class MCWebSurface;
 @interface MCWebBackend : NSObject <WKWebViewBackend>
 - (void)send:(NSDictionary *)message;
+- (void)edit:(NSString *)action;
 @end
 
 @interface MCWebSurface : NSView
 @property(nonatomic, weak) MCWebBackend *owner;
 @property(nonatomic, strong) NSImage *image;
+- (BOOL)readPixels:(int)fd width:(int)width height:(int)height;
 @end
 
-@implementation MCWebSurface
+@implementation MCWebSurface {
+    CGImageRef _frame;
+}
+- (void)dealloc {
+    if (_frame) CGImageRelease(_frame);
+}
+- (BOOL)readPixels:(int)fd width:(int)width height:(int)height {
+    if (width < 1 || height < 1 || width > 1920 || height > 1200) return NO;
+    size_t bytes = width * height * 4;
+    NSMutableData *data = [NSMutableData dataWithLength:bytes];
+    if (pread(fd, data.mutableBytes, bytes, 0) != (ssize_t)bytes) return NO;
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGImageRef image = CGImageCreate(width, height, 8, 32, width * 4, space,
+        kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst, provider,
+        NULL, false, kCGRenderingIntentDefault);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(space);
+    if (!image) return NO;
+    if (_frame) CGImageRelease(_frame);
+    _frame = image;
+    [self setNeedsDisplay:YES];
+    return YES;
+}
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)isOpaque { return YES; }
 - (void)drawRect:(NSRect)dirty {
+    if (_frame) {
+        CGContextDrawImage((CGContextRef)[[NSGraphicsContext currentContext] graphicsPort],
+                           [self bounds], _frame);
+        return;
+    }
     [[NSColor whiteColor] setFill];
     NSRectFill(dirty);
     [_image drawInRect:[self bounds] fromRect:NSZeroRect operation:NSCompositeCopy fraction:1];
@@ -56,10 +89,10 @@ typedef void (^JSResult)(id, NSError *);
 
 // The page can have DOM focus before a click makes its drawing surface
 // the AppKit first responder (for example after keyboard navigation).
-void MCWebSelectAll(WKWebView *web) {
+void MCWebEdit(WKWebView *web, NSString *action) {
     for (NSView *child in [web subviews]) {
         if ([child isKindOfClass:[MCWebSurface class]]) {
-            [(MCWebSurface *)child selectAll:nil];
+            [[(MCWebSurface *)child owner] edit:action];
             return;
         }
     }
@@ -85,10 +118,12 @@ static NSString *pageError(id category) {
     __weak id<WKWebViewBackendClient> _client;
     MCWebSurface *_surface;
     NSTimer *_timer;
-    int _fd;
+    int _fd, _pixels;
+    BOOL _framePending;
+    unsigned _idleCount;
     NSMutableData *_in, *_out;
     NSMutableDictionary *_scripts;
-    NSUInteger _next;
+    NSUInteger _next, _copyRequest;
     NSSize _size;
     NSTimeInterval _nextFrame;
     WKNavigation *_current;
@@ -121,7 +156,13 @@ static NSString *pageError(id category) {
             _fd = -1;
         }
     }
-    _timer = [NSTimer scheduledTimerWithTimeInterval:0.03 target:self
+    _pixels = -1;
+    if (_fd >= 0) {
+        char file[sizeof(addr.sun_path) + sizeof(".pixels")];
+        snprintf(file, sizeof(file), "%s.pixels", path);
+        _pixels = open(file, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    }
+    _timer = [NSTimer scheduledTimerWithTimeInterval:0.008 target:self
         selector:@selector(pump:) userInfo:nil repeats:YES];
     return self;
 }
@@ -137,6 +178,8 @@ static NSString *pageError(id category) {
 - (void)invalidate {
     if (_closed) return;
     _closed = YES;
+    if (_pixels >= 0) close(_pixels);
+    _pixels = -1;
     if (_fd >= 0) close(_fd);
     _fd = -1;
     [_timer invalidate];
@@ -149,6 +192,8 @@ static NSString *pageError(id category) {
 }
 
 - (void)disconnect {
+    if (_pixels >= 0) close(_pixels);
+    _pixels = -1;
     if (_fd >= 0) close(_fd);
     _fd = -1;
     [_out setLength:0];
@@ -161,11 +206,30 @@ static NSString *pageError(id category) {
 
 - (void)send:(NSDictionary *)message {
     if (_fd < 0) return;
+    if (![message[@"op"] isEqual:@"frame"]) {
+        _idleCount = 0;
+        _nextFrame = 0;
+    }
     NSData *encoded = [NSJSONSerialization dataWithJSONObject:message options:0 error:NULL];
     if (!encoded || _out.length + encoded.length + 4 > limit) { [self disconnect]; return; }
     uint32_t n = __builtin_bswap32((uint32_t)encoded.length);
     [_out appendBytes:&n length:4];
     [_out appendData:encoded];
+}
+
+- (void)edit:(NSString *)action {
+    if ([action isEqual:@"paste"]) {
+        // Only consult the guest pasteboard on an explicit user gesture.
+        _copyRequest = 0;
+        NSString *text = [[NSPasteboard generalPasteboard] stringForType:NSStringPboardType];
+        if (text.length && [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 2 * 1024 * 1024)
+            [self send:@{@"op":action, @"text":text}];
+    } else if ([action isEqual:@"selectAll"]) {
+        [_surface selectAll:nil];
+    } else {
+        _copyRequest = ++_next;
+        [self send:@{@"op":action, @"id":@(_copyRequest)}];
+    }
 }
 
 - (void)sizeView {
@@ -227,6 +291,28 @@ static NSString *pageError(id category) {
     NSDictionary *m = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     if (![m isKindOfClass:[NSDictionary class]]) { [self disconnect]; return; }
     NSString *event = m[@"event"];
+    if ([event isEqual:@"idle"] || [event isEqual:@"pixels"]) {
+        if (!_framePending) return;
+        _framePending = NO;
+        if ([event isEqual:@"idle"]) {
+            ++_idleCount;
+        } else {
+            _idleCount = 0;
+            if (![_surface readPixels:_pixels width:[m[@"width"] intValue]
+                                        height:[m[@"height"] intValue]]) [self disconnect];
+        }
+        return;
+    }
+    if ([event isEqual:@"clipboard"]) {
+        if (!_copyRequest || ![m[@"id"] isEqual:@(_copyRequest)]) return;
+        _copyRequest = 0;
+        NSString *text = m[@"text"];
+        if (![text isKindOfClass:[NSString class]] || !text.length) return;
+        NSPasteboard *board = [NSPasteboard generalPasteboard];
+        [board declareTypes:@[NSStringPboardType] owner:nil];
+        [board setString:text forType:NSStringPboardType];
+        return;
+    }
     if ([event isEqual:@"download"]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:@"MCWebDownload"
             object:_client userInfo:m];
@@ -272,16 +358,6 @@ static NSString *pageError(id category) {
         return;
     }
     [self sizeView];
-    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    if (now >= _nextFrame && [_surface window].isVisible && ![_surface isHiddenOrHasHiddenAncestor]) {
-        [self send:@{@"op":@"frame"}];
-        _nextFrame = now + 0.12;
-    }
-    if (_out.length) {
-        ssize_t sent = send(_fd, _out.bytes, _out.length, MSG_DONTWAIT | MSG_NOSIGNAL);
-        if (sent > 0) [_out replaceBytesInRange:NSMakeRange(0, sent) withBytes:NULL length:0];
-        else if (errno != EAGAIN && errno != EINTR) { [self disconnect]; return; }
-    }
     for (int i = 0; i < 32; ++i) {
         char buf[32768];
         ssize_t n = recv(_fd, buf, sizeof(buf), MSG_DONTWAIT);
@@ -298,6 +374,18 @@ static NSString *pageError(id category) {
         NSData *data = [_in subdataWithRange:NSMakeRange(4, count)];
         [_in replaceBytesInRange:NSMakeRange(0, 4+count) withBytes:NULL length:0];
         [self receive:data];
+    }
+    if (_fd < 0) return;
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (!_framePending && now >= _nextFrame && [_surface window].isVisible && ![_surface isHiddenOrHasHiddenAncestor]) {
+        _framePending = _pixels >= 0;
+        [self send:@{@"op":@"frame", @"raw":@(_framePending)}];
+        _nextFrame = now + (_pixels < 0 ? 0.12 : (_idleCount >= 5 ? 0.06 : 0.015));
+    }
+    if (_out.length) {
+        ssize_t sent = send(_fd, _out.bytes, _out.length, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (sent > 0) [_out replaceBytesInRange:NSMakeRange(0, sent) withBytes:NULL length:0];
+        else if (errno != EAGAIN && errno != EINTR) { [self disconnect]; return; }
     }
 }
 @end

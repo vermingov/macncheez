@@ -23,7 +23,7 @@ cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DAR
 # implementation in a private framework, leaving the system framework alone.
 ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains
     -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc
-    -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation
+    -F"$rt/System/Library/Frameworks" -framework AppKit -framework Foundation -framework CoreGraphics
     -framework CoreServices -framework CoreFoundation -framework Security)
 mkdir -p "$tmp/wk" "$dest/Frameworks"
 wk="$core/src/frameworks/WebKit/src"

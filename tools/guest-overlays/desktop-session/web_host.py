@@ -17,6 +17,7 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -190,7 +191,8 @@ def publish_download(source, folder, name):
 
 
 class Browser(Transport):
-    def __init__(self, client, downloads):
+    def __init__(self, client, downloads, pixels=None):
+        self.pixels = pixels
         super().__init__(client)
         self.window = Gtk.Window()
         self.window.set_decorated(False)
@@ -217,6 +219,9 @@ class Browser(Transport):
         self.last = None
         self.captured = None
         self.buttons = 0
+        self.copy_request = None
+        self.board = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        self.board.connect("owner-change", self.selection_changed)
         web.connect("load-changed", self.changed)
         web.connect("load-failed", self.failed)
         web.connect("load-failed-with-tls-errors", self.certificate_failed)
@@ -384,7 +389,7 @@ class Browser(Transport):
             msg["error"] = "Could not evaluate script"
         self.send(msg)
 
-    def frame(self):
+    def frame(self, raw=False):
         if self.frame_pending or not self.web.get_mapped():
             return
         window = self.window.get_window()
@@ -393,6 +398,25 @@ class Browser(Transport):
         frame = (width, height, self.web.get_frame_clock().get_frame_counter())
         if self.captured == frame:
             return
+        if raw:
+            # One private buffer per view. The next request acknowledges
+            # that the client has finished reading this frame.
+            if not (1 <= width <= 1920 and 1 <= height <= 1200):
+                return
+            surface = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+            ctx = cairo.Context(surface)
+            ctx.set_operator(cairo.OPERATOR_SOURCE)
+            Gdk.cairo_set_source_window(ctx, window, 0, 0)
+            ctx.paint()
+            surface.flush()
+            try:
+                if os.pwrite(self.pixels.fileno(), surface.get_data(), 0) != width * height * 4:
+                    return
+            except OSError:
+                return
+            self.captured = frame
+            self.send({"event": "pixels", "width": width, "height": height})
+            return True
         pic = Gdk.pixbuf_get_from_window(window, 0, 0, width, height)
         if not pic:
             return
@@ -476,6 +500,23 @@ class Browser(Transport):
             event.state = modifiers
             self.web.event(event)
 
+    def selection_changed(self, board, event):
+        # Wait for the WebKit process to publish this copy. Clearing the
+        # previous offer may also signal an owner change with no owner.
+        if self.copy_request is not None and event.owner:
+            board.request_text(self.selection_ready, self.copy_request)
+
+    def expire_selection(self, token):
+        if self.copy_request == token:
+            self.copy_request = None
+        return False
+
+    def selection_ready(self, _board, text, token):
+        if self.copy_request == token and text:
+            self.copy_request = None
+            if len(text.encode()) <= 2 * 1024 * 1024:
+                self.send({"event": "clipboard", "id": token, "text": text})
+
     def dispatch(self, msg):
         op = msg.get("op")
         if op == "resize":
@@ -504,13 +545,30 @@ class Browser(Transport):
                 msg["script"], -1, None, None, None, self.evaluated, msg["id"]
             )
         elif op == "frame":
-            self.frame()
+            raw = self.pixels is not None and msg.get("raw")
+            if not self.frame(raw) and raw:
+                self.send({"event": "idle"})
         elif op == "mouse":
             self.mouse(msg)
             if msg.get("kind") == "up":
                 # The web process applies click focus asynchronously. Give it
                 # one frame before forwarding keys from this same batch.
                 return 16
+        elif op == "paste":
+            self.copy_request = None
+            text = msg.get("text")
+            if isinstance(text, str) and text and "\x00" not in text:
+                # The renderer has a private X display. Only the explicit
+                # paste action can supply the selected text to WebKit.
+                self.board.set_text(text, -1)
+                self.web.execute_editing_command(WebKit2.EDITING_COMMAND_PASTE)
+        elif op in ("copy", "cut"):
+            self.copy_request = msg["id"]
+            self.board.clear()
+            self.web.execute_editing_command(
+                WebKit2.EDITING_COMMAND_COPY if op == "copy" else WebKit2.EDITING_COMMAND_CUT
+            )
+            GLib.timeout_add(1000, self.expire_selection, self.copy_request)
         elif op == "selectAll":
             self.web.execute_editing_command(WebKit2.EDITING_COMMAND_SELECT_ALL)
         elif op == "key":
@@ -526,14 +584,16 @@ def main(path, downloads):
     os.environ.pop("WAYLAND_DISPLAY", None)
     os.environ.pop("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", None)
     Gtk.init([])
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+    with open(str(path) + ".pixels", "xb") as pixels, socket.socket(
+        socket.AF_UNIX, socket.SOCK_STREAM
+    ) as listener:
         listener.bind(str(path))
         try:
             listener.listen(1)
             listener.settimeout(45)
             client, _ = listener.accept()
             with client:
-                browser = Browser(client, downloads)
+                browser = Browser(client, downloads, pixels)
                 try:
                     Gtk.main()
                 finally:
@@ -542,6 +602,7 @@ def main(path, downloads):
                         temp.cleanup()
         finally:
             path.unlink(missing_ok=True)
+            Path(pixels.name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
