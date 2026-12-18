@@ -1,0 +1,21 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1330,0 +1331,18 @@
++		case F_GETLK:
++		case F_SETLK:
++		case F_SETLKW: {
++			// The guest kernel library has already converted Darwin's flock.
++			// Verify the Linux LP64 layout and copy through the guest VM.
++			_Static_assert(sizeof(struct flock) == 32 && offsetof(struct flock, l_type) == 0 &&
++					offsetof(struct flock, l_whence) == 2 && offsetof(struct flock, l_start) == 8 &&
++					offsetof(struct flock, l_len) == 16 && offsetof(struct flock, l_pid) == 24,
++					"Linux AArch64 record lock layout");
++			struct flock lock;
++			if (!emu_arm64_vm_read(&guest_vm, x[2], &lock, sizeof(lock), false))
++				return -EFAULT;
++			const long ret = io_result(syscall(SYS_fcntl, (int)x[0], (int)x[1], &lock));
++			if (!ret && (int)x[1] == F_GETLK &&
++					!emu_arm64_vm_write(&guest_vm, x[2], &lock, sizeof(lock)))
++				return -EFAULT;
++			return ret;
++		}
