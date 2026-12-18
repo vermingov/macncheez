@@ -1,0 +1,17 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
+@@ -62,0 +63 @@
++	HOSTLIB_PULSE,
+@@ -180,0 +182 @@
++#include "emu_arm64_pulse.inc"
+@@ -202 +204 @@
+-			&& !is_wayland(library) && !is_xkb(library) && !is_egl(library)
++			&& !is_wayland(library) && !is_pulse(library) && !is_xkb(library) && !is_egl(library)
+@@ -1436,0 +1439,4 @@
++	} else if (is_pulse(lib)) {
++		if (pulse_operation_for(name) == PULSE_INVALID)
++			return 0;
++		op = HOSTLIB_PULSE;
+@@ -1589,0 +1596,2 @@
++	case HOSTLIB_PULSE:
++		return pulse_dispatch_arm64(vm, symbol, state, fault_address);

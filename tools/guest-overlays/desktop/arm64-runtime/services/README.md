@@ -23,6 +23,7 @@ git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c85
 ./build-server && ./build-kernel
 ./check-loop && ./build-unwind
 ./build-task && ./build-window && ./check-graphics
+../../arm64/check-guest workspace && ../../arm64/check-guest audio
 ./build-png && ./build-tiff && ./build-fonts
 ./build && ./build-ui && ./build-vision && ./build-web && ./build-xpc
 ./build-local-files && ../../arm64/check-guest web

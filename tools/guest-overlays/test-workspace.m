@@ -13,7 +13,16 @@ extern UTType *const UTTypeFolder;
 + (instancetype)mainBundle;
 - (NSString *)executablePath;
 @end
+@interface NSFileHandle : NSObject
+- (void)closeFile;
+@end
+@interface NSPipe : NSObject
++ (instancetype)pipe;
+- (NSFileHandle *)fileHandleForWriting;
+@end
+extern long read(int, void *, unsigned long);
 @interface NSTask : NSObject
+- (void)setStandardInput:(id)input;
 - (void)setLaunchPath:(NSString *)path;
 - (void)setArguments:(NSArray *)args;
 - (signed char)launchAndReturnError:(NSError **)error;
@@ -56,8 +65,10 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         if (argc > 1) {
-            pump(1.7);
-            return 0;
+            // Keep the child alive until the workspace has observed it.
+            // A fixed delay races the first snapshot on translated CPUs.
+            char byte;
+            return read(0, &byte, 1) == 0 ? 0 : 11;
         }
         NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
         if ([workspace URLForApplicationToOpenContentType:0]) return 9;
@@ -70,19 +81,22 @@ int main(int argc, char **argv) {
         Updates *updates = [Updates new];
         [workspace addObserver:updates forKeyPath:@"runningApplications" options:0 context:0];
         NSTask *child = [NSTask new];
+        NSPipe *gate = [NSPipe pipe];
+        [child setStandardInput:gate];
         [child setLaunchPath:[[NSBundle mainBundle] executablePath]];
         [child setArguments:@[@"child"]];
         NSError *error = 0;
         if (![child launchAndReturnError:&error]) return 3;
         int pid = child.processIdentifier;
         if (occurrences(workspace.runningApplications, pid)) return 4;
-        for (int i = 0; i < 30 && !occurrences(workspace.runningApplications, pid); ++i) pump(0.1);
+        for (int i = 0; i < 150 && !occurrences(workspace.runningApplications, pid); ++i) pump(0.1);
         NSArray *during = workspace.runningApplications;
         if (occurrences(during, pid) != 1 || occurrences(before, pid) || updates.changes == 0) return 5;
         int changes = updates.changes;
+        [gate.fileHandleForWriting closeFile];
         [child waitUntilExit];
         if (child.terminationStatus) return 6;
-        for (int i = 0; i < 20 && occurrences(workspace.runningApplications, pid); ++i) pump(0.1);
+        for (int i = 0; i < 80 && occurrences(workspace.runningApplications, pid); ++i) pump(0.1);
         [workspace removeObserver:updates forKeyPath:@"runningApplications"];
         if (occurrences(workspace.runningApplications, pid) || updates.changes <= changes) return 7;
         if (occurrences(during, pid) != 1 || occurrences(workspace.runningApplications, getpid()) != 1) return 8;
