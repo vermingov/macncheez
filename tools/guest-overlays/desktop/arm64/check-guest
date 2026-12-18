@@ -188,9 +188,18 @@ if [[ $1 == web && $mapped == 1 ]]; then
         fi
         if kill -0 "$guest" 2>/dev/null; then /keys 100 w900 30:1 30:0 w500; fi
     fi
+    pixel() {
+        grim -t ppm -g "512,$1 1x1" - | tail -c 3 | od -An -tx1 | tr -d ' '
+    }
     painted=0
     while kill -0 "$guest" 2>/dev/null; do
-        if [[ $(grim -t ppm -g '512,384 1x1' - | tail -c 3 | od -An -tx1 | tr -d ' ') == 18c058 ]]; then
+        if [[ $(pixel 384) == 18c058 ]]; then
+            # The input page is solid green. The animation page also checks
+            # that direct CoreGraphics drawing preserves row order and RGB.
+            if [[ ! -x /keys ]]; then
+                [[ $(pixel 132) == ed124e && $(pixel 640) == 1062a9 ]] ||
+                    { echo 'Unexpected WebKit band colors or orientation'; exit 1; }
+            fi
             painted=1
             break
         fi

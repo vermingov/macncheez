@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#import <CoreGraphics/CoreGraphics.h>
 #include <dispatch/dispatch.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,11 +24,34 @@
 
 @implementation MCSoftwarePage
 - (NSView *)hitTest:(NSPoint)point { return nil; }
-- (BOOL)isOpaque { return NO; }
+// Only skip the underlying AppKit drawing when the current snapshot
+// covers this entire view and the web view itself promises opacity.
+- (BOOL)isOpaque {
+    WKWebView *view = self.target;
+    return self.pageImage && view.window && view.window == self.window &&
+        !view.isHiddenOrHasHiddenAncestor && view.isOpaque &&
+        NSContainsRect([view convertRect:view.visibleRect toView:self], self.bounds);
+}
 - (void)drawRect:(NSRect)rect {
     WKWebView *view = self.target;
     if (!view || view.window != self.window || view.isHiddenOrHasHiddenAncestor) return;
     NSRectClip([view convertRect:view.visibleRect toView:self]);
+    // WebKit's AppKit snapshot contains a single NSBitmapImageRep.
+    // Copy an opaque, unscaled bitmap directly. Keep normal compositing
+    // for translucent pages and the image fallback for other layouts.
+    NSImageRep *rep = self.pageImage.representations.firstObject;
+    if (self.isOpaque && !self.isFlipped && [rep isKindOfClass:[NSBitmapImageRep class]]
+        && self.pageImage.representations.count == 1 && NSEqualSizes(self.pageImage.size, self.bounds.size)) {
+        CGImageRef image = [(NSBitmapImageRep *)rep CGImage];
+        CGContextRef context = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];
+        if (image && context) {
+            CGContextSaveGState(context);
+            CGContextSetBlendMode(context, kCGBlendModeCopy);
+            CGContextDrawImage(context, self.bounds, image);
+            CGContextRestoreGState(context);
+            return;
+        }
+    }
     [self.pageImage drawInRect:self.bounds fromRect:NSZeroRect operation:NSCompositeSourceOver
                       fraction:1 respectFlipped:YES hints:nil];
 }
@@ -53,14 +77,19 @@
     if (!NSEqualRects(destination, self.frame)) self.frame = destination;
     if (self.isHidden) self.hidden = NO;
     __weak MCSoftwarePage *weakSelf = self;
+    // Charge snapshot time against the interval. Always yield to the
+    // main queue between frames, even if a page exceeded its budget.
+    dispatch_time_t next = dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC);
     [view takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *image, NSError *error) {
         MCSoftwarePage *page = weakSelf;
         if (!page.target) return;
         if (image) {
             page.pageImage = image;
             [page setNeedsDisplay:YES];
+            dispatch_after(next, dispatch_get_main_queue(), ^{ [weakSelf presentPage]; });
+        } else {
+            [page scheduleAfterMilliseconds:250];
         }
-        [page scheduleAfterMilliseconds:image ? 34 : 250];
     }];
 }
 @end
