@@ -1,0 +1,112 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -430,3 +430,6 @@
+-// A stripe is private to the host process. 0 is free, 1 held, and
+-// 2 held with possible waiters. A waiter keeps the wake chain alive
+-// even when a new thread acquires the stripe before it wakes.
++// 0 is free. A regular owner holds 1, or 2 if it may have waiters.
++// A woken waiter takes 2 to continue the wake chain, even if a scalar
++// copy acquired and released the stripe before the waiter ran.
++// Only short copies can take 3. Their release is a single store. Never
++// change that state or depend on a wake from the short owner.
++enum { STRIPE_SHORT = 3 };
+@@ -447 +450,16 @@
+-	while (__atomic_exchange_n(state, 2, __ATOMIC_ACQUIRE) != 0) {
++	for (;;) {
++		expected = __atomic_load_n(state, __ATOMIC_RELAXED);
++		if (expected == STRIPE_SHORT) {
++			// Yield briefly if the owner was preempted. The kernel
++			// checks the value again before starting the timed wait.
++			const struct timespec pause = { .tv_nsec = 1000 };
++			if (syscall(SYS_futex, state, FUTEX_WAIT_PRIVATE, STRIPE_SHORT, &pause, NULL, 0) < 0 &&
++				errno != EAGAIN && errno != EINTR && errno != ETIMEDOUT)
++				abort();
++			continue;
++		}
++		if (expected != 2 &&
++			!__atomic_compare_exchange_n(state, &expected, 2, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
++			continue;
++		if (expected == 0)
++			break;
+@@ -488,0 +507,6 @@
++static inline uint32_t* stripe_for(struct emu_arm64_vm* vm, uintptr_t address)
++{
++	const uintptr_t page = address / EMU_ARM64_PAGE_SIZE;
++	return &vm->stripes[(page ^ (page >> 8)) % EMU_ARM64_VM_STRIPES].state;
++}
++
+@@ -498,2 +522 @@
+-	const uintptr_t page = address / EMU_ARM64_PAGE_SIZE;
+-	uint32_t* lock = &vm->stripes[(page ^ (page >> 8)) % EMU_ARM64_VM_STRIPES].state;
++	uint32_t* lock = stripe_for(vm, address);
+@@ -583,0 +607,12 @@
++// A single stripe protects the span whenever the page has at least
++// 16 bytes remaining. Use lock_range for the tail and all bulk copies.
++static inline uint32_t* try_short_lock(struct emu_arm64_vm* vm, uintptr_t address, size_t size)
++{
++	if (size > 16 || address % EMU_ARM64_PAGE_SIZE > EMU_ARM64_PAGE_SIZE - 16)
++		return NULL;
++	uint32_t* state = stripe_for(vm, address);
++	uint32_t expected = 0;
++	return __atomic_compare_exchange_n(state, &expected, STRIPE_SHORT, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)
++		? state : NULL;
++}
++
+@@ -585,0 +621,8 @@
++	uint32_t* short_lock = try_short_lock(vm, address, size);
++	if (short_lock) {
++		const bool allowed = access_locked(vm, address, size, execute ? PROT_EXEC : PROT_READ);
++		if (allowed && size)
++			copy_value(data, (const void*)address, size);
++		__atomic_store_n(short_lock, 0, __ATOMIC_RELEASE);
++		return allowed;
++	}
+@@ -692,0 +736,8 @@
++	uint32_t* short_lock = try_short_lock(vm, address, size);
++	if (short_lock) {
++		const bool allowed = access_locked(vm, address, size, PROT_WRITE);
++		if (allowed && size)
++			copy_value((void*)address, data, size);
++		__atomic_store_n(short_lock, 0, __ATOMIC_RELEASE);
++		return allowed;
++	}
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -351,0 +352 @@
++	unsigned char marker;
+@@ -380 +381,22 @@
+-static void test_contended_widths(void)
++// Race short readers and writers against full-range users of the same
++// bytes. Each read must observe exactly one complete value.
++static void* race_copy(void* context)
++{
++	struct copy_worker* worker = context;
++	unsigned char data[32];
++	const uintptr_t address = worker->address;
++	const size_t size = worker->marker & 1 ? 16 : sizeof(data);
++	pthread_barrier_wait(worker->start);
++	for (int i = 0; i < 5000; ++i) {
++		memset(data, worker->marker, size);
++		errno = EDOM;
++		CHECK(emu_arm64_vm_write(worker->vm, address, data, size));
++		CHECK(emu_arm64_vm_read(worker->vm, address, data, size, false));
++		CHECK(errno == EDOM);
++		for (int j = 1; j < 16; ++j)
++			CHECK(data[j] == data[0]);
++	}
++	return NULL;
++}
++
++static void test_contended_widths(void* (*exercise)(void*), size_t stride)
+@@ -392,2 +414,2 @@
+-		workers[i] = (struct copy_worker){ &vm, base + i * 64, &start };
+-		CHECK(!pthread_create(&threads[i], NULL, exercise_widths, &workers[i]));
++		workers[i] = (struct copy_worker){ &vm, base + i * stride, &start, (unsigned char)(i + 1) };
++		CHECK(!pthread_create(&threads[i], NULL, exercise, &workers[i]));
+@@ -430 +452 @@
+-		workers[i] = (struct copy_worker){ &vm, base + i * page + (i == 3 ? page - 4 : 0), &start };
++		workers[i] = (struct copy_worker){ &vm, base + i * page + (i == 3 ? page - 4 : 0), &start, (unsigned char)(i + 1) };
+@@ -448 +470,2 @@
+-	test_contended_widths();
++	test_contended_widths(exercise_widths, 64);
++	test_contended_widths(race_copy, 0);
