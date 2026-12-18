@@ -1,0 +1,36 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1761,0 +1762,22 @@
++// Replay restartable calls only after the guest's suspension handler
++// returns. Never repeat a partial transfer or reset a relative timeout.
++static bool restart_after_suspend(const struct emu_arm64_signals* thread, const uint64_t* x)
++{
++	uint64_t pending = atomic_load(&thread->captured) & ~thread->mask;
++	struct emu_arm64_sigaction action;
++	if (!pending || __builtin_ctzll(pending) + 1 != SIGRTMIN ||
++		!emu_arm64_signal_get_action(SIGRTMIN, &action) || !(action.flags & SA_RESTART))
++		return false;
++	switch (x[8]) {
++	case 63: // read
++	case 64: // write
++	case 260: // wait4
++		return true;
++	case 98: // futex
++		return (x[1] & FUTEX_CMD_MASK) == FUTEX_WAIT_BITSET ||
++			((x[1] & FUTEX_CMD_MASK) == FUTEX_WAIT && !x[3]);
++	default:
++		return false;
++	}
++}
++
+@@ -1836 +1858 @@
+-			if (state->x[8] == 221 && result == -EINTR)
++			if (result == -EINTR && (state->x[8] == 221 || restart_after_suspend(&thread->signals, state->x)))
+--- a/src/startup/mldr/emu/arm64/emu_arm64_signals.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_signals.c
+@@ -241,0 +242,5 @@
++		// Darling reserves SIGRTMIN for thread suspension. The native
++		// handler only queues it. A native restart can sleep forever
++		// before the translated handler gets to acknowledge suspension.
++		if (signum == SIGRTMIN)
++			host.sa_flags &= ~SA_RESTART;

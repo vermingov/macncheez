@@ -9,3 +9,6 @@ source "$here/common"
 "${ld[@]}" check-loop.o -o "$stage/contract-tests/check-loop"
 export DPREFIX=$PWD/test
 timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-loop" </dev/null
+"${cc[@]}" -c "$here/check-suspend.m" -o check-suspend.o
+"${ld[@]}" check-suspend.o -o "$stage/contract-tests/check-suspend"
+timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-suspend" </dev/null

@@ -31,6 +31,7 @@ The window check starts a private Sway compositor and requires both an AppKit vi
 
 ## Coverage and limitations
 
+- Thread suspension uses the reserved Darling signal. The guest handler must run before Linux restarts a blocking call. The loop checks cover a suspended lock waiter and a suspended pipe reader. Absolute futex deadlines are preserved. Socket interruptions and relative timed waits can still return EINTR.
 - ARM64 compact unwinding accounts for the [Swift async context marker](https://reviews.llvm.org/D95044) on a saved frame pointer. The test uses Clang to emit the marker, checks that the saved register remains visible and verifies that stepping through the caller restores an untagged stack pointer. A separate Objective-C test throws and catches a typed exception. Linking empty input sections previously produced conflicting compact-unwind entries for the raise function.
 - [MapKit](https://developer.apple.com/documentation/mapkit/mkgeocodingrequest) forward and reverse requests use an offline set of representative cities derived from IANA zone.tab. The tests cover region filtering, no match and cancellation. The index has no street, building or landmark data.
 - The [SwiftUI](https://developer.apple.com/documentation/swiftui/view/focuseffectdisabled(_:)) build uses the shared accessibility, focus, hover and window activation overlays. The test constructs modifiers and checks environment state. Rendering and assistive technology still need separate tests.
