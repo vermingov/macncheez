@@ -441,7 +441,7 @@ def settings(desktop, page=None):
         line.add(_label(title))
         row.add(line)
         sidebar.add(row)
-    stack = Gtk.Stack()
+    stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
     split.pack_start(stack, True, True, 0)
     for key, render in [
         ("accessibility", _accessibility),

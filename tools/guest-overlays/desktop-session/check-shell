@@ -122,7 +122,22 @@ try:
     window = desktop.internal["settings"]
     controls = window.get_titlebar().get_children()[0].get_children()
     assert len(controls) == 3 and all(c.get_event_window().get_cursor() for c in controls)
+    desktop.mission_control()
+    wait(220)
+    assert desktop.overview.area.get_opacity() == 1
+    type_keys(1)
+    assert desktop.overview is None
+    desktop.theme.set_property("gtk-enable-animations", True)
+    desktop.mission_control()
+    assert desktop.overview.area.get_opacity() < 1
+    wait(300)
+    assert desktop.overview.area.get_opacity() == 1
+    type_keys(1)
+    assert desktop.overview is None
+    desktop._settings_view.navigate("desktop")
+    wait(260)
     window.destroy()
+    print("PASS  Mission Control reveal, dismissal, Reduce Motion and Settings navigation")
     print("PASS  Search, grid, list, keyboard activation and window controls")
 
     desktop.toggle_launcher()

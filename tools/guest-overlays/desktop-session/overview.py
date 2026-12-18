@@ -58,7 +58,19 @@ class Overview:
         area.connect("motion-notify-event", self.point)
         area.connect("button-press-event", self.point)
         self.window.add(area)
+        if desktop.theme.get_property("gtk-enable-animations"):
+            self.started = GLib.get_monotonic_time()
+            area.set_opacity(0.12)
+            area.add_tick_callback(self.reveal)
         self.window.show_all()
+
+    def reveal(self, area, clock):
+        elapsed = max(0, clock.get_frame_time() - self.started)
+        t = min(1, elapsed / 150000)
+        if not self.desktop.theme.get_property("gtk-enable-animations"):
+            t = 1
+        area.set_opacity(1 - 0.88 * (1 - t) ** 3)
+        return t < 1
 
     def finish(self, *_):
         self.closed = True
