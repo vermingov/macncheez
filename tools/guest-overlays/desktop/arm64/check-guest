@@ -10,8 +10,8 @@ stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
 rt="$stage/opt/darling/libexec/darling"
 mode=${1:-foundation}
 case "$mode" in
-    foundation|wayland|window|spaces|xpc) ;;
-    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc]" >&2; exit 2 ;;
+    foundation|wayland|window|spaces|xpc|registry) ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
 trap 'rm -f -- "$tmp/window.o" "$tmp/window"; rmdir "$tmp"' EXIT
@@ -57,7 +57,14 @@ export DPREFIX=/home/guest/p DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland
 trap 'timeout -s KILL 6 darling shutdown </dev/null >/dev/null 2>&1 || :' EXIT
 args=(foundation)
 expected="PASS Foundation"
-if [[ $1 == xpc ]]; then
+if [[ $1 == registry ]]; then
+    # The guest shell selects the Intel launchservicesd on x86-64 hosts.
+    # It must start even when an ARM overlay replaces a Swift module.
+    timeout -s KILL 30 darling shell /System/Library/CoreServices/launchservicesd \
+        --register /System/Library/CoreServices/CoreTypes.bundle </dev/null
+    test -s "$DPREFIX/private/var/db/launchservices.db"
+    echo "PASS guest LaunchServices registration"
+elif [[ $1 == xpc ]]; then
     cat > "$HOME/echo.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -118,5 +125,5 @@ if [[ $1 == spaces ]]; then
     head restore.log
     grep -Fxq "PASS guest symbolic shortcut persisted across processes and restored" restore.log
 fi
-[[ $1 == foundation || $1 == xpc || $1 == spaces || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
+[[ $1 == foundation || $1 == registry || $1 == xpc || $1 == spaces || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
 GUEST

@@ -26,6 +26,8 @@ The display code is built directly from the project’s existing open-source Coc
 
 After `./build-contracts`, run `./frameworks/build` with the same environment. Use a fresh stage from these scripts. In particular, the base CoreGraphics library must be inside CoreGraphics.framework so NSBundle can find the Wayland backend. The build uses Swift 6.3.3 at `$MACNCHEEZ_ROOT/build/swift633/usr/bin/swift-frontend`, the pinned Swift and swift-foundation source submodules and the configured Darling SDK. Intel-only installations also need their original universal SwiftUI, ScreenCaptureKit, OpenAttributeGraph and swiftCoreAudio backups under `build`.
 
+The framework installer preserves existing Intel slices when adding or replacing ARM64 code. This matters when an ARM64 app asks an Intel guest service to read its bundle. Run `../arm64/check-guest registry` with the tested runtime selected to register CoreTypes with LaunchServices in a fresh prefix, verify its database and execute an ARM64 Foundation client.
+
 The script prints the tested runtime path. Select it for a single command with `MACNCHEEZ_ARM64_RUNTIME=/absolute/path/to/runtime ../arm64/check-guest wayland`. No app bundles, Apple SDKs or replacement operating systems are distributed. The runtime clone is for ARM64 guests. The desktop launcher still prefers the standard Intel runtime for universal apps.
 
 - The Objective-C test checks CoreLocation distance, contact change visitors, notification keys and local MetricKit diagnostic delivery. It supplies its own events. No system collector or contact sync service is included.

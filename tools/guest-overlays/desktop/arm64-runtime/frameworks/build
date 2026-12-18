@@ -82,20 +82,43 @@ done
 restore usr/lib/libOpenAttributeGraph.dylib OpenAttributeGraph
 restore usr/lib/swift/libswiftCoreAudio.dylib swiftCoreAudio
 
+# Guest daemons can run as Intel even when the foreground client is
+# ARM64. Keep the existing slices for those clients in the cloned stage.
+install_overlay() {
+    local source=$1 target=$2 output=merged-overlay
+    llvm-lipo "$source" -verify_arch arm64
+    if [[ -f $target ]] && llvm-lipo "$target" -verify_arch x86_64 2>/dev/null; then
+        if llvm-lipo "$target" -verify_arch arm64 2>/dev/null; then
+            llvm-lipo "$target" -replace arm64 "$source" -output "$output"
+        else
+            llvm-lipo -create "$target" "$source" -output "$output"
+        fi
+        llvm-lipo "$output" -verify_arch x86_64 arm64
+        install -m755 "$output" "$target"
+    else
+        install -Dm755 "$source" "$target"
+    fi
+}
+
 for name in _LocationEssentials MetricKit AppIntents WeatherKit; do
     folder=$guest$fw/$name.framework
-    mkdir -p "$folder/Versions/A"
-    install -m755 "$name" "$folder/Versions/A/"
+    install_overlay "$name" "$folder/Versions/A/$name"
     ln -sfn A "$folder/Versions/Current"
     ln -sfn "Versions/Current/$name" "$folder/$name"
 done
 for name in AVFoundation Contacts EventKit; do
-    install -m755 "$name" "Base$name" "$guest$fw/$name.framework/Versions/A/"
+    folder=$guest$fw/$name.framework/Versions/A
+    install_overlay "$name" "$folder/$name"
+    install -m755 "Base$name" "$folder/"
 done
-install -m755 Carbon CarbonBase "$guest$carbon/"
-install -m755 Symbols "$guest$fw/Symbols.framework/Versions/A/"
-install -Dm755 libdesktop.dylib "$guest/usr/lib/darling/libdesktop.dylib"
-install -m755 AppKitBaseSwift FoundationBaseSwift CoreGraphicsBaseSwift libswift*.dylib "$guest/usr/lib/swift/"
+install_overlay Carbon "$guest$carbon/Carbon"
+install -m755 CarbonBase "$guest$carbon/"
+install_overlay Symbols "$guest$fw/Symbols.framework/Versions/A/Symbols"
+install_overlay libdesktop.dylib "$guest/usr/lib/darling/libdesktop.dylib"
+install -m755 AppKitBaseSwift FoundationBaseSwift CoreGraphicsBaseSwift "$guest/usr/lib/swift/"
+for file in libswift*.dylib; do
+    install_overlay "$file" "$guest/usr/lib/swift/$file"
+done
 "${ld[@]}" -syslibroot "$guest" check.o ./MetricKit ./_LocationEssentials ./AVFoundation ./Contacts ./EventKit -o check
 "${ld[@]}" -syslibroot "$guest" -L"$rt/usr/lib/swift" -lswiftCore -lswiftCoreFoundation -framework CoreGraphics CheckGeometry.o TestGeometry.o ./libswiftCoreGraphics.dylib -o CheckGeometry
 "${ld[@]}" -syslibroot "$guest" test-desktop.o ./libswiftCoreGraphics.dylib -o CheckDesktop
