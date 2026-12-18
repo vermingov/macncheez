@@ -1,0 +1,77 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the Intel renderer used by WebKit's GPU helper in a disposable ARM64 stage.
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../../..")}
+core=$(realpath "${DARLING_SRC:-$root/build/roblox-mac/core}")
+out=$(realpath "${DARLING_BUILD:-$root/build/roblox-mac/out}")
+stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:?Choose a disposable ARM64 stage}")
+rt=$stage/opt/darling/libexec/darling
+lib=/System/Library/PrivateFrameworks/Onyx2D.framework/Versions/A/Onyx2D
+[[ "$stage" != "$(realpath -m "$root/runtime")" && "$stage" != "$(realpath -m "$root/runtime-arm64")" &&
+   $(realpath -e "$rt$lib") == "$rt$lib" && -x "$stage/contract-tests/check-web-files" ]] || exit 2
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+# Use the Cocotron revision from the runtime nightly, including its private headers.
+pin=5495983770a1afb53344d535ac9a8d4d8cfd0549
+git -C "$core/src/external/cocotron" archive "$pin" Onyx2D | tar -xf -
+patch -p1 --fuzz=0 --batch < "$here/color-cache.patch"
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+cc=(clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -DDEPLOYMENT_TARGET_MACOSX=1 -isystem "$core/src/include" -isystem "$core/framework-include"
+    -isystem "$core/framework-private-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+ld=(ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc -F"$rt/System/Library/Frameworks"
+    -framework Foundation -framework CoreFoundation)
+"${cc[@]}" -c "$here/check-color.m" -o check-color.o
+"${ld[@]}" -framework CoreGraphics -o check-color check-color.o
+mkdir obj
+sed -n '/^set(Onyx2D_sources/,/^)/p' Onyx2D/CMakeLists.txt | awk '$1~/^[A-Za-z].*\.m$/ {print "../Onyx2D/" $1}' > sources
+(
+    cd obj
+    xargs -a ../sources -n1 -P"${CMAKE_BUILD_PARALLEL_LEVEL:-3}" "${cc[@]}" -c \
+        -Wno-error=incompatible-pointer-types -Wno-deprecated-objc-isa-usage \
+        -DOBJC_OLD_DISPATCH_PROTOTYPES=1 -I../Onyx2D/include -I../Onyx2D -I.. \
+        -idirafter /usr/include -idirafter /usr/include/freetype2 \
+        -include math.h -include stdlib.h -include CoreFoundation/CoreFoundation.h -include Foundation/Foundation.h
+)
+"${ld[@]}" -dylib -framework ColorSync -lz "$rt"/usr/lib/native/lib{FreeType,fontconfig,jpeg,png,tiff,gif}.dylib \
+    -install_name "$lib" -compatibility_version 1 -current_version 0 -o Onyx2D.thin obj/*.o
+llvm-nm --arch=x86_64 -gjU "$rt$lib" | sort > before
+llvm-nm --arch=x86_64 -gjU Onyx2D.thin | sort > after
+cmp before after
+llvm-lipo "$rt$lib" -replace x86_64 Onyx2D.thin -output candidate
+uid=$(id -u)
+gid=$(id -g)
+for file in "$rt$lib" "$tmp/candidate"; do
+    exec 3<<<"guest:x:$uid:$gid:Guest:/home/guest:/bin/bash"
+    exec 4<<<"guest:x:$gid:"
+    exec 5<<<"$(dbus-uuidgen)"
+    timeout -s KILL 55 bwrap --die-with-parent --new-session --unshare-all --unshare-net \
+        --clearenv --setenv HOME /home/guest --setenv USER guest --setenv LOGNAME guest \
+        --setenv PATH /mnc/opt/darling/bin:/usr/bin:/bin --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
+        --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin \
+        --symlink usr/lib /lib --symlink usr/lib /lib64 --dir /etc \
+        --file 3 /etc/passwd --file 4 /etc/group --file 5 /etc/machine-id \
+        --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/fonts /etc/fonts \
+        --ro-bind /etc/dbus-1 /etc/dbus-1 --dir /etc/xdg --dir /var/tmp --dir /var/cache \
+        --proc /proc --dev /dev --tmpfs /tmp --dir /home/guest \
+        --perms 0700 --dir "/run/user/$uid" --ro-bind "$stage" /mnc \
+        --ro-bind "$tmp/check-color" /check-color --ro-bind "$file" "/mnc/opt/darling/libexec/darling$lib" \
+        --chdir /home/guest dbus-run-session -- bash -seu >"$(basename "$file").pixels" <<'GUEST'
+export DPREFIX=/home/guest/p DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland
+trap 'timeout -s KILL 6 darling shutdown </dev/null >/dev/null 2>&1 || :' EXIT
+darling exec /check-color </dev/null
+GUEST
+done
+cmp Onyx2D.pixels candidate.pixels
+test -s candidate.pixels
+temp=$(mktemp "$rt$lib.XXXXXXXX")
+install -m 755 candidate "$temp"
+mv -T "$temp" "$rt$lib"
+echo "PASS Intel renderer exports and converted pixels match the original"

@@ -1,0 +1,62 @@
+--- a/Onyx2D/O2Context_builtin.m
++++ b/Onyx2D/O2Context_builtin.m
+@@ -1179,0 +1180,31 @@
++    // Keep at most one previous large byte-backed image in this process.
++    // The byte reader expands exactly four byte channels to floats. Other
++    // readers (including HDR) cannot use this compact representation.
++    struct PriorImage {
++        O2ColorProfile src, dst;
++        size_t width, height;
++        uint8_t *storage;
++    };
++    static struct PriorImage prior;
++    // Parallel and recursive draws bypass a busy entry instead of waiting
++    // while the image provider supplies a row.
++    static unsigned char busy;
++    const size_t count = width * height;
++    BOOL reuse = NO;
++    BOOL keep = count >= 65536 && count <= 2 * 1024 * 1024 &&
++        image->_read_argb32f == O2ImageRead_ANY_to_argb8u_to_argb32f &&
++        !__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE);
++    if (keep) {
++        if (!prior.storage || prior.width != width || prior.height != height) {
++            free(prior.storage);
++            prior.storage = malloc(count * 8);
++            prior.width = width;
++            prior.height = height;
++        } else if (!memcmp(&prior.src, &imageProfile, sizeof(imageProfile)) &&
++                   !memcmp(&prior.dst, &surfaceProfile, sizeof(surfaceProfile))) {
++            reuse = YES;
++        }
++        // Never allow an interrupted conversion to be used as a complete one.
++        prior.height = 0;
++    }
++
+@@ -1185,0 +1217,18 @@
++        if (keep && prior.storage) {
++            uint8_t *before = prior.storage + y * width * 4;
++            uint8_t *after = before + count * 4;
++            // Each component is a byte divided by 255, possibly clamped to
++            // another such component. Scaling and rounding restores it exactly.
++            for (size_t x = 0; x < width; ++x) {
++                out[4 * x] = (uint8_t)(row[x].r * 255.f + 0.5f);
++                out[4 * x + 1] = (uint8_t)(row[x].g * 255.f + 0.5f);
++                out[4 * x + 2] = (uint8_t)(row[x].b * 255.f + 0.5f);
++                out[4 * x + 3] = (uint8_t)(row[x].a * 255.f + 0.5f);
++            }
++            if (reuse && !memcmp(before, out, width * 4)) {
++                memcpy(out, after, width * 4);
++                continue;
++            }
++            memcpy(before, out, width * 4);
++        }
++
+@@ -1201,0 +1251,8 @@
++        if (keep && prior.storage)
++            memcpy(prior.storage + (count + y * width) * 4, bytes + y * width * 4, width * 4);
++    }
++    if (keep) {
++        prior.src = imageProfile;
++        prior.dst = surfaceProfile;
++        prior.height = height;
++        __atomic_clear(&busy, __ATOMIC_RELEASE);
