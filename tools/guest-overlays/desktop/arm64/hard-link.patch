@@ -1,0 +1,10 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1431,0 +1432 @@
++	case 37: // linkat
+@@ -1433 +1434 @@
+-		// Copy both guest paths before starting the atomic replacement.
++		// Resolve both guest strings before changing a directory entry.
+@@ -1439,0 +1441,2 @@
++		if (x[8] == 37)
++			return io_result(syscall(SYS_linkat, (int)x[0], from, (int)x[2], to, (int)x[4]));

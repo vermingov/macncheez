@@ -57,6 +57,8 @@ The guest event loop uses Linux [pselect6](https://man7.org/linux/man-pages/man2
 
 The [Spaces checks](../arm64-runtime/spaces/) exercise the file operations used to save guest symbolic shortcut preferences. The translator uses the AArch64 Linux syscall numbers in `asm-generic/unistd.h`, copies paths via the guest VM and propagates host errors from [file synchronization](https://man7.org/linux/man-pages/man2/fsync.2.html) and [atomic rename](https://man7.org/linux/man-pages/man2/rename.2.html). Run these checks against the separate framework clone.
 
+The ARM64 bridge forwards [hard links](https://man7.org/linux/man-pages/man2/link.2.html) with the guest’s directory descriptors. The start test checks matching device and inode numbers, preserves an existing destination and verifies that the surviving name sees writes after unlink.
+
 The VM accepts [read-ahead advice](https://man7.org/linux/man-pages/man2/madvise.2.html) on guest mappings. It checks the complete page range before forwarding normal, random, sequential and will-need hints. The ARM64 VM test checks that these hints preserve fork exclusions. The guest check reads a small file through a private mapping after closing the descriptor.
 
 The translator forwards [utimensat](https://man7.org/linux/man-pages/man2/utimensat.2.html) and [statx](https://man7.org/linux/man-pages/man2/statx.2.html) on Linux hosts with the statx UAPI. The file test covers changing times by name and by descriptor, then reading metadata after unlink.
