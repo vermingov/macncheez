@@ -57,6 +57,8 @@ The guest event loop uses Linux [pselect6](https://man7.org/linux/man-pages/man2
 
 The [Spaces checks](../arm64-runtime/spaces/) exercise the file operations used to save guest symbolic shortcut preferences. The translator uses the AArch64 Linux syscall numbers in `asm-generic/unistd.h`, copies paths via the guest VM and propagates host errors from [file synchronization](https://man7.org/linux/man-pages/man2/fsync.2.html) and [atomic rename](https://man7.org/linux/man-pages/man2/rename.2.html). Run these checks against the separate framework clone.
 
+The ARM64 loader forwards [chdir and fchdir](https://man7.org/linux/man-pages/man2/chdir.2.html) after guest path resolution. Run `../arm64-runtime/services/check-loop` to check failed directory changes, restore a directory by descriptor and start a child with its own working directory.
+
 ### Guest workspace and audio checks
 
 After building the [ARM64 services](../arm64-runtime/services/) with `build-window`, run `./check-guest workspace` and `./check-guest audio`. The workspace test checks stable snapshots and observes a child start and exit. It holds the child on a pipe until the parent observes it.

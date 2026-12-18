@@ -1,0 +1,13 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1444,0 +1445,10 @@
++	case 49: { // chdir
++		// libsystem_kernel has resolved the guest path through vchroot.
++		char path[PATH_MAX];
++		int error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
++		if (error)
++			return error;
++		return io_result(syscall(SYS_chdir, path));
++	}
++	case 50: // fchdir
++		return io_result(syscall(SYS_fchdir, (int)x[0]));
