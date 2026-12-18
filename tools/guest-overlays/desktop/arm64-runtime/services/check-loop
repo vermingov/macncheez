@@ -6,7 +6,7 @@ ulimit -c 0
 here=$(dirname "$(realpath "$0")")
 source "$here/common"
 export DPREFIX=$PWD/test
-for name in start loop suspend socket fs lock mode directory; do
+for name in start loop suspend socket fs lock mode directory linux; do
     includes=()
     args=()
     if [[ $name == start ]]; then args=(first "" last); fi

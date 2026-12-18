@@ -1,0 +1,44 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1303,0 +1304,15 @@
++static long guest_affinity(pid_t pid, unsigned int size, uintptr_t destination)
++{
++	// Both Linux LP64 ABIs use little-endian arrays of 64-bit words.
++	// Keep the kernel's size/alignment checks and raw byte count. Bound
++	// the temporary to 65536 CPUs even for an oversized caller buffer.
++	uint64_t mask[1024];
++	if (size % sizeof(mask[0]))
++		return -EINVAL;
++	long n = io_result(syscall(SYS_sched_getaffinity, pid,
++		size < sizeof(mask) ? size : sizeof(mask), mask));
++	if (n > 0 && !emu_arm64_vm_write(&guest_vm, destination, mask, (size_t)n))
++		return -EFAULT;
++	return n;
++}
++
+@@ -1559,0 +1575 @@
++	case 101: // nanosleep
+@@ -1560,0 +1577,7 @@
++		// Linux nanosleep is relative to CLOCK_MONOTONIC and uses the
++		// first two arguments. Absolute sleeps never return a remainder.
++		const bool basic = x[8] == 101;
++		const int clock_id = basic ? CLOCK_MONOTONIC : (int)x[0];
++		const int flags = basic ? 0 : (int)x[1];
++		uintptr_t request = basic ? x[0] : x[2];
++		uintptr_t remainder = flags & TIMER_ABSTIME ? 0 : (basic ? x[1] : x[3]);
+@@ -1562 +1585 @@
+-		if (!emu_arm64_vm_read(&guest_vm, x[2], &duration, sizeof(duration), false))
++		if (!emu_arm64_vm_read(&guest_vm, request, &duration, sizeof(duration), false))
+@@ -1564,5 +1587,4 @@
+-		const bool relative = !(x[1] & TIMER_ABSTIME);
+-		long result = io_result(syscall(SYS_clock_nanosleep, (int)x[0], (int)x[1],
+-			&duration, relative && x[3] ? &remaining : NULL));
+-		if (result == -EINTR && relative && x[3] &&
+-			!emu_arm64_vm_write(&guest_vm, x[3], &remaining, sizeof(remaining)))
++		long result = io_result(syscall(SYS_clock_nanosleep, clock_id, flags,
++			&duration, remainder ? &remaining : NULL));
++		if (result == -EINTR && remainder &&
++			!emu_arm64_vm_write(&guest_vm, remainder, &remaining, sizeof(remaining)))
+@@ -1571,0 +1594,2 @@
++	case 123: // sched_getaffinity
++		return guest_affinity((pid_t)x[0], (unsigned int)x[1], x[2]);
