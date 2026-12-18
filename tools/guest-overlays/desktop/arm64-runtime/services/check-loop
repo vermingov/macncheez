@@ -6,8 +6,10 @@ ulimit -c 0
 here=$(dirname "$(realpath "$0")")
 source "$here/common"
 export DPREFIX=$PWD/test
-for name in loop suspend socket fs lock mode; do
+for name in start loop suspend socket fs lock mode; do
     includes=()
+    args=()
+    if [[ $name == start ]]; then args=(first "" last); fi
     libs=()
     if [[ $name == fs ]]; then
         includes=(-I"$core/src/frameworks/CoreServices/include")
@@ -15,5 +17,5 @@ for name in loop suspend socket fs lock mode; do
     fi
     "${cc[@]}" "${includes[@]}" -c "$here/check-$name.m" -o "check-$name.o"
     "${ld[@]}" "${libs[@]}" "check-$name.o" -o "$stage/contract-tests/check-$name"
-    timeout -k 2 25 "$cmd" exec "$stage/contract-tests/check-$name" </dev/null
+    timeout -k 2 25 "$cmd" exec "$stage/contract-tests/check-$name" "${args[@]}" </dev/null
 done

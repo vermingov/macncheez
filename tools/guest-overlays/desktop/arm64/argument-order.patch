@@ -1,0 +1,8 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -177 +177,4 @@
+-	for (size_t i = 0; i < count; ++i) {
++	// The guest stack grows downward. Place the last string first so the
++	// writable argument range starts at argv[0] and ends after argv[argc-1].
++	for (size_t i = count; i > 0;) {
++		--i;
