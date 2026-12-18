@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+path=$fw/QuartzCore.framework/Versions/A
+"${cc[@]}" -c "$here/AnimationRate.m" -o AnimationRate.o
+"${cc[@]}" -c "$here/check-animation.m" -o check-animation.o
+prepare "$path" QuartzCore
+"${ld[@]}" -dylib -install_name "$path/QuartzCore" -compatibility_version 1.2 -current_version 1.11 \
+    AnimationRate.o -reexport_library BaseQuartzCore -o QuartzCore
+publish "$path" QuartzCore
+"${ld[@]}" check-animation.o -framework QuartzCore -o "$stage/contract-tests/check-animation"
+shutdown
+export DPREFIX=$PWD/test
+timeout -k 2 30 "$cmd" exec "$stage/contract-tests/check-animation" </dev/null

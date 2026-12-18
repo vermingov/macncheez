@@ -12,6 +12,11 @@ static const unsigned char sourceBytes[] = {
 #embed "MediaFallback.js"
 };
 
+extern BOOL MCUsesSoftwarePresentation(void);
+static const unsigned char frameBytes[] = {
+#embed "SoftwareFrames.js"
+};
+
 @interface WKUserScript : NSObject
 - (instancetype)initWithSource:(NSString *)source injectionTime:(NSInteger)time forMainFrameOnly:(BOOL)main;
 @property(readonly) NSString *source;
@@ -26,6 +31,15 @@ static const unsigned char sourceBytes[] = {
 @interface WKWebView : NSObject
 - (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)config;
 @end
+static void installScript(WKUserContentController *controller, const unsigned char *bytes, NSUInteger length) {
+    NSString *source = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    for (WKUserScript *script in controller.userScripts) {
+        if ([script.source isEqualToString:source]) return;
+    }
+    WKUserScript *script = [[WKUserScript alloc] initWithSource:source injectionTime:0 forMainFrameOnly:NO];
+    [controller addUserScript:script];
+}
+
 @implementation WKWebView (MediaFallback)
 + (void)load {
     method_exchangeImplementations(class_getInstanceMethod(self, @selector(initWithFrame:configuration:)),
@@ -33,18 +47,9 @@ static const unsigned char sourceBytes[] = {
 }
 - (instancetype)initWithMediaFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)config {
     WKUserContentController *controller = config.userContentController;
-    NSString *mediaFallback = [[NSString alloc] initWithBytes:sourceBytes length:sizeof(sourceBytes)
-                                                    encoding:NSUTF8StringEncoding];
-    BOOL installed = NO;
-    for (WKUserScript *script in controller.userScripts) {
-        if ([script.source isEqualToString:mediaFallback]) {
-            installed = YES;
-            break;
-        }
-    }
-    if (!installed && controller) {
-        WKUserScript *script = [[WKUserScript alloc] initWithSource:mediaFallback injectionTime:0 forMainFrameOnly:NO];
-        [controller addUserScript:script];
+    if (controller) {
+        installScript(controller, sourceBytes, sizeof(sourceBytes));
+        if (MCUsesSoftwarePresentation()) installScript(controller, frameBytes, sizeof(frameBytes));
     }
     return [self initWithMediaFrame:frame configuration:config];
 }

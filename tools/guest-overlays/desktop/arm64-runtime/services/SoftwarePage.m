@@ -65,12 +65,16 @@
 }
 @end
 
+BOOL MCUsesSoftwarePresentation(void) {
+    const char *mode = getenv("MACNCHEEZ_WEBKIT_SOFTWARE_PRESENTATION");
+    const char *backend = getenv("DARLING_APPKIT_BACKEND");
+    return mode ? !strcmp(mode, "1") : (backend && !strcmp(backend, "wayland"));
+}
+
 static const char pageKey;
 @implementation WKWebView (SoftwarePresentation)
 + (void)load {
-    const char *mode = getenv("MACNCHEEZ_WEBKIT_SOFTWARE_PRESENTATION");
-    const char *backend = getenv("DARLING_APPKIT_BACKEND");
-    if (mode ? strcmp(mode, "1") : (!backend || strcmp(backend, "wayland"))) return;
+    if (!MCUsesSoftwarePresentation()) return;
     method_exchangeImplementations(class_getInstanceMethod(self, @selector(viewDidMoveToWindow)),
                                    class_getInstanceMethod(self, @selector(mc_pageMovedToWindow)));
 }
