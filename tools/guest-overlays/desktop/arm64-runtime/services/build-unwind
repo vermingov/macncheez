@@ -14,8 +14,10 @@ uw="$PWD/uw/libunwind"
 patch --batch --fuzz=0 --directory="$uw" -p1 < "$here/async-frame.patch"
 args=("${cc[@]:1}" -O0 -fno-objc-arc -fno-exceptions -funwind-tables -D_LIBUNWIND_IS_NATIVE_ONLY -D__DARWIN_UNIX03 -I"$uw/src" -I"$uw/include" -Wno-unused-command-line-argument)
 objects=()
-for source in libunwind.cpp Unwind-EHABI.cpp Unwind-seh.cpp Unwind_AppleExtras.cpp \
-              UnwindLevel1.c UnwindLevel1-gcc-ext.c Unwind-sjlj.c \
+# The EHABI, SEH, sjlj and AppleExtras units are empty for this target.
+# Linking them adds a second compact-unwind record (encoding 0) at the
+# address of _Unwind_RaiseException with some versions of ld64.lld.
+for source in libunwind.cpp UnwindLevel1.c UnwindLevel1-gcc-ext.c \
               UnwindRegistersRestore.S UnwindRegistersSave.S; do
     extra=()
     if [[ $source == *.cpp ]]; then extra=(-std=c++17 -nostdinc++ -fno-rtti); fi
@@ -34,3 +36,6 @@ mv -T "$rt$path.new" "$rt$path"
 "${ld[@]}" -L"$rt/usr/lib/system" -lunwind uw/check.o -o "$stage/contract-tests/check-unwind"
 export DPREFIX=$PWD/test
 timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-unwind" </dev/null
+"${cc[@]}" -c "$here/check-exception.m" -o uw/exception.o
+"${ld[@]}" uw/exception.o -o "$stage/contract-tests/check-exception"
+timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-exception" </dev/null
