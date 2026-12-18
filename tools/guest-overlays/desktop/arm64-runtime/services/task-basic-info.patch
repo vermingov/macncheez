@@ -1,0 +1,12 @@
+--- a/duct-tape/src/task.c
++++ b/duct-tape/src/task.c
+@@ -785,0 +786,9 @@
++#if defined(__x86_64__) && !defined(TASK_BASIC_INFO_64_2)
++	// ARM64 task clients send flavor 18. The wire layout is identical to
++	// x86-64 flavor 5 (4-byte packing). Use the same task and count checks.
++	_Static_assert(sizeof(struct task_basic_info_64) == 40, "task basic info ABI");
++	_Static_assert(__builtin_offsetof(struct task_basic_info_64, resident_size) == 12, "resident size ABI");
++	if (flavor == 18)
++		flavor = TASK_BASIC_INFO_64;
++#endif
++

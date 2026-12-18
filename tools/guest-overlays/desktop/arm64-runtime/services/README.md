@@ -20,6 +20,7 @@ git -C "$parent/dserver" checkout --detach fa60f1b016212ee6a52c496978646a6ef7f78
 git clone https://github.com/dlbeer/quirc.git "$parent/quirc"
 git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c850
 
+./build-server
 ./check-loop && ./build-unwind
 ./build-task && ./build-window && ./check-graphics
 ./build-png && ./build-tiff && ./build-fonts
@@ -31,10 +32,13 @@ git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c85
 ../../arm64/check-guest spaces
 ```
 
+On an x86-64 host, `build-server` uses the nightly's [darlingserver source](https://github.com/darlinghq/darlingserver/tree/9c2961161eafddbc1bd092145810668c4539a79d) in `$DARLING_SRC/src/external/darlingserver`. It needs the configured nightly build with `build-mig`, `migcom`, `rtsig.h` and generated RPC headers, plus the OpenSSL 3 and libxml2 development files. This is separate from the newer launch requirement headers used by `build-task`. Stop guest apps before rebuilding. The script compares the generated RPC header with the loader build and installs the server only inside the disposable stage. It restores the previous executable if the guest check fails.
+
 The window check starts a private Sway compositor and requires both an AppKit visibility result and a mapped window. The XPC check uses guest launchd and a separate service process. The Vision fixture decodes the same QR payload through CGImage and two file formats. No account or network is needed for these checks after fetching sources.
 
 ## Coverage and limitations
 
+- The server handles the [ARM64 basic task information flavor](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/task_info.h) with the existing 64-bit task counters. Both layouts use ten 32-bit words. The check queries the current guest task with a short buffer, the legacy flavor and the current Mach flavor. Memory totals reflect the translated process, including its translator.
 - [Foundation process working directories](https://developer.apple.com/documentation/foundation/process/currentdirectorypath) support resetting the URL to inherit the parent directory. Initialize the pinned src/external/foundation submodule before building. The ARM64 task overlay uses one waitpid thread per child to report termination and wake run loops. This costs a thread per concurrent child. The prebuilt kernel can still return EBADF when registering EVFILT_PROC after a child exits. This check covers both captured output and delivery of a nonzero exit to a termination handler.
 - AppKit keeps the last presented buffer while a visible window is being resized. The readiness callback balances the flush hold. There is no live frame to hold on a hidden window. See the [open WebKit caller](https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKit/UIProcess/API/mac/WKWebViewMac.mm#L153) and the [completion path](https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKit/UIProcess/API/Cocoa/WKWebView.mm#L2088). The check covers a missing snapshot, multiple holds, repeated completion and cancellation.
 - Thread suspension uses the reserved Darling signal. The guest handler must run before Linux restarts a blocking call. The loop checks cover a suspended lock waiter and a suspended pipe reader. Absolute futex deadlines are preserved. Socket interruptions and relative timed waits can still return EINTR.

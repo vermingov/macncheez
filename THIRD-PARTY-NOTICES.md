@@ -255,6 +255,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
 
+## MacnCheez ARM64 runtime overlays
+
+- The separate loader build uses [Darling Dynarmic](https://github.com/darlinghq/dynarmic/tree/c67ac6f4017c57b5c92beb63ac1bfdd32a15cb30). The optional fast dispatch build patches a staged copy of the x86-64 emitter to check pending halt requests. See the Dynarmic licenses above.
+- The task information overlay targets [darlingserver](https://github.com/darlinghq/darlingserver/tree/9c2961161eafddbc1bd092145810668c4539a79d), copyright 2021 Darling developers, GPL-3.0-or-later. The server checkout retains the XNU license and notices under `duct-tape/xnu`. The overlay changes the server's own task dispatch.
+
 ## MacnCheez experimental ARM64 graphics stack
 
 The scripts under `tools/guest-overlays/desktop/arm64-runtime/services` take separate checkouts. No prebuilt libraries are included in this repository. Retain the accompanying notices when distributing a stage.

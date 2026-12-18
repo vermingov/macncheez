@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+srv=$core/src/external/darlingserver
+pin=9c2961161eafddbc1bd092145810668c4539a79d
+[[ $(uname -m) == x86_64 && $(git -C "$srv" rev-parse HEAD) == "$pin" ]]
+[[ -x $out/build-mig && -x $out/src/external/bootstrap_cmds/migcom ]]
+grep -Fxq '#define GIT_COMMIT_HASH "fdb097292d"' "$out/src/include/darling-config.h"
+git -C "$srv" diff --quiet "$pin" -- duct-tape/xnu
+scratch=$(mktemp -d "$work/server.XXXXXXXX")
+trap 'shutdown; find "$scratch" -xdev -depth -delete' EXIT
+mkdir "$scratch/server"
+git -C "$srv" archive "$pin" -- . ':!duct-tape/xnu' | tar xf - -C "$scratch/server"
+ln -s "$srv/duct-tape/xnu" "$scratch/server/duct-tape/xnu"
+patch --directory="$scratch/server" --batch --fuzz=0 -p1 < "$here/task-basic-info.patch"
+cp "$here/server.cmake" "$scratch/CMakeLists.txt"
+cmake -G Ninja -S "$scratch" -B "$scratch/out" -DDARLING_SRC="$core" -DDARLING_BUILD="$out" \
+    -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+cmake --build "$scratch/out" --target darlingserver --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
+cmp "$scratch/out/server/include/darlingserver/rpc.h" "$out/src/external/darlingserver/include/darlingserver/rpc.h"
+"${cc[@]}" -c "$here/check-task-info.m" -o task-info.o
+"${ld[@]}" task-info.o -o "$stage/contract-tests/check-task-info"
+export DPREFIX=$PWD/test
+shutdown
+target=$stage/opt/darling/bin/darlingserver
+[[ -x $target && $(realpath "$target") == "$target" ]]
+install -m755 "$scratch/out/server/darlingserver" "$scratch/checked"
+cp -p "$target" "$scratch/original"
+mv -T "$scratch/checked" "$target"
+if ! timeout -k 2 25 "$cmd" exec "$stage/contract-tests/check-task-info" </dev/null; then
+    shutdown
+    mv -T "$scratch/original" "$target"
+    exit 1
+fi
