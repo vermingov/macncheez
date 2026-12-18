@@ -78,14 +78,15 @@
 +	case 210: // shutdown
 +		return io_result(shutdown((int)x[0], (int)x[1]));
 +	case 208: // setsockopt
-@@ -1547,0 +1619,6 @@
+@@ -1547,0 +1619,7 @@
 +		case SO_DOMAIN:
 +		case SO_PROTOCOL:
 +		case SO_REUSEADDR:
 +		case SO_REUSEPORT:
 +		case SO_KEEPALIVE:
 +		case SO_BROADCAST:
-@@ -1559,0 +1637,7 @@
++		case SO_OOBINLINE:
+@@ -1559,0 +1638,7 @@
 +		if (x[8] == 208) {
 +			if ((int)x[4] < (int)sizeof(value))
 +				return -EINVAL;

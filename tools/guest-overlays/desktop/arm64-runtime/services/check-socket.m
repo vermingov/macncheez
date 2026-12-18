@@ -26,6 +26,12 @@ int main(void) {
         ioctl(client, FIONBIO, &no) || (fcntl(client, F_GETFL) & O_NONBLOCK))
         return 11;
     fprintf(stderr, "PASS descriptor close-on-exec and nonblocking switches\n");
+    if (setsockopt(client, SOL_SOCKET, SO_OOBINLINE, &yes, sizeof(yes))) return 12;
+    int inlineData = 0;
+    socklen_t size = sizeof(inlineData);
+    if (getsockopt(client, SOL_SOCKET, SO_OOBINLINE, &inlineData, &size) ||
+        size != sizeof(inlineData) || !inlineData)
+        return 13;
     if (setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes))) {
         perror("setsockopt");
         return 2;
