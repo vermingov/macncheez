@@ -78,8 +78,16 @@ try:
     move(*pos)
     wait(350)
     assert icon.level == 1 and not icon.ticking, (pos, icon.level)
+    icons = list(desktop.dock_icons.values())
+    neighbor = icons[icons.index(icon) + 1]
+    assert 0 < neighbor.level < icon.level and not neighbor.ticking
+    initial = neighbor.level
+    move(pos[0] + icon.get_allocated_width() - 20, pos[1])
+    wait(350)
+    assert initial < neighbor.level < icon.level == 1
     move(10, 70)
     wait(320)
+    assert neighbor.level == 0 and not neighbor.ticking
     assert icon.level == 0 and not icon.ticking
     icon.bounce()
     wait(180)
@@ -91,7 +99,7 @@ try:
     move(*pos)
     wait(150)
     assert not icon.ticking and icon.level == icon.lift == 0
-    print("PASS  Dock hover, launch, idle and Reduce Motion")
+    print("PASS  Dock magnification across neighboring icons, launch, idle and Reduce Motion")
 
     desktop.toggle_launcher()
     wait(300)

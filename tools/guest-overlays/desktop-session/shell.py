@@ -134,7 +134,7 @@ def hand(widget):
 class DockIcon(Gtk.DrawingArea):
     # Grow into the existing padding. Neither the hit boxes nor the compositor's
     # reserved work area should move underneath an approaching pointer.
-    def __init__(self, key, source, size, trigger):
+    def __init__(self, key, source, size, trigger, row_icons):
         super().__init__()
         self.size = size
         self.pixbuf = icon(key, source, size + 12)
@@ -144,9 +144,13 @@ class DockIcon(Gtk.DrawingArea):
         self.ticking = False
         self.connect("draw", self.paint)
         hand(trigger)
-        trigger.connect("enter-notify-event", self.hover, 1)
-        trigger.connect("leave-notify-event", self.hover, 0)
-        trigger.connect("drag-begin", self.hover, 0)
+        index = len(row_icons)
+        row_icons.append(self)
+        trigger.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+        for signal in ("enter-notify-event", "motion-notify-event"):
+            trigger.connect(signal, self.hover, row_icons, index)
+        for signal in ("leave-notify-event", "drag-begin"):
+            trigger.connect(signal, self.hover, row_icons, None)
 
     def animate(self):
         if not self.ticking:
@@ -154,9 +158,21 @@ class DockIcon(Gtk.DrawingArea):
             self.last = GLib.get_monotonic_time()
             self.add_tick_callback(self.step)
 
-    def hover(self, _, event, target):
-        self.target = target
-        self.animate()
+    @staticmethod
+    def hover(trigger, event, icons, index):
+        # Measure in tile widths. The same pointer location gives the same
+        # profile on both sides of the boundary between two buttons.
+        if index is not None:
+            center = index + event.x / max(1, trigger.get_allocated_width()) - 0.5
+        for position, item in enumerate(icons):
+            target = 0
+            if index is not None:
+                distance = abs(position - center)
+                phase = min(1, max(0, (distance - 0.35) / 1.3))
+                target = (1 + math.cos(math.pi * phase)) / 2
+            if item.target != target:
+                item.target = target
+                item.animate()
         return False
 
     def bounce(self):
@@ -932,6 +948,7 @@ class Desktop:
         row = box()
         row.set_name("dock")
         self.dock_icons = {}
+        row_icons = []
         if self.prefs["dark"]:
             style(row, "dark")
         for key in pins + extra:
@@ -940,7 +957,7 @@ class Desktop:
             app = self.apps[key]
             tile = box(True)
             trigger = button(tile, lambda k=key: self.open(k), tip=app.name)
-            self.dock_icons[key] = add(tile, DockIcon(key, app.icon, size, trigger))
+            self.dock_icons[key] = add(tile, DockIcon(key, app.icon, size, trigger, row_icons))
             dot = style(Gtk.Box(halign=Gtk.Align.CENTER), "dot")
             if key in active:
                 style(dot, "active")
@@ -953,7 +970,7 @@ class Desktop:
         ]:
             tile = box(True)
             trigger = style(Gtk.Button(), "flat")
-            add(tile, DockIcon(key, "", size, trigger))
+            add(tile, DockIcon(key, "", size, trigger, row_icons))
             add(tile, style(Gtk.Box(halign=Gtk.Align.CENTER), "dot"))
             trigger.set_tooltip_text(name)
             trigger.add(tile)
