@@ -1,0 +1,34 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -31,0 +32,2 @@
++#include <sys/prctl.h>
++#include <sys/utsname.h>
+@@ -1634,0 +1637,25 @@
++	case 160: { // uname
++		// Darling's Linux ABI uses six 65-byte fields. Leave the host
++		// kernel's answer intact for the guest's own platform layer.
++		_Static_assert(sizeof(struct utsname) == 6 * 65, "Linux utsname layout");
++		struct utsname info = {0};
++		long result = io_result(uname(&info));
++		if (!result && !emu_arm64_vm_write(&guest_vm, x[0], &info, sizeof(info)))
++			return -EFAULT;
++		return result;
++	}
++	case 167: { // prctl: only the calling thread's name
++		char name[16] = {0};
++		if (x[0] == PR_SET_NAME) {
++			int error = emu_arm64_vm_read_string(&guest_vm, x[1], name, sizeof(name) - 1);
++			if (error && error != -ENAMETOOLONG)
++				return error;
++			return io_result(prctl(PR_SET_NAME, name, 0UL, 0UL, 0UL));
++		}
++		if (x[0] != PR_GET_NAME)
++			return -ENOSYS;
++		long result = io_result(prctl(PR_GET_NAME, name, 0UL, 0UL, 0UL));
++		if (!result && !emu_arm64_vm_write(&guest_vm, x[1], name, sizeof(name)))
++			return -EFAULT;
++		return result;
++	}
+@@ -1660,0 +1688,2 @@
++	case 173: // getppid
++		return getppid();

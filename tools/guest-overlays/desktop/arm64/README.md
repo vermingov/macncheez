@@ -59,6 +59,8 @@ The [Spaces checks](../arm64-runtime/spaces/) exercise the file operations used 
 
 The translator forwards [utimensat](https://man7.org/linux/man-pages/man2/utimensat.2.html) and [statx](https://man7.org/linux/man-pages/man2/statx.2.html) on Linux hosts with the statx UAPI. The file test covers changing times by name and by descriptor, then reading metadata after unlink.
 
+The Linux process interface supplies [parent process IDs](https://man7.org/linux/man-pages/man2/getpid.2.html), [host kernel information](https://man7.org/linux/man-pages/man2/uname.2.html) and the calling thread’s [name](https://man7.org/linux/man-pages/man2/PR_SET_NAME.2const.html). The thread name is limited to 15 bytes plus a terminator. Other prctl operations remain unsupported.
+
 The ARM64 loader implements both Linux [nanosleep](https://man7.org/linux/man-pages/man2/nanosleep.2.html) and clock-based sleeps. [CPU affinity queries](https://man7.org/linux/man-pages/man2/sched_getaffinity.2.html) return the Linux mask and byte count for the selected thread. The scheduler check in `check-loop` tests the raw guest ABI, including failures and a short relative sleep.
 
 The ARM64 loader forwards [chdir and fchdir](https://man7.org/linux/man-pages/man2/chdir.2.html) after guest path resolution. Run `../arm64-runtime/services/check-loop` to check failed directory changes, restore a directory by descriptor and start a child with its own working directory.

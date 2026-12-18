@@ -57,6 +57,23 @@ static int timestamps(void) {
     return 0;
 }
 
+static int identity(void) {
+    enum { linux_uname = 160, linux_prctl = 167, parent_pid = 173, set_name = 15, get_name = 16 };
+    char fields[6][65] = {0};
+    if (linux_call(parent_pid, 0, 0, 0) <= 0 ||
+        linux_call(linux_uname, (long)fields, 0, 0) || strcmp(fields[0], "Linux")) return 16;
+    char previous[16], name[16];
+    if (linux_call(linux_prctl, get_name, (long)previous, 0) ||
+        linux_call(linux_prctl, set_name, (long)"thread-1234567890", 0) ||
+        linux_call(linux_prctl, get_name, (long)name, 0) ||
+        linux_call(linux_prctl, set_name, (long)previous, 0) ||
+        memcmp(name, "thread-12345678", 16)) return 17;
+    if (linux_call(linux_prctl, set_name, 0, 0) != -14 ||
+        linux_call(linux_prctl, get_name, 0, 0) != -14) return 18;
+    puts("PASS parent process, host kernel information and thread name round trip");
+    return 0;
+}
+
 int main(void) {
     // asm-generic/unistd.h and asm-generic/errno-base.h, not Darwin errno.
     enum { sleep_relative = 101, get_affinity = 123, bad_address = 14, invalid = 22 };
@@ -87,5 +104,6 @@ int main(void) {
     if (linux_call(get_affinity, 0, 1, (long)mask) != -invalid ||
         linux_call(get_affinity, 0, sizeof(mask), 0) != -bad_address) return 8;
     printf("PASS Linux affinity mask and byte count (%d available CPUs)\n", count);
-    return timestamps();
+    int error = timestamps();
+    return error ? error : identity();
 }
