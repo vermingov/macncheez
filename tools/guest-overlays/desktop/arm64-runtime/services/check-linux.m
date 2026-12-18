@@ -5,15 +5,56 @@
 #include <stdio.h>
 #include <time.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/time.h>
+#include <sys/stat.h>
 #include <string.h>
 
-static long linux_call(long number, long a, long b, long c) {
+static long linux_call5(long number, long a, long b, long c, long d, long e) {
     register long x0 __asm__("x0") = a;
     register long x1 __asm__("x1") = b;
     register long x2 __asm__("x2") = c;
+    register long x3 __asm__("x3") = d;
+    register long x4 __asm__("x4") = e;
     register long x8 __asm__("x8") = number;
-    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x8) : "memory", "cc");
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8) : "memory", "cc");
     return x0;
+}
+
+static long linux_call(long number, long a, long b, long c) {
+    return linux_call5(number, a, b, c, 0, 0);
+}
+
+static int timestamps(void) {
+    char path[] = "/tmp/mnc-timestamps.XXXXXX";
+    int fd = mkstemp(path);
+    if (fd < 0) return 10;
+    struct timeval times[2] = {{1700000000, 0}, {1700000001, 0}};
+    struct stat status;
+    if (utimes(path, times) || fstat(fd, &status) || status.st_mtime != times[1].tv_sec) {
+        perror("utimes");
+        return 11;
+    }
+    times[1].tv_sec++;
+    if (futimes(fd, times) || stat(path, &status) || status.st_mtime != times[1].tv_sec) return 12;
+
+    // Linux statx has the same 256-byte layout on both LP64 architectures.
+    // Ask for mtime via a descriptor after removing its name.
+    if (unlink(path)) return 13;
+    enum { stat_extended = 291, empty_path = 0x1000, mtime = 0x40 };
+    struct {
+        uint32_t mask;
+        unsigned char before_mtime[108];
+        int64_t seconds;
+        unsigned char tail[136];
+    } buffer = {0};
+    if (linux_call5(stat_extended, fd, (long)"", empty_path, mtime, (long)&buffer) ||
+        !(buffer.mask & mtime) || buffer.seconds != times[1].tv_sec) return 14;
+    if (linux_call5(stat_extended, fd, (long)"", empty_path, mtime, 0) != -14) return 15;
+    close(fd);
+    puts("PASS file timestamps by path and descriptor and Linux statx after unlink");
+    return 0;
 }
 
 int main(void) {
@@ -46,5 +87,5 @@ int main(void) {
     if (linux_call(get_affinity, 0, 1, (long)mask) != -invalid ||
         linux_call(get_affinity, 0, sizeof(mask), 0) != -bad_address) return 8;
     printf("PASS Linux affinity mask and byte count (%d available CPUs)\n", count);
-    return 0;
+    return timestamps();
 }

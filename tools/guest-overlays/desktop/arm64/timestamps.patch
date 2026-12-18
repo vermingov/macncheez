@@ -1,0 +1,39 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1542,0 +1543,15 @@
++	case 88: { // utimensat
++		// The raw Linux syscall also accepts a descriptor and NULL path
++		// (Darling's futimes) or NULL times for the current time.
++		char path[PATH_MAX];
++		struct timespec times[2];
++		if (x[1]) {
++			int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
++			if (error)
++				return error;
++		}
++		if (x[2] && !emu_arm64_vm_read(&guest_vm, x[2], times, sizeof(times), false))
++			return -EFAULT;
++		return io_result(syscall(SYS_utimensat, (int)x[0], x[1] ? path : NULL,
++			x[2] ? times : NULL, (int)x[3]));
++	}
+@@ -1801,0 +1817,20 @@
++#if defined(SYS_statx) && defined(STATX_TYPE)
++	case 291: { // statx
++		// The fixed-width Linux UAPI is shared by both LP64 ABIs. The
++		// returned mask says whether creation time was available.
++		_Static_assert(sizeof(struct statx) == 256 && offsetof(struct statx, stx_mtime) == 112,
++			"Linux statx layout");
++		char path[PATH_MAX];
++		if (x[1]) {
++			int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
++			if (error)
++				return error;
++		}
++		struct statx st = {0};
++		long result = io_result(syscall(SYS_statx, (int)x[0], x[1] ? path : NULL,
++			(int)x[2], (unsigned int)x[3], &st));
++		if (!result && !emu_arm64_vm_write(&guest_vm, x[4], &st, sizeof(st)))
++			return -EFAULT;
++		return result;
++	}
++#endif
