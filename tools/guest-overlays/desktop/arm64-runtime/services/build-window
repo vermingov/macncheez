@@ -19,6 +19,8 @@ publish "$path" AppKit
 "${ld[@]}" check-detach.o -framework AppKit -o "$stage/contract-tests/check-detach"
 "${cc[@]}" -c "$here/../../../test-workspace.m" -o check-workspace.o
 "${ld[@]}" -framework AppKit -framework UniformTypeIdentifiers check-workspace.o -o "$stage/contract-tests/check-workspace"
+"${cc[@]}" -c "$here/check-launch.m" -o check-launch.o
+"${ld[@]}" -framework AppKit check-launch.o -o "$stage/contract-tests/check-launch"
 "${cc[@]}" -c "$here/check-audio.m" -o check-audio.o
 "${ld[@]}" check-audio.o -framework CoreAudio "$rt/usr/lib/native/libpulse.dylib" -o "$stage/contract-tests/check-audio"
 shutdown

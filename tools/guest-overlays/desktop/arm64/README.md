@@ -77,6 +77,8 @@ The ARM64 loader forwards [chdir and fchdir](https://man7.org/linux/man-pages/ma
 
 After building the [ARM64 services](../arm64-runtime/services/) with `build-window`, run `./check-guest workspace` and `./check-guest audio`. The workspace test checks stable snapshots and observes a child start and exit. It holds the child on a pipe until the parent observes it.
 
+Run `./check-guest launch` to exercise [application lookup](https://developer.apple.com/documentation/appkit/nsworkspace/urlforapplication(withbundleidentifier:)) and [launch](https://developer.apple.com/documentation/appkit/nsworkspace/openapplication(at:configuration:completionhandler:)) from an ARM64 client in a fresh guest. This requires TextEdit in the runtime. The check verifies the returned process and waits for a TextEdit window on the private display.
+
 The display bridge also handles [PulseAudio property lists](https://www.freedesktop.org/software/pulseaudio/doxygen/proplist_8h.html) and creation of unconnected [contexts](https://www.freedesktop.org/software/pulseaudio/doxygen/context_8h.html) using a native main loop. Guest code may pass the opaque loop API token to context creation. It cannot dereference a host callback table. Context creation with a guest-provided main loop fails cleanly. The audio test checks that CoreAudio can enumerate devices in isolation. Entries can include the guest's default placeholders. Server connections, streaming and input devices are unverified and require more callback translation.
 
 ## Provenance

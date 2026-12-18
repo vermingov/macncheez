@@ -12,15 +12,15 @@ mode=${1:-foundation}
 input=${2:-}
 if [[ -n $input && ( $mode != web || ($input != --input && $input != --pointer) ) ]]; then exit 2; fi
 case "$mode" in
-    foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus) ;;
-    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus] [--input|--pointer]" >&2; exit 2 ;;
+    foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|launch|detach|dbus) ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|launch|detach|dbus] [--input|--pointer]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
 trap 'rm -f -- "$tmp/window.o" "$tmp/window" "$tmp/keys" "$tmp/virtual-keyboard-client.h" "$tmp/protocol.c" "$tmp/pointer" "$tmp/wlr-virtual-pointer-unstable-v1-client-protocol.h" "$tmp/pointer.c"; rmdir "$tmp"' EXIT
 cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
 ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
     -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
-if [[ $mode == detach || $mode == audio || $mode == workspace || $mode == dbus ]]; then
+if [[ $mode == detach || $mode == audio || $mode == workspace || $mode == launch || $mode == dbus ]]; then
     install -m755 "$stage/contract-tests/check-$mode" "$tmp/window"
 elif [[ $mode == web ]]; then
     install -m755 "$stage/contract-tests/check-web-files" "$tmp/window"
@@ -156,6 +156,8 @@ PY
     fi
     if [[ $1 == workspace ]]; then
         expected="AppKit running applications, stable snapshots and child launch and exit observations passed"
+    elif [[ $1 == launch ]]; then
+        expected="PASS TextEdit launch"
     elif [[ $1 == spaces ]]; then
         expected="PASS real display identity and new/released CoreGraphics window"
     elif [[ $1 == wayland ]]; then
@@ -231,6 +233,18 @@ wait "$guest" || result=$?
 head -32 output
 if [[ $result != 0 ]]; then echo "Guest exited with status $result"; fi
 [[ $result == 0 ]] && grep -Fxq "$expected" output || exit 1
+if [[ $1 == launch ]]; then
+    # A successful callback alone does not establish that the app can draw.
+    for i in {1..100}; do
+        if swaymsg -t get_tree -r | grep -Eq '"app_id":[[:space:]]*"TextEdit"'; then
+            echo 'PASS mapped TextEdit window'
+            exit 0
+        fi
+        sleep .1
+    done
+    echo 'TextEdit did not map a window.' >&2
+    exit 1
+fi
 if [[ $1 == web ]]; then
     [[ ${painted:-0} == 1 ]] || { echo "WebKit did not present the scripted background." >&2; exit 1; }
     if [[ -x /keys ]]; then grep -Fxq 'PASS keyboard in WebKit' output || exit 1; fi
