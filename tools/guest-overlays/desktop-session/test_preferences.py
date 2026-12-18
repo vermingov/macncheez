@@ -130,6 +130,43 @@ class PreferenceTest(unittest.TestCase):
             launch.assert_called_once_with("demo", (url,))
             self.assertNotIn("demo", d.running)
         self.assertIs(d.internal["settings"], window)
+        import desktop_proxy
+        d.open_settings("network")
+        mode = find(window, Gtk.ComboBoxText, "Type")
+        field = find(window, Gtk.Entry, "Host and port")
+        save = find(window, Gtk.Button, "Save proxy")
+        self.assertFalse(field.get_sensitive())
+        mode.set_active_id("socks5")
+        field.set_text("127.0.0.1:1080")
+        with patch.object(desktop_proxy, "HELPER", Path(sys.executable)):
+            save.clicked()
+            self.assertEqual(desktop_proxy.read_config(), "socks5://127.0.0.1:1080")
+            mode.set_active_id("off")
+            save.clicked()
+            self.assertEqual(desktop_proxy.read_config(), "")
+        d.open_settings("applications")
+        key = str(Path.home() / "Demo.app")
+        d.apps[key] = App("Demo", "", bundle=Path(key))
+        d.busy = set()
+        d._settings_view.refresh_apps()
+        clear = find(window, Gtk.Button, "Clear App Data")
+        self.assertFalse(clear.get_sensitive())
+        find(window, Gtk.ComboBoxText, "Application").set_active_id(key)
+        self.assertTrue(clear.get_sensitive())
+        with (patch.object(d, "message", return_value=False) as message,
+              patch.object(shell.app_data, "clear", return_value=True) as reset,
+              patch.object(shell, "background", side_effect=lambda job, done: done(job(), None))):
+            clear.clicked()
+            reset.assert_not_called()
+            message.return_value = True
+            d.running[key] = Mock()
+            clear.clicked()
+            reset.assert_not_called()
+            del d.running[key]
+            clear.clicked()
+            reset.assert_called_once_with(key)
+            self.assertFalse(d.busy)
+        d.open_settings("desktop")
         for key, (low, high) in RANGES.items():
             slider = find(window, Gtk.Scale, QUICK[key][0])
             slider.set_value(-100)

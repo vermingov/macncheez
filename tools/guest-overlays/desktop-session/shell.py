@@ -18,6 +18,8 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, Pango
 from gi.repository import GtkLayerShell as Layer
 
+import app_data
+import desktop_proxy
 import finder
 import frame_theme
 import notifications
@@ -327,6 +329,8 @@ class Desktop:
 
     def reload_apps(self):
         self.apps = registry()
+        if getattr(self, "_settings_view", None):
+            self._settings_view.refresh_apps()
         if FINDER in self.running:
             finder.publish(self.apps)
         self.build_dock()
@@ -1101,6 +1105,8 @@ class Desktop:
         self.mapped.discard(key)
         try:
             env = os.environ.copy()
+            if env.get(desktop_proxy.ACTIVE):
+                app_data.check_session_network(key)
             env.pop("DPREFIX", None)
             env["MACNCHEEZ_SESSION_MENU"] = "screen"
             env["MACNCHEEZ_URL_SOCKET"] = "/Volumes/SystemRoot" + str(
@@ -1128,7 +1134,7 @@ class Desktop:
             self.running[key] = sp.Popen(
                 command, env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL
             )
-        except OSError as exc:
+        except (ValueError, OSError) as exc:
             self.notifications.post("Launch failed", self.apps[key].name, key)
             self.message("Launch failed", str(exc))
         self.build_dock()
@@ -1169,11 +1175,40 @@ class Desktop:
         dialog.destroy()
         return ok
 
+    def clear_app_data(self, key):
+        app = self.apps.get(key)
+        if not app or not app_data.available(key, app) or key in self.busy:
+            return
+        if key in self.running:
+            self.message("Quit " + app.name + " first", app_data.BUSY)
+            return
+        if not self.message(
+            f"Clear data for {app.name}?",
+            "This permanently removes local app databases, preferences, cookies, "
+            "caches and saved sign-ins from this app’s private Library. "
+            "Unsynced changes may be lost. This cannot be undone.\n\n" + str(app.bundle),
+            "Clear App Data",
+        ):
+            return
+        if key in self.running or key in self.busy or self.apps.get(key) != app:
+            return
+        self.busy.add(key)
+
+        def finished(changed, error):
+            self.busy.discard(key)
+            if error:
+                self.message("Couldn’t finish clearing app data", error)
+            else:
+                self.message(app.name, "App data cleared." if changed else "No app data to clear.")
+            return False
+
+        background(lambda: app_data.clear(key), finished)
+
     def quit(self):
         if self.busy:
             self.message(
-                "Installation in progress",
-                "Wait for the current installation to finish.",
+                "App changes in progress",
+                "Wait for the current operation to finish.",
             )
         elif self.message(
             "Quit MacnCheez Desktop?",

@@ -100,3 +100,5 @@ window.csd.pref-window { border-radius: 0 0 14px 14px; }
     background: alpha(@theme_fg_color,.24);
     border-color: alpha(@theme_fg_color,.15);
 }
+#pref-network { background: linear-gradient(#4bc9fb, #1674df); }
+#pref-applications { background: linear-gradient(#5c9fff, #245bd6); }

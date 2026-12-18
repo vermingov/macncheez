@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Settings and Control Center share the desktop's preferences, scoped to this session."""
 
+import os
 from pathlib import Path
 
 import gi
@@ -9,6 +10,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, GObject, Gtk, Pango
 
+import app_data
+import desktop_proxy
 from art import PALETTES, svg, wallpaper
 
 COLORS = {
@@ -33,6 +36,7 @@ PAGES = {
         "display-brightness-symbolic",
         "color accent theme light dark mode",
     ),
+    "applications": ("Applications", "view-grid-symbolic", "clear reset app data storage"),
     "desktop": (
         "Desktop & Dock",
         "video-display-symbolic",
@@ -43,6 +47,7 @@ PAGES = {
         "view-more-horizontal-symbolic",
         "clock time 24 hour background transparent",
     ),
+    "network": ("Network", "network-wired-symbolic", "proxy socks5 http connect internet"),
     "wallpaper": (
         "Wallpaper",
         "image-x-generic-symbolic",
@@ -410,6 +415,83 @@ def _wallpaper(view, body):
     view.readers.append(refresh)
 
 
+def _note(text=""):
+    return _label(text, wrap=True, max_width_chars=44, selectable=True)
+
+
+def _network(view, body):
+    live = os.environ.get(desktop_proxy.ACTIVE, "")
+    body.add(_label("Desktop proxy", "pref-heading"))
+    body.add(_note("This session uses " + (live or "direct networking") + "."))
+    mode = Gtk.ComboBoxText()
+    for key, name in (("off", "Off"), ("http", "HTTP CONNECT"), ("socks5", "SOCKS5")):
+        mode.append(key, name)
+    address = Gtk.Entry(placeholder_text="127.0.0.1:1080", max_length=300, width_chars=21)
+    status = _note()
+
+    def update(*_):
+        address.set_sensitive(mode.get_active_id() != "off")
+        status.set_text("")
+
+    def save():
+        scheme = mode.get_active_id()
+        value = "" if scheme == "off" else scheme + "://" + address.get_text().strip()
+        try:
+            desktop_proxy.save_config(value)
+        except (OSError, ValueError) as exc:
+            status.set_text(str(exc))
+            return
+        status.set_text("Saved. Quit and reopen MacnCheez Desktop to apply."
+                        if value != live else "Saved. This setting is already active.")
+
+    mode.connect("changed", update)
+    address.connect("changed", update)
+    mode.set_active_id("off")
+    try:
+        value = desktop_proxy.read_config()
+        if value:
+            scheme, host = value.split("://", 1)
+            mode.set_active_id(scheme)
+            address.set_text(host)
+    except (OSError, ValueError) as exc:
+        status.set_text(str(exc))
+    _group(body, ("Type", mode), ("Host and port", address))
+    body.add(_note("Routes Desktop and the apps you open inside it. Linux and standalone "
+                   "launches keep their own network. Use a proxy without credentials."))
+    body.add(_note("HTTP CONNECT handles TCP only. Games may require a SOCKS5 server "
+                   "with UDP support. If the proxy stops, connections fail."))
+    body.add(_button("Save", save, "suggested-action", "Save proxy"))
+    body.add(status)
+
+
+def _applications(view, body):
+    desktop = view.desktop
+    body.add(_label("App data", "pref-heading"))
+    body.add(_note("Quit the app first. Clearing its private Library data removes local "
+                   "settings, caches, sign-ins and app databases. This can erase unsynced work."))
+    body.add(_note("Keeps the app, documents, downloads and Linux files. Standalone "
+                   "launches that share this profile are affected too."))
+    choices = Gtk.ComboBoxText()
+    _group(body, ("Application", choices))
+    clear = _button("Clear App Data…", lambda: desktop.clear_app_data(choices.get_active_id()),
+                    "destructive-action", "Clear App Data")
+    body.add(clear)
+
+    def refresh():
+        previous = choices.get_active_id()
+        choices.remove_all()
+        for key, app in sorted(desktop.apps.items(), key=lambda item: item[1].name.casefold()):
+            if app_data.available(key, app):
+                choices.append(key, app.name)
+        if previous:
+            choices.set_active_id(previous)
+        clear.set_sensitive(choices.get_active_id() is not None)
+
+    choices.connect("changed", lambda w: clear.set_sensitive(w.get_active_id() is not None))
+    view.refresh_apps = refresh
+    refresh()
+
+
 def settings(desktop, page=None):
     """Open or navigate the settings window."""
     if "settings" in desktop.internal:
@@ -446,8 +528,10 @@ def settings(desktop, page=None):
     for key, render in [
         ("accessibility", _accessibility),
         ("appearance", _appearance),
+        ("applications", _applications),
         ("desktop", _desktop),
         ("menu", _menu),
+        ("network", _network),
         ("wallpaper", _wallpaper),
     ]:
         scroll = Gtk.ScrolledWindow()

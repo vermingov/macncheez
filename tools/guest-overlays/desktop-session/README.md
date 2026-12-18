@@ -22,6 +22,52 @@ The desktop runs a private nested Wayland compositor and D-Bus session. The shel
 - On first launch, MacnCheez copies an Apple Silicon app installed directly in its Applications folder into that app’s guest `/Applications` and registers it with Launch Services. A different existing guest copy blocks launch and both copies are preserved. Apps opened from other folders still run in place. If startup finishes without a window, clicking the running app in the Dock after the first minute sends a reopen request.
 - The optional Roblox and DeepSeek adapters require separate local installations and launch scripts. No third-party apps or profiles are bundled here.
 
+### Desktop networking
+
+In **System Settings → Network**, select HTTP CONNECT or SOCKS5, enter a host
+and port (for example `127.0.0.1:1080`), then save. Quit and reopen Desktop.
+The page shows the current session separately from the next launch. Select
+**Off** and repeat to return to the normal host network.
+
+Run `tools/guest-overlays/desktop-session/install-proxy` once from the source
+tree on x86-64 Linux. It installs the pinned [tun2proxy v0.8.10 release](https://github.com/tun2proxy/tun2proxy/releases/tag/v0.8.10)
+in the local runtime's desktop-bin directory. Requires curl, unzip, sha256sum,
+iproute2, util-linux, /dev/net/tun and unprivileged user namespaces. No root
+installation or changes to host routes are needed.
+
+The session launcher wraps the private bus, compositor, shell and their child
+apps in a new network namespace. The host resolves the proxy endpoint. Virtual
+DNS handles destination names. The proxy address is saved without credentials
+in `$XDG_DATA_HOME/macncheez/desktop/proxy` (default data root
+`~/.local/share`). Only unauthenticated endpoints are supported. HTTP CONNECT
+is TCP-only. UDP applications need a SOCKS5 server supporting UDP ASSOCIATE.
+A stopped proxy interrupts connectivity. If namespace startup fails, the
+launcher exits. To recover from a broken configuration from the Linux shell,
+run `python3 -I tools/guest-overlays/desktop-session/desktop_proxy.py --disable`
+from this checkout.
+
+This setting covers applications launched in Desktop, including ones that
+ignore proxy environment variables. Standalone launches, requests separately
+made by host services and existing Linux programs are outside the session.
+Loopback is private to the session. This is a routing option for trusted apps,
+not a security sandbox. It does not grant service access or entitlements.
+
+### Clearing app data
+
+In **System Settings → Applications**, select an application, click **Clear
+App Data** and review the confirmation. Quit all copies first. Clearing is
+permanent and can remove local-only databases, unsynced work, saved logins,
+preferences, cookies, logs, caches and WebKit storage. It applies to the app's
+dedicated guest Library, also used by standalone launches of that profile.
+The launcher lock prevents concurrent startup during the operation. The app
+bundle, shared Home folders, LinuxHome, shell dotfiles and data saved outside
+the selected Library folders remain in place. Shell utilities without a
+dedicated application profile are excluded.
+
+Run `MACNCHEEZ_ROOT=/path/to/runtime-root python3 -m unittest test_desktop_proxy test_app_data test_preferences`
+from this directory. The network tests use local proxy fixtures and synthetic
+hostnames. Data tests use temporary profiles only.
+
 ### Home folders and menus
 
 Inside the desktop, the standard Mac Desktop, Documents, Downloads, Movies, Music, Pictures and Public folders share one private set of directories in `$XDG_DATA_HOME/macncheez/desktop/Home`. The usual Linux location is `~/.local/share/macncheez/desktop/Home`. Finder, iTerm, Spotlight and the Downloads stack use these folders. The guest home in iTerm is still `/Users/<login>`. Use its **LinuxHome** shortcut to reach your Linux files. This is folder separation. MacnCheez apps retain your Linux file permissions.

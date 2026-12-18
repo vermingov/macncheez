@@ -14,4 +14,4 @@ command -v sway >/dev/null && command -v swaymsg >/dev/null || {
 }
 exec 7>>"$XDG_RUNTIME_DIR/macncheez-desktop.lock"
 flock -n 7 || exec python3 -I "$here/session.py" --activate 7>&-
-dbus-run-session -- python3 -Es "$here/session.py" 7>&-
+python3 -I "$here/desktop_proxy.py" 7>&-

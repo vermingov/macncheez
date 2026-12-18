@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Optional user-local, pinned Linux x86_64 proxy helper.
+set -euo pipefail
+umask 077
+here=$(dirname "$(readlink -f "$0")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../..")}
+[[ $(uname -sm) == 'Linux x86_64' && -c /dev/net/tun ]] || {
+    echo 'Requires Linux x86_64 and /dev/net/tun.' >&2
+    exit 1
+}
+mkdir -p "$root/desktop-bin"
+target="$root/desktop-bin/tun2proxy-bin"
+archive=$(mktemp)
+file=$(mktemp "$target.XXXXXXXX")
+trap 'unlink "$archive"; unlink "$file" 2>/dev/null || true' EXIT
+curl -fsSL --proto '=https' --max-filesize 4800000 --max-time 90 \
+    https://github.com/tun2proxy/tun2proxy/releases/download/v0.8.10/tun2proxy-x86_64-unknown-linux-musl.zip \
+    -o "$archive"
+echo "73631100c99a908c09345e83216230c5f083da780dc8ff2317d888dd5d37b55d  $archive" | sha256sum --check
+unzip -p "$archive" tun2proxy-bin > "$file"
+chmod 700 "$file"
+mv -T "$file" "$target"
