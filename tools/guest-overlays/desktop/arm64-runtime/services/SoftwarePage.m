@@ -16,8 +16,39 @@
 // layers. Draw WebKit's own software output in the enclosing AppKit frame,
 // outside that layer tree. Mouse events continue to hit the real web view.
 // https://developer.apple.com/documentation/webkit/wkwebview/takesnapshot(with:completionhandler:)
+static CGImageRef bitmap(NSImage *image) {
+    NSArray *reps = image.representations;
+    if (reps.count != 1 || ![reps.firstObject isKindOfClass:[NSBitmapImageRep class]]) return NULL;
+    return [(NSBitmapImageRep *)reps.firstObject CGImage];
+}
+
+// WebKit provides immutable, packed bitmap snapshots. Only compare the
+// same format and geometry. Failure to obtain the bytes means repaint.
+// https://developer.apple.com/documentation/coregraphics/cgdataprovider/data
+static BOOL sameFrame(NSImage *last, NSImage *current) {
+    if (!last || !NSEqualSizes(last.size, current.size)) return NO;
+    CGImageRef a = bitmap(last), b = bitmap(current);
+    if (!a || !b || CGImageGetWidth(a) != CGImageGetWidth(b) ||
+        CGImageGetHeight(a) != CGImageGetHeight(b) ||
+        CGImageGetBitmapInfo(a) != CGImageGetBitmapInfo(b) ||
+        CGImageGetBitsPerPixel(a) != 32 || CGImageGetBitsPerPixel(b) != 32 ||
+        CGImageGetBytesPerRow(a) != CGImageGetBytesPerRow(b) ||
+        CGImageGetColorSpace(a) != CGImageGetColorSpace(b)) return NO;
+    // Avoid allocating two extra copies of a large display.
+    size_t height = CGImageGetHeight(a);
+    if (!height || CGImageGetBytesPerRow(a) > (16 * 1024 * 1024) / height) return NO;
+    NSData *left = (__bridge_transfer NSData *)CGDataProviderCopyData(CGImageGetDataProvider(a));
+    NSData *right = (__bridge_transfer NSData *)CGDataProviderCopyData(CGImageGetDataProvider(b));
+    return left.length && [left isEqualToData:right];
+}
+
 @interface MCSoftwarePage : NSView
 @property(nonatomic, weak) WKWebView *target;
+@property(nonatomic, strong) id monitor;
+@property(nonatomic) NSUInteger generation;
+@property(nonatomic) unsigned repeats;
+@property(nonatomic) BOOL idle;
+@property(nonatomic) BOOL input;
 @property(nonatomic, strong) NSImage *pageImage;
 - (void)scheduleAfterMilliseconds:(int)delay;
 @end
@@ -39,10 +70,8 @@
     // WebKit's AppKit snapshot contains a single NSBitmapImageRep.
     // Copy an opaque, unscaled bitmap directly. Keep normal compositing
     // for translucent pages and the image fallback for other layouts.
-    NSImageRep *rep = self.pageImage.representations.firstObject;
-    if (self.isOpaque && !self.isFlipped && [rep isKindOfClass:[NSBitmapImageRep class]]
-        && self.pageImage.representations.count == 1 && NSEqualSizes(self.pageImage.size, self.bounds.size)) {
-        CGImageRef image = [(NSBitmapImageRep *)rep CGImage];
+    if (self.isOpaque && !self.isFlipped && NSEqualSizes(self.pageImage.size, self.bounds.size)) {
+        CGImageRef image = bitmap(self.pageImage);
         CGContextRef context = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];
         if (image && context) {
             CGContextSaveGState(context);
@@ -56,17 +85,47 @@
                       fraction:1 respectFlipped:YES hints:nil];
 }
 
+// Only observe that an event reached this guest window. Return every
+// event untouched. An in-flight render always finishes before the next one.
+- (void)watchActivity {
+    __weak MCSoftwarePage *weakSelf = self;
+    NSEventMask mask = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskScrollWheel |
+        NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown |
+        NSEventMaskRightMouseUp | NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged;
+    self.monitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *event) {
+        MCSoftwarePage *page = weakSelf;
+        if (page.window && event.window == page.window) {
+            page.input = YES;
+            page.repeats = 0;
+            if (page.idle) {
+                page.idle = NO;
+                [page scheduleAfterMilliseconds:8];
+            }
+        }
+        return event;
+    }];
+}
+- (void)dealloc {
+    if (_monitor) [NSEvent removeMonitor:_monitor];
+}
+
 // A single in-flight snapshot bounds both memory and the work queued on
 // WebKit's main thread. A detached view cannot be retained by the timer.
 - (void)scheduleAfterMilliseconds:(int)delay {
     __weak MCSoftwarePage *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_MSEC),
-                   dispatch_get_main_queue(), ^{ [weakSelf presentPage]; });
+    NSUInteger generation = ++self.generation;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        MCSoftwarePage *page = weakSelf;
+        if (page && generation == page.generation) [page presentPage];
+    });
 }
 - (void)presentPage {
     WKWebView *view = self.target;
     NSWindow *window = view.window;
     if (!window || window != self.window) return;
+    self.idle = NO;
+    BOOL interacted = self.input;
+    self.input = NO;
     if (!window.isVisible || window.alphaValue <= 0 || view.isHiddenOrHasHiddenAncestor ||
         NSIsEmptyRect(view.bounds)) {
         if (!self.isHidden) self.hidden = YES;
@@ -79,13 +138,25 @@
     __weak MCSoftwarePage *weakSelf = self;
     // Charge snapshot time against the interval. Always yield to the
     // main queue between frames, even if a page exceeded its budget.
+    NSTimeInterval start = [NSProcessInfo processInfo].systemUptime;
     dispatch_time_t next = dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC);
     [view takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *image, NSError *error) {
         MCSoftwarePage *page = weakSelf;
         if (!page.target) return;
         if (image) {
-            page.pageImage = image;
-            [page setNeedsDisplay:YES];
+            // Cheap or interactive frames never pay for a pixel comparison.
+            BOOL slow = [NSProcessInfo processInfo].systemUptime - start > 0.12;
+            if (slow && !interacted && !page.input && sameFrame(page.pageImage, image)) {
+                if (++page.repeats >= 2 && page.monitor) {
+                    page.idle = YES;
+                    [page scheduleAfterMilliseconds:750];
+                    return;
+                }
+            } else {
+                page.repeats = 0;
+                page.pageImage = image;
+                [page setNeedsDisplay:YES];
+            }
             dispatch_after(next, dispatch_get_main_queue(), ^{ [weakSelf presentPage]; });
         } else {
             [page scheduleAfterMilliseconds:250];
@@ -120,6 +191,7 @@ static const char pageKey;
     if (!host) return;
     page = [[MCSoftwarePage alloc] initWithFrame:[self convertRect:self.bounds toView:host]];
     page.target = self;
+    [page watchActivity];
     [host addSubview:page];
     objc_setAssociatedObject(self, &pageKey, page, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [page scheduleAfterMilliseconds:40];
