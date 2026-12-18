@@ -24,6 +24,7 @@ git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c85
 ./build-task && ./build-window && ./check-graphics
 ./build-png && ./build-tiff && ./build-fonts
 ./build && ./build-ui && ./build-vision && ./build-web && ./build-xpc
+./build-local-files && ../../arm64/check-guest web
 ../../arm64/check-guest wayland
 ../../arm64/check-guest registry
 ../../arm64/check-guest window
@@ -41,6 +42,7 @@ The window check starts a private Sway compositor and requires both an AppKit vi
 - [MapKit](https://developer.apple.com/documentation/mapkit/mkgeocodingrequest) forward and reverse requests use an offline set of representative cities derived from IANA zone.tab. The tests cover region filtering, no match and cancellation. The index has no street, building or landmark data.
 - The [SwiftUI](https://developer.apple.com/documentation/swiftui/view/focuseffectdisabled(_:)) build uses the shared accessibility, focus, hover and window activation overlays. The test constructs modifiers and checks environment state. Rendering and assistive technology still need separate tests.
 - [Vision](https://developer.apple.com/documentation/vision/detectbarcodesrequest) handles QR codes through quirc. Other barcode formats are unsupported. PNG and TIFF decode through the guest libraries. TIFFFields.S adapts the output pointer arguments of the two getters called by Cocotron's Onyx2D/O2TIFFImageDirectory.m. Other variadic host functions are outside that adapter. JPEG-compressed TIFF is disabled.
+- Local [URLSession data tasks](https://developer.apple.com/documentation/foundation/urlsessiondatatask) use the [Darling transport thread](https://github.com/darlinghq/darling-cfnetwork/blob/6404eb3abbeeabee270c5d279a091d0ede8c4621/src/URL/NSCFURLSession.m#L874) and its existing response disposition, cancellation, delivery and completion methods. The overlay supports direct GET requests for regular local files with common web MIME types. It excludes remote hosts and redirects. A large file can occupy the transport thread until its read finishes. The build re-exports each original architecture separately because a translated app can use native Intel WebKit helpers. Both architectures check file transfers, rejection by the delegate and error cases. The web check requires a mapped ARM64 window whose document title changes via an external JavaScript file.
 - [WebKit](https://developer.apple.com/documentation/webkit/wkwebview) async calls forward to the guest Objective-C web view. The check covers the optional PDF rectangle. JavaScript and PDF output depend on the underlying browser implementation.
 - [XPC](https://developer.apple.com/documentation/xpc/xpcsession) uses guest libxpc connections, Mach services and replies. The Codable envelope is private to peers using this overlay. Interoperation with Apple's message encoder and access to Apple system services are unverified.
 - The guest font stack uses the configured guest font directories. The FreeType Project supplies FreeType under the FreeType License. See the [third-party notices](../../../../../THIRD-PARTY-NOTICES.md).

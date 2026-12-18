@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+path=$fw/CFNetwork.framework/Versions/A
+"${cc[@]}" -c "$here/LocalFiles.m" -o LocalFiles.o
+prepare "$path" CFNetwork
+"${ld[@]}" -dylib -install_name "$path/CFNetwork" -compatibility_version 1 -current_version 807.0.4 \
+    LocalFiles.o -reexport_library BaseCFNetwork -o CFNetwork
+# An ARM64 NSApplication can start native x86_64 WebKit networking services.
+# Re-export each slice's own implementation and keep the other architectures.
+mkdir -p local-files
+"${cc[@]}" -target x86_64-apple-macos26.4 -c "$here/LocalFiles.m" -o local-files/Intel.o
+llvm-lipo -thin x86_64 CFNetwork.original -output local-files/IntelBase
+timeout -k 2 30 "$cmd" shell /usr/bin/install_name_tool -id "$path/BaseCFNetwork" "/Volumes/SystemRoot$PWD/local-files/IntelBase" </dev/null
+ld64.lld -arch x86_64 "${ld[@]:3}" -dylib -install_name "$path/CFNetwork" -compatibility_version 1 -current_version 807.0.4 \
+    local-files/Intel.o -reexport_library local-files/IntelBase -o local-files/Intel
+llvm-lipo CFNetwork.original -replace arm64 CFNetwork -output CFNetwork.fat
+llvm-lipo -create BaseCFNetwork local-files/IntelBase -output local-files/BaseCFNetwork
+llvm-lipo CFNetwork.fat -replace x86_64 local-files/Intel -output local-files/CFNetwork
+for name in BaseCFNetwork CFNetwork; do
+    install -m755 "local-files/$name" "$rt$path/$name.new"
+    mv -f "$rt$path/$name.new" "$rt$path/$name"
+done
+"${cc[@]}" -c "$here/check-local-files.m" -o check-local-files.o
+"${ld[@]}" check-local-files.o -framework CFNetwork -o "$stage/contract-tests/check-local-files"
+"${cc[@]}" -target x86_64-apple-macos26.4 -c "$here/check-local-files.m" -o check-local-files-intel.o
+ld64.lld -arch x86_64 "${ld[@]:3}" check-local-files-intel.o -framework CFNetwork -o "$stage/contract-tests/check-local-files-intel"
+"${cc[@]}" -c "$here/check-web-files.m" -o check-web-files.o
+"${ld[@]}" -framework AppKit -framework WebKit check-web-files.o -o "$stage/contract-tests/check-web-files"
+shutdown
+export DPREFIX=$PWD/test
+timeout -k 2 38 "$cmd" exec "$stage/contract-tests/check-local-files" </dev/null
+timeout -k 2 38 "$cmd" exec "$stage/contract-tests/check-local-files-intel" </dev/null
