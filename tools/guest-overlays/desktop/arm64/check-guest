@@ -10,15 +10,15 @@ stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
 rt="$stage/opt/darling/libexec/darling"
 mode=${1:-foundation}
 case "$mode" in
-    foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|dbus) ;;
-    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|dbus]" >&2; exit 2 ;;
+    foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus) ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
 trap 'rm -f -- "$tmp/window.o" "$tmp/window"; rmdir "$tmp"' EXIT
 cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
 ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
     -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
-if [[ $mode == audio || $mode == workspace || $mode == dbus ]]; then
+if [[ $mode == detach || $mode == audio || $mode == workspace || $mode == dbus ]]; then
     install -m755 "$stage/contract-tests/check-$mode" "$tmp/window"
 elif [[ $mode == web ]]; then
     install -m755 "$stage/contract-tests/check-web-files" "$tmp/window"
@@ -125,6 +125,7 @@ PLIST
         expected="PASS stale, cross-display and invalid handles rejected"
     else
         expected="PASS visible"
+        if [[ $1 == detach ]]; then expected="PASS window detach and optional inspector bar"; fi
         if [[ $1 == web ]]; then expected="PASS WebKit file navigation and external JavaScript"; fi
     fi
 fi
@@ -157,5 +158,5 @@ if [[ $1 == spaces ]]; then
     head restore.log
     grep -Fxq "PASS guest symbolic shortcut persisted across processes and restored" restore.log
 fi
-[[ $1 == foundation || $1 == registry || $1 == xpc || $1 == spaces || $1 == audio || $1 == workspace || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
+[[ $1 == foundation || $1 == registry || $1 == xpc || $1 == spaces || $1 == audio || $1 == workspace || $1 == detach || $mapped == 1 ]] || { echo "Sway did not map the window." >&2; exit 1; }
 GUEST

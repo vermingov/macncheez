@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Runs only inside the private display used by check-guest detach.
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+@interface NSApplication : NSObject
++ (instancetype)sharedApplication;
+- (void)finishLaunching;
+- (id)nextEventMatchingMask:(NSUInteger)mask untilDate:(NSDate *)date
+                     inMode:(NSString *)mode dequeue:(BOOL)dequeue;
+@end
+@interface NSWindow : NSObject
+- (instancetype)initWithContentRect:(NSRect)rect styleMask:(NSUInteger)style
+                            backing:(NSUInteger)store defer:(BOOL)defer;
+- (void)setContentView:(id)view;
+- (BOOL)registerScrollViewSeparatorTrackingAdapter:(id)adapter;
+- (void)unregisterScrollViewSeparatorTrackingAdapter:(id)adapter;
+- (id)inspectorBar;
+- (void)setInspectorBar:(id)bar;
+@end
+@interface NSView : NSObject
+- (instancetype)initWithFrame:(NSRect)frame;
+- (NSWindow *)window;
+- (void)viewWillMoveToWindow:(NSWindow *)window;
+@end
+static unsigned frames, detached, released;
+@interface Adapter : NSObject
+@end
+@implementation Adapter
+- (NSRect)scrollViewFrame { ++frames; return NSMakeRect(0, 0, 20, 20); }
+- (void)dealloc { ++released; }
+@end
+@interface Content : NSView
+@end
+@implementation Content
+- (void)viewWillMoveToWindow:(NSWindow *)window {
+    // QUIRK: WebKit unregisters during viewWillMoveToWindow:nil. The old
+    // window's adapter set must still be valid at that point.
+    if (!window && self.window) {
+        if (released) {
+            fprintf(stderr, "FAIL adapter released before view detached\n");
+            exit(9);
+        }
+        [self.window unregisterScrollViewSeparatorTrackingAdapter:self];
+        ++detached;
+    }
+    [super viewWillMoveToWindow:window];
+}
+- (NSRect)scrollViewFrame { return NSMakeRect(0, 0, 40, 40); }
+@end
+int main(void) {
+    @autoreleasepool {
+        NSApplication *app = [NSApplication sharedApplication];
+        [app finishLaunching];
+        NSRect rect = NSMakeRect(0, 0, 100, 100);
+        @autoreleasepool {
+            NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];
+            Content *view = [[Content alloc] initWithFrame:rect];
+            [window setContentView:view];
+            Adapter *adapter = [Adapter new];
+            if (![window registerScrollViewSeparatorTrackingAdapter:view] ||
+                ![window registerScrollViewSeparatorTrackingAdapter:adapter] ||
+                ![window registerScrollViewSeparatorTrackingAdapter:adapter] || frames != 2) return 2;
+            [window unregisterScrollViewSeparatorTrackingAdapter:nil];
+        }
+        for (int n = 0; n < 20 && !detached; ++n) {
+            @autoreleasepool {
+                [app nextEventMatchingMask:~(NSUInteger)0 untilDate:[NSDate dateWithTimeIntervalSinceNow:.05]
+                                    inMode:NSDefaultRunLoopMode dequeue:YES];
+            }
+        }
+        if (detached != 1 || released != 1) {
+            fprintf(stderr, "detach count %u release count %u\n", detached, released);
+            return 3;
+        }
+        NSWindow *first = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];
+        NSWindow *other = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];
+        // QUIRK: WebKit queries a window's own optional inspector bar.
+        if ([first inspectorBar]) return 4;
+        NSObject *bar = [NSObject new];
+        [first setInspectorBar:bar];
+        if ([first inspectorBar] != bar || [other inspectorBar]) return 5;
+        [first setInspectorBar:nil];
+        if ([first inspectorBar]) return 6;
+        fprintf(stderr, "PASS window detach and optional inspector bar\n");
+    }
+    return 0;
+}

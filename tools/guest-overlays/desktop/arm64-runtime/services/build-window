@@ -9,11 +9,13 @@ path=$fw/AppKit.framework/Versions/C
 "${cc[@]}" -c "$here/WindowSnapshot.m" -o WindowSnapshot.o
 "${cc[@]}" -c "$here/../../../RunningApplications.m" -o RunningApplications.o
 "${cc[@]}" -c "$here/check-snapshot.m" -o check-snapshot.o
+"${cc[@]}" -c "$here/check-detach.m" -o check-detach.o
 prepare "$path" AppKit
 "${ld[@]}" -dylib -install_name "$path/AppKit" -compatibility_version 45 -current_version 1499.11 \
     WindowSnapshot.o RunningApplications.o -framework CoreServices -reexport_library BaseAppKit -o AppKit
 publish "$path" AppKit
 "${ld[@]}" check-snapshot.o -framework AppKit -o "$stage/contract-tests/check-snapshot"
+"${ld[@]}" check-detach.o -framework AppKit -o "$stage/contract-tests/check-detach"
 "${cc[@]}" -c "$here/../../../test-workspace.m" -o check-workspace.o
 "${ld[@]}" -framework AppKit -framework UniformTypeIdentifiers check-workspace.o -o "$stage/contract-tests/check-workspace"
 "${cc[@]}" -c "$here/check-audio.m" -o check-audio.o
