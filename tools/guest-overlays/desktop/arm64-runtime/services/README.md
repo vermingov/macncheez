@@ -15,10 +15,13 @@ git clone --depth 1 --branch VER-2-13-3 https://github.com/freetype/freetype.git
 git clone --depth 1 --branch 2.16.0 https://gitlab.freedesktop.org/fontconfig/fontconfig.git "$parent/fontconfig"
 git clone https://github.com/darlinghq/darling-libunwind.git "$parent/unwind"
 git -C "$parent/unwind" checkout --detach dc0d2ed79370de632b6ef56e3719dc2b355dadf8
+git clone https://github.com/darlinghq/darlingserver.git "$parent/dserver"
+git -C "$parent/dserver" checkout --detach fa60f1b016212ee6a52c496978646a6ef7f78241
 git clone https://github.com/dlbeer/quirc.git "$parent/quirc"
 git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c850
 
 ./check-loop && ./build-unwind
+./build-task && ./build-window && ./check-graphics
 ./build-png && ./build-tiff && ./build-fonts
 ./build && ./build-ui && ./build-vision && ./build-web && ./build-xpc
 ../../arm64/check-guest wayland
@@ -31,6 +34,8 @@ The window check starts a private Sway compositor and requires both an AppKit vi
 
 ## Coverage and limitations
 
+- [Foundation process working directories](https://developer.apple.com/documentation/foundation/process/currentdirectorypath) support resetting the URL to inherit the parent directory. Initialize the pinned src/external/foundation submodule before building. The ARM64 task overlay uses one waitpid thread per child to report termination and wake run loops. This costs a thread per concurrent child. The prebuilt kernel can still return EBADF when registering EVFILT_PROC after a child exits. This check covers both captured output and delivery of a nonzero exit to a termination handler.
+- AppKit keeps the last presented buffer while a visible window is being resized. The readiness callback balances the flush hold. There is no live frame to hold on a hidden window. See the [open WebKit caller](https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKit/UIProcess/API/mac/WKWebViewMac.mm#L153) and the [completion path](https://github.com/darlinghq/darling-webkit/blob/5dd3f912c2337f4e64a07e95fc2a0950d3f9c334/Source/WebKit/UIProcess/API/Cocoa/WKWebView.mm#L2088). The check covers a missing snapshot, multiple holds, repeated completion and cancellation.
 - Thread suspension uses the reserved Darling signal. The guest handler must run before Linux restarts a blocking call. The loop checks cover a suspended lock waiter and a suspended pipe reader. Absolute futex deadlines are preserved. Socket interruptions and relative timed waits can still return EINTR.
 - ARM64 compact unwinding accounts for the [Swift async context marker](https://reviews.llvm.org/D95044) on a saved frame pointer. The test uses Clang to emit the marker, checks that the saved register remains visible and verifies that stepping through the caller restores an untagged stack pointer. A separate Objective-C test throws and catches a typed exception. Linking empty input sections previously produced conflicting compact-unwind entries for the raise function.
 - [MapKit](https://developer.apple.com/documentation/mapkit/mkgeocodingrequest) forward and reverse requests use an offline set of representative cities derived from IANA zone.tab. The tests cover region filtering, no match and cancellation. The index has no street, building or landmark data.

@@ -1,0 +1,18 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+path=$fw/AppKit.framework/Versions/C
+"${cc[@]}" -c "$here/WindowSnapshot.m" -o WindowSnapshot.o
+"${cc[@]}" -c "$here/check-snapshot.m" -o check-snapshot.o
+prepare "$path" AppKit
+"${ld[@]}" -dylib -install_name "$path/AppKit" -compatibility_version 45 -current_version 1499.11 \
+    WindowSnapshot.o -reexport_library BaseAppKit -o AppKit
+publish "$path" AppKit
+"${ld[@]}" check-snapshot.o -framework AppKit -o "$stage/contract-tests/check-snapshot"
+shutdown
+export DPREFIX=$PWD/test
+timeout -k 2 30 "$cmd" exec "$stage/contract-tests/check-snapshot" </dev/null

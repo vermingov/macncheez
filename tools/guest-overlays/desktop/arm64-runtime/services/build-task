@@ -1,0 +1,26 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+path=$fw/Foundation.framework/Versions/C
+"${cc[@]}" -c "$here/TaskDirectory.m" -o task.o
+"${cc[@]}" -c "$here/check-task.m" -o check-task.o
+server=${DSERVER_SRC:-$work/dserver}
+[[ $(git -C "$server" rev-parse HEAD) == fa60f1b016212ee6a52c496978646a6ef7f78241 ]] || exit 2
+python3 -I "$here/task-source.py" >ChildExit.m
+"${cc[@]}" -fno-objc-arc -I"$server/include" -c ChildExit.m -o child.o
+prepare "$path" Foundation
+ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4 \
+    -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc -dylib -install_name "$path/Foundation" \
+    -compatibility_version 300 -current_version 1349 task.o child.o -reexport_library BaseFoundation -o Foundation
+publish "$path" Foundation
+licenses="$rt/usr/share/darling/licenses/darling-foundation"
+install -Dm644 "$here/../../../../../src/external/foundation/LICENSE" "$licenses/LICENSE"
+install -m644 ChildExit.m "$licenses/ChildExit.m"
+"${ld[@]}" check-task.o -o "$stage/contract-tests/check-task"
+shutdown
+export DPREFIX=$PWD/test
+timeout -k 2 30 "$cmd" exec "$stage/contract-tests/check-task" </dev/null
