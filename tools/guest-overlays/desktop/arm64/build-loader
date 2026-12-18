@@ -46,7 +46,8 @@ ln -s "$core/Developer" "$src/Developer"
     src/external/darlingserver/{src/rpc.c,include/darlingserver/rpc.h} "$obj/")
 cp "$here/emu_arm64_wayland.inc" "$here/emu_arm64_xkb.inc" "$here/emu_arm64_egl.inc" "$here/emu_arm64_gl.inc" "$src/src/startup/mldr/emu/arm64/"
 python3 -I "$here/gen-gl.py" "$src/src/startup/mldr/emu/emu_dlsym32_gl_sigs.c" > "$src/src/startup/mldr/emu/arm64/emu_arm64_gl_entries.inc"
-for change in hostlib dlerror wayland atomic-files queue-copy pselect bitset sleep statfs socket-options suspend graphics local-io icache record-lock descriptor-mode; do
+git -C "$dyn" show "$pin:src/dynarmic/backend/x64/a64_emit_x64.cpp" > "$src/a64_emit_x64.cpp"
+for change in hostlib dlerror wayland atomic-files queue-copy pselect bitset sleep statfs socket-options suspend graphics local-io icache record-lock descriptor-mode dispatch; do
     patch --directory="$src" --batch --fuzz=0 -p1 < "$here/$change.patch"
 done
 
@@ -55,5 +56,5 @@ cmake -S "$src" -B "$obj" -G Ninja -DWITH_DYNARMIC=ON -DDYNARMIC_SOURCE_DIR="$dy
     '-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG' '-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG' "$@"
 cmake --build "$obj" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}" --target \
     mldr darling-dynarmic mldr_dynarmic_test mldr_arm64_hostlib_test mldr_arm64_vm_test
-ctest --test-dir "$obj" -R '^mldr_(dynarmic|arm64_hostlib|arm64_vm)$' --no-tests=error --output-on-failure
+ctest --test-dir "$obj" -R '^mldr_(dynarmic|arm64_hostlib|arm64_vm)$' --no-tests=error --timeout 20 --output-on-failure
 (cd "$obj/src/startup/mldr" && sha256sum mldr emu/arm64/libdarling-dynarmic.so > "$work/loader.sha256")

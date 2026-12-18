@@ -1,0 +1,30 @@
+--- a/a64_emit_x64.cpp
++++ b/a64_emit_x64.cpp
+@@ -2200,0 +2201,2 @@
++    code.cmp(dword[r15 + JSO(halt_reason)], 0);
++    code.jne(code.GetForceReturnFromRunCodeAddress());
+@@ -2235,0 +2238,2 @@
++        code.cmp(dword[r15 + JSO(halt_reason)], 0);
++        code.jne(code.GetForceReturnFromRunCodeAddress());
+--- a/src/startup/mldr/emu/arm64/darling_dynarmic.cpp
++++ b/src/startup/mldr/emu/arm64/darling_dynarmic.cpp
+@@ -180,0 +181 @@
++#ifndef MACNCHEEZ_DISPATCH_GUARD
+@@ -184,0 +186 @@
++#endif
+--- a/tests/mldr/dynarmic.c
++++ b/tests/mldr/dynarmic.c
+@@ -299,4 +299,9 @@
+-	CHECK(pthread_create(&worker, NULL, run_until_interrupted, second) == 0);
+-	pthread_barrier_wait(&barrier);
+-	CHECK(pthread_kill(worker, SIGUSR1) == 0);
+-	CHECK(pthread_join(worker, NULL) == 0);
++	const uint32_t branches[] = {0xd61f00a0, 0xd65f00a0}; // br x5 and ret x5
++	for (size_t i = 0; i < sizeof(branches) / sizeof(branches[0]); ++i) {
++		memory.code[16] = branches[i];
++		darling_emu_arm64_invalidate(process, CODE + 64, sizeof(uint32_t));
++		CHECK(pthread_create(&worker, NULL, run_until_interrupted, second) == 0);
++		pthread_barrier_wait(&barrier);
++		CHECK(pthread_kill(worker, SIGUSR1) == 0);
++		CHECK(pthread_join(worker, NULL) == 0);
++	}

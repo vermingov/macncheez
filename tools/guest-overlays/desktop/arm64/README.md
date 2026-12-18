@@ -33,6 +33,10 @@ export MACNCHEEZ_ARM64_RUNTIME="$MACNCHEEZ_ROOT/runtime-arm64"
 
 Skip the staging step if you already created the separate stage. For CPU translation without the experimental Wayland client bridge, omit the CMake option and the Wayland check. The bridge defaults to off. For each new build choose a fresh build directory. Use `CMAKE_BUILD_PARALLEL_LEVEL` to change the default of three parallel jobs. For private Boost headers pass `-DBoost_INCLUDE_DIR=/absolute/path/to/include` to build-loader. It runs the translator, VM and host-library tests with assertions enabled and records checksums of the tested binaries. Installation verifies them and replaces the two loader copies and the translation library inside the stage.
 
+### Optional x86-64 dispatch optimization
+
+Add `-DMACNCHEEZ_ARM64_FAST_DISPATCH=ON` to the build command to test accelerated indirect branches and returns on x86-64 hosts. This is off by default. The build patches a private copy of the pinned Dynarmic emitter, leaving its checkout unchanged. Both paths check the pending halt reason before chaining to translated code so that signals can interrupt a guest loop. The translator test interrupts loops using both `br` and `ret` and has a 20-second timeout. To compare with the baseline, build without this option in a separate directory.
+
 ## Test coverage and limits
 
 Each check compiles an ARM64-only executable and uses a temporary prefix isolated from host profiles, display sockets and network access. The Foundation check constructs and validates an NSString. The window check requires both a visible NSWindow and a matching mapped window in the private headless compositor.
