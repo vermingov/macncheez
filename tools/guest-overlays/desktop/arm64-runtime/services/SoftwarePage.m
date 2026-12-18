@@ -3,6 +3,8 @@
 #import <objc/runtime.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <dispatch/dispatch.h>
+#import <Onyx2D/O2DataProvider.h>
+#include "SoftwareRows.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,24 +24,39 @@ static CGImageRef bitmap(NSImage *image) {
     return [(NSBitmapImageRep *)reps.firstObject CGImage];
 }
 
-// WebKit provides immutable, packed bitmap snapshots. Only compare the
-// same format and geometry. Failure to obtain the bytes means repaint.
-// https://developer.apple.com/documentation/coregraphics/cgdataprovider/data
-static BOOL sameFrame(NSImage *last, NSImage *current) {
-    if (!last || !NSEqualSizes(last.size, current.size)) return NO;
+// A WebKit snapshot has one immutable bitmap. For unfamiliar layouts
+// or incompatible geometry repaint the entire view.
+static NSRect changedRows(NSImage *last, NSImage *current, NSRect bounds) {
+    if (!last || !NSEqualSizes(last.size, current.size) || !NSEqualSizes(current.size, bounds.size) ||
+        last.isFlipped || current.isFlipped) return bounds;
     CGImageRef a = bitmap(last), b = bitmap(current);
     if (!a || !b || CGImageGetWidth(a) != CGImageGetWidth(b) ||
         CGImageGetHeight(a) != CGImageGetHeight(b) ||
         CGImageGetBitmapInfo(a) != CGImageGetBitmapInfo(b) ||
         CGImageGetBitsPerPixel(a) != 32 || CGImageGetBitsPerPixel(b) != 32 ||
         CGImageGetBytesPerRow(a) != CGImageGetBytesPerRow(b) ||
-        CGImageGetColorSpace(a) != CGImageGetColorSpace(b)) return NO;
-    // Avoid allocating two extra copies of a large display.
-    size_t height = CGImageGetHeight(a);
-    if (!height || CGImageGetBytesPerRow(a) > (16 * 1024 * 1024) / height) return NO;
-    NSData *left = (__bridge_transfer NSData *)CGDataProviderCopyData(CGImageGetDataProvider(a));
-    NSData *right = (__bridge_transfer NSData *)CGDataProviderCopyData(CGImageGetDataProvider(b));
-    return left.length && [left isEqualToData:right];
+        CGImageGetColorSpace(a) != CGImageGetColorSpace(b)) return bounds;
+    size_t height = CGImageGetHeight(a), stride = CGImageGetBytesPerRow(a);
+    if (!height || !stride || stride % 4 || stride > (16 * 1024 * 1024) / height ||
+        CGImageGetWidth(a) > stride / 4) return bounds;
+    // Cocotron exposes the O2 provider itself. Its NSData may borrow
+    // external bytes until the provider releases them, so keep both
+    // providers alive for the entire comparison. Never cache the bytes.
+    __attribute__((objc_precise_lifetime)) O2DataProvider *left =
+        (__bridge O2DataProvider *)CGImageGetDataProvider(a);
+    __attribute__((objc_precise_lifetime)) O2DataProvider *right =
+        (__bridge O2DataProvider *)CGImageGetDataProvider(b);
+    if (!left.isDirectAccess || !right.isDirectAccess ||
+        left.length != height * stride || right.length != height * stride) return bounds;
+    const unsigned char *lhs = left.bytes, *rhs = right.bytes;
+    if (!lhs || !rhs) return bounds;
+    size_t bottom;
+    size_t count = changedBand(lhs, rhs, height, stride, &bottom);
+    if (!count) return NSZeroRect;
+    if (height != bounds.size.height || CGImageGetWidth(a) != bounds.size.width) return bounds;
+    // Include a neighboring row on each side for subpixel placement.
+    NSRect band = NSMakeRect(NSMinX(bounds), NSMinY(bounds) + bottom, bounds.size.width, count);
+    return NSIntersectionRect(NSInsetRect(band, 0, -1), bounds);
 }
 
 @interface MCSoftwarePage : NSView
@@ -144,9 +161,15 @@ static BOOL sameFrame(NSImage *last, NSImage *current) {
         MCSoftwarePage *page = weakSelf;
         if (!page.target) return;
         if (image) {
-            // Cheap or interactive frames never pay for a pixel comparison.
+            // Only scan slow frames. Scaled views get a full repaint on change.
             BOOL slow = [NSProcessInfo processInfo].systemUptime - start > 0.12;
-            if (slow && !interacted && !page.input && sameFrame(page.pageImage, image)) {
+            NSRect damage = slow && !page.isFlipped ? changedRows(page.pageImage, image, page.bounds) : page.bounds;
+            if (!NSIsEmptyRect(damage)) {
+                page.pageImage = image;
+                if (NSEqualRects(damage, page.bounds)) [page setNeedsDisplay:YES];
+                else [page setNeedsDisplayInRect:damage];
+            }
+            if (NSIsEmptyRect(damage) && !interacted && !page.input) {
                 if (++page.repeats >= 2 && page.monitor) {
                     page.idle = YES;
                     [page scheduleAfterMilliseconds:750];
@@ -154,8 +177,6 @@ static BOOL sameFrame(NSImage *last, NSImage *current) {
                 }
             } else {
                 page.repeats = 0;
-                page.pageImage = image;
-                [page setNeedsDisplay:YES];
             }
             dispatch_after(next, dispatch_get_main_queue(), ^{ [weakSelf presentPage]; });
         } else {
