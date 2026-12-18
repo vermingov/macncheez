@@ -1,0 +1,11 @@
+--- a/AppKit/Wayland.backend/WaylandWindow.m
++++ b/AppKit/Wayland.backend/WaylandWindow.m
+@@ -600,2 +600,8 @@
+         return NO;
++    // The Dock opens an already-running app with kAEReopenApplication.
++    // Permit its synchronous response to map even after the last window
++    // closed. Background work outside that Apple event stays deferred.
++    NSAppleEventDescriptor *event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
++    if ([event eventClass] == 'aevt' && [event eventID] == 'rapp')
++        return NO;
+     NSWindow *window = _delegate;

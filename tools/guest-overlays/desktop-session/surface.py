@@ -180,6 +180,14 @@ class Surface(Gtk.DrawingArea):
                         or self.desktop.apps[key].name
                     )
                     actions.append((name[:44], lambda i=vid: self.desktop.focus(i)))
+            if (
+                dock
+                and key in self.desktop.running
+                and key != "roblox"
+                and key in self.desktop.apps
+                and self.desktop.apps[key].kind == "macOS"
+            ):
+                actions.extend([None, ("Quit", lambda: self.desktop.quit_app(key))])
             context(widget, event, actions)
             return True
 

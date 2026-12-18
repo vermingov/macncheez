@@ -23,7 +23,21 @@ extern const void *CFArrayGetValueAtIndex(const void *, CFIndex);
 enum { kCGSMenuBarStyleWindow = 1 };
 extern int _CGSMenuBarStyle(void);
 extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
+@interface NSAppleEventDescriptor:NSObject
+- (unsigned int)eventClass;
+- (unsigned int)eventID;
+@end
+@interface NSAppleEventManager:NSObject
++ (instancetype)sharedAppleEventManager;
+- (NSAppleEventDescriptor *)currentAppleEvent;
+@end
+@interface NSApplication:NSObject
+- (BOOL)_mayTakeInputFocus;
+- (id)modalWindow;
+@end
+extern NSApplication *NSApp;
 @interface NSWindow:NSObject
+- (BOOL)isSheet;
 + (BOOL)_usesInWindowMenuBar;
 - (void)platformWindow:(id)window frameChanged:(NSRect)frame didSize:(BOOL)didSize;
 - (void)platformWindowExposed:(id)window inRect:(NSRect)rect;
@@ -48,6 +62,7 @@ extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
 - (void)flush;
 - (void)windowActivated:(id)window;
 - (void)applicationFocusMayHaveLeft;
+- (BOOL)mappingForActivation;
 @end
 @interface CGWindow:NSObject
 @end
@@ -74,6 +89,7 @@ extern BOOL _CGSNativeConnectionPlacesMenuBar(void);
     BOOL _reportForced;
     BOOL _reportingActivation;
 }
+- (BOOL)wantsLayerSurface;
 - (void)updateInputMethodSpot;
 - (void)updateApplicationMenu;
 - (void)flushBuffer;

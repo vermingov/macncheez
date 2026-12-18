@@ -77,6 +77,8 @@ The renderer is private to MacnCheez Web. It does not supply Safari, Apple syste
 
 ### Keyboard and windows
 
+Click a running app’s Dock icon to focus its window or restore a minimized one. If its last window has closed, Desktop asks the running Mac app to reopen through Launch Services. The app decides what window to create. The Wayland overlay allows that window to appear while handling the reopen event. To end a running guest session, use its Dock context menu and confirm Quit.
+
 The nested compositor copies the main Hyprland keyboard layout at startup. When xkbcli is available, unsupported keymaps fall back to the compositor default. For Danish keyboards use AltGr+2 for @. Apply the [Wayland keyboard patch](../desktop/wayland-altgr.patch) to the Cocotron CoreGraphics backend and rebuild as described in the [overlay guide](../README.md).
 
 Tap either Super key while MacnCheez Desktop is focused and fullscreen on Hyprland to toggle Applications. Super combinations leave the grid alone. In windowed mode the host keeps its launcher shortcut. The dock icon is available in both modes.

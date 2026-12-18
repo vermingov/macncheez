@@ -670,6 +670,10 @@ wayland_resize() {
     local shortcuts='/^- (void) updateShortcutsInhibitor {/,/^}/p'
     sed -n "$shortcuts" "$source" | sha256sum | grep -qx 'e22173990b1c943b188cd6f8e92522de9702e29edc578eac4f12b3c6d5ed320c  -' ||
         { echo 'Review changed Cocotron shortcut handling before building the Wayland overlay.' >&2; exit 1; }
+    local focus='/^- (BOOL) mapWouldTakeFocusFromOthers {/,/^}/p'
+    sed -n "$focus" "$source" | sha256sum | grep -qx 'a44da38bd01a1b76b33f8062d905c51ab1d44d722521cd70ff3143c71a0f3cc2  -' ||
+        { echo 'Review changed Cocotron focus handling before building the Wayland overlay.' >&2; exit 1; }
+    patch --batch --fuzz=0 -o build/WaylandFocus.m "$source" < "$src/desktop/wayland-reopen.patch"
     local activation='/^- (void) reportActivationDisplayingIfNeeded: (BOOL) displayIfNeeded {/,/^}/p'
     sed -n "$activation" "$source" | sha256sum | grep -qx '6dade91b27e7a1f34aa560635281b9e5af271a123c7ebbdaade191c21f622afc  -' ||
         { echo 'Review changed Cocotron activation handler before building the Wayland overlay.' >&2; exit 1; }
@@ -692,6 +696,7 @@ wayland_resize() {
         echo '@implementation WaylandWindow (ResizeDisplay)'
         sed -n "$method" build/WaylandWindow.m
         sed -n '/^- (void) orderSubWindows: (NSArray \*) subwindows {/,/^}/p' build/WaylandOrder.m
+        sed -n "$focus" build/WaylandFocus.m
         sed -n "$activation" build/WaylandActivation.m
         sed -n "$shortcuts" build/WaylandShortcuts.m
         echo '@end'

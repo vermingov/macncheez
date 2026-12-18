@@ -402,9 +402,16 @@ def app_prefix(key):
 def open_in_browser(app, url):
     if not app.handles_web or not app.bundle or not web_address(url):
         raise ValueError("Invalid browser or web address.")
-    prefix = app_prefix(str(app.bundle.resolve()))
+    open_in_guest(app, url)
+
+
+def open_in_guest(app, *arguments):
+    if not app.bundle:
+        raise ValueError("A Mac application bundle is required.")
+    key = str(app.bundle.resolve())
+    prefix = DATA / "finder" if key == FINDER else app_prefix(key)
     if not (prefix / ".init.pid").is_file():
-        raise RuntimeError("The browser is no longer running.")
+        raise RuntimeError("The app is no longer running.")
     # This is the final delivery to a running browser. A guest prefix can
     # retain its launch environment, so override both forwarding variables
     # explicitly or open -a will send the link back to Desktop.browse.
@@ -421,9 +428,11 @@ def open_in_browser(app, url):
             runtime(app.bundle) / "opt/darling/bin/darling",
             "exec",
             runtime(app.bundle) / "opt/darling/libexec/darling/usr/bin/open",
-            "-a",
-            "/Volumes/SystemRoot" + str(app.bundle.resolve()),
-            url,
+            # With no document, open the bundle directly. Passing -a alone
+            # can deliver the app directory as a document to the delegate.
+            *(["-a"] if arguments else []),
+            "/Volumes/SystemRoot" + key,
+            *arguments,
         ],
         env=env,
         check=True,

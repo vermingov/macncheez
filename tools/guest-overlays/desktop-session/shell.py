@@ -37,6 +37,7 @@ from apps import (
     install_bundle,
     launch_options,
     open_in_browser,
+    open_in_guest,
     quit_guest,
     registry,
 )
@@ -298,6 +299,7 @@ class Desktop:
         self.portal = LinkPortal(self)
         self.active = self.pending = self.wall_cache = None
         self.started = {}
+        self.reopening = {}
         self.hidden = []
         self.arrangement = Arrangement()
         self.build_background()
@@ -992,34 +994,35 @@ class Desktop:
         if key in self.internal:
             self.internal[key].present()
             return
-        if key in self.running:
-            if (
-                key not in self.mapped
-                and GLib.get_monotonic_time() - self.started[key] < 45_000_000
-            ):
-                self.message(
-                    "Starting application",
-                    "The app is still opening. Its first launch can take a little longer.",
-                )
-            elif (
-                key in self.apps and self.apps[key].kind == "macOS" and key != "roblox"
-            ):
-                process = self.running[key]
+        process = self.running.get(key)
+        if process is not None:
+            if process.poll() is None:
+                # A Mac app can outlive its last window. Ask Launch Services
+                # to reopen it, without launching a second guest session.
+                app = self.apps.get(key)
                 if (
-                    self.message(
-                        "Quit " + self.apps[key].name + "?",
-                        "The app is running without a visible window. Quit its MacnCheez session? Unsaved changes will be lost.",
-                        "Quit",
-                    )
-                    and self.running.get(key) is process
+                    key in self.mapped
+                    and app
+                    and app.bundle
+                    and key.startswith("/")
+                    and self.reopening.get(key) is not process
                 ):
-                    background(lambda: quit_guest(key, process), self.stopped)
-            else:
-                self.message(
-                    "Already running",
-                    "This app is running. Use the Window menu to select a window.",
-                )
-            return
+                    self.reopening[key] = process
+
+                    def finished(_, error):
+                        if self.reopening.get(key) is process:
+                            del self.reopening[key]
+                        if error and self.running.get(key) is process:
+                            self.notifications.post(
+                                "Couldn’t reopen application", app.name, key
+                            )
+                        return False
+
+                    background(lambda: open_in_guest(app), finished)
+                return
+            del self.running[key]
+            self.started.pop(key, None)
+            self.pending_links.pop(key, None)
         if key in ("apps", "search", "store", "settings") and key in self.dock_icons:
             self.dock_icons[key].bounce()
         if key == "search":
@@ -1032,6 +1035,20 @@ class Desktop:
             self.store()
         elif key in self.apps:
             self.launch(key, self.apps[key].command)
+
+    def quit_app(self, key):
+        process = self.running.get(key)
+        if (
+            process is not None
+            and key in self.apps
+            and self.message(
+                "Quit " + self.apps[key].name + "?",
+                "Quit its MacnCheez session? Unsaved changes will be lost.",
+                "Quit",
+            )
+            and self.running.get(key) is process
+        ):
+            background(lambda: quit_guest(key, process), self.stopped)
 
     def stopped(self, result, error):
         if error:

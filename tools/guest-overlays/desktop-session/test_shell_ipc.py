@@ -61,6 +61,51 @@ class ShellIPCTests(unittest.TestCase):
         self.assertFalse(callback())
         return delay
 
+    def test_dock_focus_and_restore(self):
+        self.ui.owners = {42: "demo"}
+        self.ui.views = {42: {"hidden": False}}
+        with patch.object(shell, "ipc") as send:
+            self.ui.open("demo")
+            send.assert_called_once_with("[con_id=42] focus")
+            self.ui.views[42]["hidden"] = True
+            self.ui.open("demo")
+            send.assert_called_with("[con_id=42] scratchpad show")
+
+    def test_dock_reopens_last_window_once_without_quitting(self):
+        key = shell.TERMINAL
+        proc = Mock(poll=lambda: None)
+        self.ui.apps = {key: Mock(bundle=shell.Path(key))}
+        self.ui.internal, self.ui.owners, self.ui.reopening = {}, {}, {}
+        self.ui.running = {key: proc}
+        self.ui.message = Mock()
+        self.thread.reset_mock()
+        self.ui.open(key)
+        self.thread.assert_not_called()  # Still starting
+        self.ui.mapped.add(key)
+        with patch.object(shell, "open_in_guest") as send:
+            self.ui.open(key)
+            self.ui.open(key)
+            self.thread.assert_called_once()
+            self.worker()
+            self.idle()
+            send.assert_called_once_with(self.ui.apps[key])
+        self.assertFalse(self.ui.reopening)
+        self.ui.message.assert_not_called()
+        proc.terminate.assert_not_called()
+
+    def test_dock_quit_requires_explicit_confirmation(self):
+        key = shell.TERMINAL
+        proc = Mock()
+        self.ui.apps = {key: Mock()}
+        self.ui.apps[key].name = "Example"
+        self.ui.running = {key: proc}
+        self.ui.message = Mock(side_effect=[False, True])
+        with patch.object(shell, "background") as job:
+            self.ui.quit_app(key)
+            job.assert_not_called()
+            self.ui.quit_app(key)
+            job.assert_called_once()
+
     def test_install_scan_only_refreshes_changes_and_catches_exit(self):
         self.ui.running = {}
         self.ui.install_snapshot, self.ui.scanning = None, False

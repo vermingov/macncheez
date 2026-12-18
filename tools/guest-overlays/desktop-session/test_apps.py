@@ -70,6 +70,24 @@ class BundleTest(unittest.TestCase):
         self.user.mkdir(parents=True)
         self.system.mkdir()
 
+    def test_reopen_has_no_document_and_browser_keeps_url(self):
+        self.terminal()
+        app = apps.App("Demo", "", bundle=self.bundle, handles_web=True)
+        prefix = apps.app_prefix(str(self.bundle.resolve()))
+        prefix.mkdir(parents=True)
+        with patch.object(apps.sp, "run") as run:
+            with self.assertRaises(RuntimeError):
+                apps.open_in_guest(app)
+            run.assert_not_called()
+            (prefix / ".init.pid").touch()
+            target = "/Volumes/SystemRoot" + str(self.bundle.resolve())
+            apps.open_in_guest(app)
+            self.assertEqual(run.call_args.args[0][3:], [target])
+            self.assertEqual(run.call_args.kwargs["env"]["DPREFIX"], str(prefix))
+            url = "https://example.org/"
+            apps.open_in_browser(app, url)
+            self.assertEqual(run.call_args.args[0][3:], ["-a", target, url])
+
     def test_image_selection(self):
         volumes = self.directory / "Volumes"
         root = volumes / "Mounted"
