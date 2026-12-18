@@ -1,0 +1,22 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -365,0 +366,4 @@
++	// These hints change read-ahead policy only. They neither split our
++	// ownership records nor change which regions a child inherits.
++	if (advice != MADV_DONTFORK && advice != MADV_DOFORK)
++		return madvise((void*)addr, size, advice) < 0 ? -errno : 0;
+@@ -715 +719,3 @@
+-	if (advice != MADV_DONTFORK && advice != MADV_DOFORK)
++	if (advice != MADV_DONTFORK && advice != MADV_DOFORK &&
++		advice != MADV_NORMAL && advice != MADV_RANDOM &&
++		advice != MADV_SEQUENTIAL && advice != MADV_WILLNEED)
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -240,0 +241,7 @@
++	// Read hints must not undo the exclusion from the child checked below.
++	CHECK(emu_arm64_vm_advise(&vm, excluded, page - 1, MADV_RANDOM) == 0);
++	CHECK(emu_arm64_vm_advise(&vm, address, 3 * page, MADV_SEQUENTIAL) == 0);
++	CHECK(emu_arm64_vm_advise(&vm, address, page, MADV_WILLNEED) == 0);
++	CHECK(emu_arm64_vm_advise(&vm, address, 5 * page, MADV_NORMAL) == 0);
++	CHECK(emu_arm64_vm_advise(&vm, address + 1, page, MADV_NORMAL) == -EINVAL);
++	CHECK(emu_arm64_vm_advise(&vm, address + 4 * page, 2 * page, MADV_RANDOM) == -ENOMEM);

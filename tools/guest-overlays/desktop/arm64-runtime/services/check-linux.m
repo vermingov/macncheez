@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 #include <string.h>
 
 static long linux_call5(long number, long a, long b, long c, long d, long e) {
@@ -24,6 +25,26 @@ static long linux_call5(long number, long a, long b, long c, long d, long e) {
 
 static long linux_call(long number, long a, long b, long c) {
     return linux_call5(number, a, b, c, 0, 0);
+}
+
+static int read_segment(void) {
+    char path[] = "/tmp/mnc-segment.XXXXXX";
+    const char text[] = "mapped segment";
+    int fd = mkstemp(path);
+    if (fd < 0 || unlink(path) || write(fd, text, sizeof(text)) != sizeof(text)) return 19;
+    char *map = mmap(NULL, sizeof(text), PROT_READ, MAP_PRIVATE, fd, 0);
+    if (map == MAP_FAILED || close(fd)) return 20;
+    const int hints[] = { MADV_RANDOM, MADV_SEQUENTIAL, MADV_WILLNEED, MADV_NORMAL };
+    for (unsigned i = 0; i < sizeof(hints) / sizeof(*hints); ++i) {
+        if (madvise(map, sizeof(text), hints[i])) {
+            perror("mapped file advice");
+            return 21;
+        }
+        if (memcmp(map, text, sizeof(text))) return 22;
+    }
+    if (munmap(map, sizeof(text))) return 23;
+    puts("PASS mapped file reads with random, sequential, will-need and normal advice");
+    return 0;
 }
 
 static int timestamps(void) {
@@ -105,5 +126,6 @@ int main(void) {
         linux_call(get_affinity, 0, sizeof(mask), 0) != -bad_address) return 8;
     printf("PASS Linux affinity mask and byte count (%d available CPUs)\n", count);
     int error = timestamps();
-    return error ? error : identity();
+    if (!error) error = identity();
+    return error ? error : read_segment();
 }
