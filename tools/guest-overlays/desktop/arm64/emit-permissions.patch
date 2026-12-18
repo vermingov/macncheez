@@ -1,0 +1,78 @@
+--- a/a64_emit_x64.cpp
++++ b/a64_emit_x64.cpp
+@@ -62,0 +63,4 @@
++#if defined(__linux__) && defined(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT)
++extern thread_local const u8* protected_pool;
++#endif
++
+@@ -281,0 +286 @@
++    const u8* const previous_pool = protected_pool;
+@@ -291 +296,8 @@
+-        range(code.GetConstantPoolData() + constants, code.GetConstantPoolTotalBytes() - constants);
++        if (mode == (PROT_READ | PROT_WRITE))
++            protected_pool = code.GetConstantPoolData();
++        else {
++            // The first insertion cleared protected_pool after enabling writes.
++            if (!protected_pool)
++                range(code.GetConstantPoolData() + constants, code.GetConstantPoolTotalBytes() - constants);
++            protected_pool = previous_pool;
++        }
+@@ -295,2 +307,5 @@
+-            if (site < cursor)
+-                range(site, std::min<size_t>(23, cursor - site));
++            // The append range already includes the whole cursor page.
++            // A branch straddling its boundary needs only the earlier page.
++            const auto* first = cursor - reinterpret_cast<uintptr_t>(cursor) % page;
++            if (site < first)
++                range(site, std::min<size_t>(23, first - site));
+--- a/constant_pool.cpp
++++ b/constant_pool.cpp
+@@ -13,0 +14,6 @@
++#if defined(__linux__) && defined(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT)
++#include <cstdlib>
++#include <sys/mman.h>
++#include <unistd.h>
++#endif
++
+@@ -15,0 +22,5 @@
++#if defined(__linux__) && defined(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT)
++// Set only while appending to a private, non-executing code cache.
++thread_local const u8* protected_pool = nullptr;
++#endif
++
+@@ -32,0 +44,12 @@
++#if defined(__linux__) && defined(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT)
++        // Existing constants are read-only. Make the append range writable
++        // once, on the first new constant in this block.
++        if (protected_pool == Data()) {
++            static const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
++            const size_t offset = reinterpret_cast<uintptr_t>(&target_constant) % page;
++            auto* start = reinterpret_cast<u8*>(&target_constant) - offset;
++            if (mprotect(start, TotalBytes() - UsedBytes() + offset, PROT_READ | PROT_WRITE) != 0)
++                std::abort();
++            protected_pool = nullptr;
++        }
++#endif
+--- a/tests/mldr/dynarmic.c
++++ b/tests/mldr/dynarmic.c
+@@ -195,0 +196,17 @@
++// MOVI V0.16B, #imm8. Fill a page of distinct vectors, then reuse
++// them in newly translated blocks. Each CPU owns a private cache.
++static void test_constants(struct darling_emu_arm64_process* process,
++    struct darling_emu_arm64* cpu, struct memory* memory)
++{
++	for (unsigned i = 64; i < 1024; i += 2) {
++		const unsigned byte = (i / 2) & 255;
++		memory->code[i] = 0x4f00e400 | ((byte >> 5) << 16) | ((byte & 31) << 5);
++		memory->code[i + 1] = 0xd4001001;
++		struct darling_emu_arm64_state state = { .pc = CODE + i * 4 };
++		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
++		CHECK(state.v[0][0] == 0x0101010101010101ULL * byte);
++		CHECK(state.v[0][1] == state.v[0][0]);
++	}
++	darling_emu_arm64_invalidate(process, CODE + 64 * 4, (1024 - 64) * 4);
++}
++
+@@ -394,0 +412,2 @@
++	test_constants(process, cpu, &memory);
++	test_constants(process, second, &memory);
