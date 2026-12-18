@@ -48,7 +48,7 @@ cp "$here/emu_arm64_wayland.inc" "$here/emu_arm64_xkb.inc" "$here/emu_arm64_puls
 python3 -I "$here/gen-gl.py" "$src/src/startup/mldr/emu/emu_dlsym32_gl_sigs.c" > "$src/src/startup/mldr/emu/arm64/emu_arm64_gl_entries.inc"
 git -C "$dyn" show "$pin:src/dynarmic/backend/x64/a64_emit_x64.cpp" > "$src/a64_emit_x64.cpp"
 git -C "$dyn" show "$pin:src/dynarmic/backend/x64/constant_pool.cpp" > "$src/constant_pool.cpp"
-for change in hostlib dlerror wayland atomic-files queue-copy pselect bitset sleep statfs socket-options suspend graphics local-io icache record-lock descriptor-mode dispatch vm-access js-conversion argument-order symlink pulse working-directory scheduler timestamps process-info read-hints hard-link vm-stripes emit-pages vm-hints vm-scalars vm-region-access vm-short emit-permissions; do
+for change in hostlib dlerror wayland atomic-files queue-copy pselect bitset sleep statfs socket-options suspend graphics local-io icache record-lock descriptor-mode dispatch vm-access js-conversion argument-order symlink pulse working-directory scheduler timestamps process-info read-hints hard-link vm-stripes emit-pages vm-hints vm-scalars vm-region-access vm-short emit-permissions conditional-exits; do
     patch --directory="$src" --batch --fuzz=0 -p1 < "$here/$change.patch"
 done
 

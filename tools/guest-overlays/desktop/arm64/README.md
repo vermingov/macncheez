@@ -57,6 +57,8 @@ After building the loader, use a temporary directory on a verified tmpfs mount. 
 
 Add `-DMACNCHEEZ_ARM64_FAST_DISPATCH=ON` to the build command to test accelerated indirect branches and returns on x86-64 hosts. This is off by default. The build patches a private copy of the pinned Dynarmic emitter, leaving its checkout unchanged. Both paths check the pending halt reason before chaining to translated code so that signals can interrupt a guest loop. The translator test interrupts loops using both `br` and `ret` and has a 20-second timeout. To compare with the baseline, build without this option in a separate directory.
 
+With this option the translator can continue past two conditional branches per block. A taken branch leaves the block at that instruction. A fallthrough can reuse the current translation. The CPU test checks the state at both exits, partial invalidation of the fallthrough, a faulting load and a branch at the last executable instruction of a page.
+
 ## Test coverage and limits
 
 The translator handles [FJCVTZS](https://www.scs.stanford.edu/~zyedidia/arm64/fjcvtzs.html) for the ordinary nontrapping floating-point modes between execution blocks. This avoids entering the guest signal handler for every JavaScript conversion. Trapping and alternate FP modes keep the existing exception path. The CPU test covers both zero signs, subnormals with and without flushing, fractional values, signed limits, wraparound, NaN, infinity, the zero destination register and cumulative status flags.

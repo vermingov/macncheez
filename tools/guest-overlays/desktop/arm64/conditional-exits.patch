@@ -1,0 +1,59 @@
+--- a/src/startup/mldr/emu/arm64/darling_dynarmic.cpp
++++ b/src/startup/mldr/emu/arm64/darling_dynarmic.cpp
+@@ -232,0 +233,4 @@
++#ifdef MACNCHEEZ_DISPATCH_GUARD
++	// Keep the fallthrough of short conditional chains in one translation.
++	config.max_side_exits = 2;
++#endif
+--- a/tests/mldr/dynarmic.c
++++ b/tests/mldr/dynarmic.c
+@@ -212,0 +213,47 @@
++// Check the state visible at both conditional exits and on fallthrough.
++// An untaken load or instruction fetch must not fault.
++static void test_conditional_exits(struct darling_emu_arm64_process* process,
++	struct darling_emu_arm64* cpu, struct memory* memory)
++{
++	enum { first = 40, entry = CODE + first * 4 };
++	const uint32_t program[] = {
++		0xb1000400, // adds x0, x0, #1
++		0x540000a0, // b.eq +20
++		0x91001c00, // add x0, x0, #7
++		0x36000081, // tbz w1, #0, +16
++		0xf8408443, // ldr x3, [x2], #8
++		0xd4001001, // svc #0x80
++		0xd4001001,
++		0xd4001001,
++	};
++	memcpy(&memory->code[first], program, sizeof(program));
++	for (unsigned i = 0; i < 8; ++i) {
++		if (i == 4) {
++			memory->code[first + 2] = 0x91002400; // add x0, x0, #9
++			darling_emu_arm64_invalidate(process, entry + 8, 4);
++		}
++		unsigned path = i % 4;
++		memory->data = 17;
++		struct darling_emu_arm64_state state = {
++			.pc = entry, .x = { path == 0 ? UINT64_MAX : 1, path > 1, path == 3 ? DATA : 0, 11 },
++		};
++		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
++		CHECK(stop.reason == (path == 2 ? DARLING_EMU_ARM64_READ_FAULT : DARLING_EMU_ARM64_SVC));
++		CHECK(state.pc == entry + (path == 0 ? 28 : path == 1 ? 32 : path == 2 ? 16 : 24));
++		CHECK(state.x[0] == (path == 0 ? 0 : i < 4 ? 9 : 11));
++		CHECK(state.x[2] == (path == 3 ? DATA + 8 : 0));
++		CHECK(state.x[3] == (path == 3 ? 17 : 11));
++		CHECK((state.pstate >> 28) == (path == 0 ? 6 : 0));
++	}
++	const unsigned end = CODE + sizeof(memory->code);
++	memory->code[1022] = 0xd4001001; // svc #0x80
++	memory->code[1023] = 0xb4ffffe1; // cbz x1, -4
++	for (unsigned taken = 0; taken < 2; ++taken) {
++		struct darling_emu_arm64_state state = {.pc = end - 4, .x = {0, !taken}};
++		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
++		CHECK(stop.reason == (taken ? DARLING_EMU_ARM64_SVC : DARLING_EMU_ARM64_FETCH_FAULT));
++		CHECK(taken ? state.pc == end - 4 : stop.address == end);
++	}
++	darling_emu_arm64_invalidate(process, end - 8, 8);
++}
++
+@@ -411,0 +459 @@
++	test_conditional_exits(process, cpu, &memory);
