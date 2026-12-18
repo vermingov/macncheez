@@ -1,0 +1,64 @@
+--- a/src/startup/mldr/emu/arm64/darling_dynarmic.cpp
++++ b/src/startup/mldr/emu/arm64/darling_dynarmic.cpp
+@@ -30 +30,2 @@
+-	explicit Callbacks(const darling_emu_arm64_memory& callbacks) : memory(callbacks) {}
++	Callbacks(darling_emu_arm64_process& process, const darling_emu_arm64_memory& callbacks)
++		: owner(process), memory(callbacks) {}
+@@ -121,7 +122 @@
+-	void InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address) override
+-	{
+-		if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU)
+-			jit->InvalidateCacheRange(address & ~(instruction_cache_line - 1), instruction_cache_line);
+-		else
+-			jit->ClearCache();
+-	}
++	void InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address) override;
+@@ -139,0 +135 @@
++	darling_emu_arm64_process& owner;
+@@ -222 +218 @@
+-		: process(process), id(id), callbacks(memory), jit(config_for(callbacks, process.monitor, id))
++		: process(process), id(id), callbacks(process, memory), jit(config_for(callbacks, process.monitor, id))
+@@ -226,0 +223,17 @@
++
++void Callbacks::InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address)
++{
++	// A guest thread can publish instructions for execution by a different
++	// thread. Each translated CPU has its own cache in this address space.
++	if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU) {
++		darling_emu_arm64_invalidate(&owner, address & ~(instruction_cache_line - 1), instruction_cache_line);
++	} else if (op == A64::InstructionCacheOperation::InvalidateAllToPoUInnerSharable) {
++		std::lock_guard lock(owner.mutex);
++		for (auto* cpu : owner.cpus) {
++			if (cpu)
++				cpu->jit.ClearCache();
++		}
++	} else {
++		jit->ClearCache();
++	}
++}
+--- a/tests/mldr/dynarmic.c
++++ b/tests/mldr/dynarmic.c
+@@ -27 +27 @@
+-	uint32_t code[23];
++	uint32_t code[29];
+@@ -195,0 +196,6 @@
++			0xd50b7b20, // dc cvau, x0
++			0xd5033b9f, // dsb ish
++			0xd50b7520, // ic ivau, x0
++			0xd5033b9f, // dsb ish
++			0xd5033fdf, // isb
++			0xd4000001, // svc #0
+@@ -247,0 +254,13 @@
++
++	// Guest JIT publication on one CPU must retire the stale block on the other.
++	memory.code[0] = 0x91002400; // add x0, x0, #9
++	struct darling_emu_arm64_state publish = {.x = {CODE}, .pc = CODE + 23 * 4};
++	CHECK(darling_emu_arm64_run(cpu, &publish).reason == DARLING_EMU_ARM64_SVC);
++	second_state.pc = CODE + 27 * 4;
++	CHECK(darling_emu_arm64_run(second, &second_state).reason == DARLING_EMU_ARM64_SVC);
++	second_state.pc = CODE;
++	second_state.x[0] = 35;
++	CHECK(darling_emu_arm64_run(second, &second_state).reason == DARLING_EMU_ARM64_SVC);
++	CHECK(second_state.x[0] == 44);
++	memory.code[0] = 0x91002000; // restore add x0, x0, #8
++	darling_emu_arm64_invalidate(process, CODE, sizeof(memory.code[0]));
