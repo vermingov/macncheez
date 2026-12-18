@@ -25,6 +25,7 @@ curl -fL https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz -o "$pare
 ./build-server && ./build-kernel
 ./build-dbus && ../../arm64/check-guest dbus
 ./check-loop && ./build-unwind
+./build-reference
 ./build-task && ./build-window && ./check-graphics
 ../../arm64/check-guest detach
 ../../arm64/check-guest workspace && ../../arm64/check-guest audio
@@ -41,6 +42,8 @@ node check-frames.js
 On an x86-64 host, `build-server` uses the nightly's [darlingserver source](https://github.com/darlinghq/darlingserver/tree/9c2961161eafddbc1bd092145810668c4539a79d) in `$DARLING_SRC/src/external/darlingserver`. It needs the configured nightly build with `build-mig`, `migcom`, `rtsig.h` and generated RPC headers, plus the OpenSSL 3 and libxml2 development files. This is separate from the newer launch requirement headers used by `build-task`. Stop guest apps before rebuilding. The script compares the generated RPC header with the loader build and installs the server only inside the disposable stage. It restores the previous executable if the guest check fails.
 
 Next, `build-kernel` rebuilds the ARM64 slice of libsystem_kernel with the same nightly headers, bootstrap commands, LLVM archiver, and DarlingCLT linker from the guest. The checkout needs the pinned [XNU fork](https://github.com/darlinghq/darling-xnu/tree/be7d771da6c1a38e2349a7742a6ea5ad5674b7b1) and [libkqueue](https://github.com/darlinghq/darling-libkqueue/tree/74adc7297d19d6d6c19ce065c6a50b1db86a69e2). The build uses private copies of the kernel sources and queue filter. It compares all exported symbol names before replacing the slice, keeps the other architectures intact and restores the original library if the guest process test fails.
+
+The ARM64 CoreFoundation overlay supports [file reference URLs](https://developer.apple.com/documentation/corefoundation/cfurlcreatefilereferenceurl(_:_:_:)) for readable, local regular files and directories. Each live reference keeps a close-on-exec guest descriptor. Converting that reference back to a path follows renames and verifies the device and inode. The check covers directories, spaces, descriptor release, renames, replacement, missing files and unsupported schemes. The file watcher test also resolves its watch root through a reference and requires delivery of a file creation event. The scope is the original live reference object in the same process. Serialized references, cross-process lookup, special files, and persistent bookmarks are unsupported. This overlay only changes calls through the exported C API. The existing CoreFoundation slice still handles ordinary file path URLs and internal calls.
 
 The window check starts a private Sway compositor and requires both an AppKit visibility result and a mapped window. The XPC check uses guest launchd and a separate service process. The Vision fixture decodes the same QR payload through CGImage and two file formats. No account or network is needed for these checks after fetching sources.
 

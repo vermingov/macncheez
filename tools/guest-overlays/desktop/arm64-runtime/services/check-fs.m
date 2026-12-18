@@ -19,13 +19,27 @@ static void changed(ConstFSEventStreamRef stream, void *client, size_t count, vo
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     @autoreleasepool {
         char dir[] = "/tmp/mc-stream.XXXXXX";
         if (!mkdtemp(dir))
             return 1;
         NSString *root = [NSString stringWithUTF8String:dir];
         NSString *file = [root stringByAppendingPathComponent:@"example.txt"];
+        if (argc == 2 && !strcmp(argv[1], "--reference")) {
+            CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)dir,
+                                                                   strlen(dir), false);
+            if (!url) return 6;
+            CFURLRef ref = CFURLCreateFileReferenceURL(NULL, url, NULL);
+            CFRelease(url);
+            if (!ref) return 7;
+            CFURLRef path = CFURLCreateFilePathURL(NULL, ref, NULL);
+            CFRelease(ref);
+            if (!path) return 8;
+            root = CFBridgingRelease(CFURLCopyFileSystemPath(path, kCFURLPOSIXPathStyle));
+            CFRelease(path);
+            if (!root.length) return 9;
+        }
         seen = dispatch_semaphore_create(0);
         FSEventStreamContext context = {0};
         FSEventStreamRef stream =

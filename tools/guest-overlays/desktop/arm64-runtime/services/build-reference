@@ -1,0 +1,28 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+path=$fw/CoreFoundation.framework/Versions/A
+prepare "$path" CoreFoundation
+"${cc[@]}" -Werror -Wno-unused-command-line-argument -c "$here/FileReference.c" -o FileReference.o
+# CoreFoundation sits below Foundation. Avoid the higher-level frameworks
+# in the default application link line, including CoreFoundation itself.
+ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4 \
+    -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -dylib -install_name "$path/CoreFoundation" \
+    -compatibility_version 150 -current_version 1153.18 FileReference.o \
+    -reexport_library BaseCoreFoundation -o CoreFoundation
+"${cc[@]}" -Werror -Wno-unused-command-line-argument -c "$here/check-reference.c" -o check-reference.o
+"${ld[@]}" check-reference.o -o "$stage/contract-tests/check-reference"
+"${cc[@]}" -I"$core/src/frameworks/CoreServices/include" -c "$here/check-fs.m" -o check-fs.o
+"${ld[@]}" -F"$rt$fw/CoreServices.framework/Frameworks" -framework FSEvents check-fs.o -o "$stage/contract-tests/check-fs"
+shutdown
+publish "$path" CoreFoundation
+export DPREFIX=$PWD/test
+if ! timeout -k 2 38 "$cmd" exec "$stage/contract-tests/check-reference" </dev/null ||
+   ! timeout -k 2 38 "$cmd" exec "$stage/contract-tests/check-fs" --reference </dev/null; then
+    shutdown
+    install -m755 CoreFoundation.original "$rt$path/CoreFoundation"
+    exit 1
+fi
