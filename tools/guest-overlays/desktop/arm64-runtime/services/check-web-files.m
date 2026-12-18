@@ -2,9 +2,13 @@
 // Runs only inside check-guest's disposable prefix and private compositor.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <string.h>
 @interface NSApplication : NSObject
 + (instancetype)sharedApplication;
 - (void)finishLaunching;
+- (id)nextEventMatchingMask:(NSUInteger)mask untilDate:(NSDate *)date
+                     inMode:(NSString *)mode dequeue:(BOOL)dequeue;
+- (void)sendEvent:(id)event;
 @end
 @interface NSWindow : NSObject
 - (instancetype)initWithContentRect:(NSRect)rect
@@ -13,6 +17,7 @@
                               defer:(_Bool)defer;
 - (void)setTitle:(NSString *)title;
 - (void)setContentView:(id)view;
+- (BOOL)makeFirstResponder:(id)responder;
 - (void)makeKeyAndOrderFront:(id)sender;
 @end
 @interface WKWebView : NSObject
@@ -39,7 +44,8 @@ static int done, loaded, checking;
     done = -1;
 }
 @end
-int main(void) {
+int main(int argc, char **argv) {
+    BOOL input = argc == 2 && !strcmp(argv[1], "--input");
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         NSRect rect = NSMakeRect(0, 0, 480, 320);
@@ -51,6 +57,7 @@ int main(void) {
         __attribute__((objc_precise_lifetime)) Delegate *d = [Delegate new];
         [view setNavigationDelegate:d];
         [win setContentView:view];
+        if (input && ![win makeFirstResponder:view]) return 4;
         NSURL *file = [NSURL fileURLWithPath:@"/tmp/index.html"];
         NSURL *script = [NSURL fileURLWithPath:@"/tmp/app.js"];
         // A disabled media backend must reject unsupported playback without
@@ -76,6 +83,15 @@ int main(void) {
              "    document.title = 'Hello';"
              "  }"
              "});";
+        if (input) {
+            scriptText = @"document.title = 'Ready';"
+                          "window.addEventListener('keydown', e => {"
+                          "  if (e.key === 'a') {"
+                          "    document.documentElement.style.backgroundColor = '#18c058';"
+                          "    document.title = 'Hello';"
+                          "  }"
+                          "});";
+        }
         if (![scriptText writeToURL:script atomically:YES encoding:NSUTF8StringEncoding error:NULL] ||
             ![@"<title>Initial</title><script src='app.js'></script>" writeToURL:file
                                                                       atomically:YES
@@ -86,6 +102,14 @@ int main(void) {
         // A media task can finish after the navigation callback.
         for (int i = 0; i < 800 && !done; ++i) {
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
+            if (input) {
+                for (int j = 0; j < 20; ++j) {
+                    id event = [app nextEventMatchingMask:~0UL untilDate:[NSDate dateWithTimeIntervalSinceNow:0]
+                                                   inMode:NSDefaultRunLoopMode dequeue:YES];
+                    if (!event) break;
+                    [app sendEvent:event];
+                }
+            }
             if (!loaded || checking || done) continue;
             checking = 1;
             [view evaluateJavaScript:@"document.title"
@@ -93,6 +117,10 @@ int main(void) {
                     checking = 0;
                     if (error) done = -1;
                     else if ([title isEqual:@"Hello"]) done = 1;
+                    else if (input && loaded == 1 && [title isEqual:@"Ready"]) {
+                        loaded = 2;
+                        fprintf(stderr, "READY for keyboard\n");
+                    }
                 }];
         }
         if (done != 1)
@@ -100,6 +128,7 @@ int main(void) {
         // Give the private compositor time to observe the script-driven color.
         for (int i = 0; i < 50; ++i)
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
+        if (input) puts("PASS keyboard in WebKit");
         puts("PASS WebKit file navigation and external JavaScript");
         return 0;
     }

@@ -6,7 +6,19 @@
 - (instancetype)initWithClient:(id)client;
 @property(nonatomic, copy) NSArray<NSString *> *allowedInputSourceLocales;
 @end
+@interface NSEvent : NSObject
++ (instancetype)mouseEventWithType:(NSUInteger)type location:(NSPoint)location
+                      modifierFlags:(NSUInteger)flags timestamp:(NSTimeInterval)time
+                       windowNumber:(NSInteger)window context:(id)context
+                        eventNumber:(NSInteger)number clickCount:(NSInteger)count pressure:(float)pressure;
+@end
+static NSEvent *mouseEvent(NSUInteger type, NSUInteger flags) {
+    return [NSEvent mouseEventWithType:type location:NSZeroPoint modifierFlags:flags
+                              timestamp:1 windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1];
+}
 @interface NSApplication : NSObject
+- (NSEvent *)currentEvent;
+- (void)_setCurrentEvent:(NSEvent *)event;
 + (instancetype)sharedApplication;
 - (void)finishLaunching;
 - (id)nextEventMatchingMask:(NSUInteger)mask untilDate:(NSDate *)date
@@ -55,6 +67,15 @@ int main(void) {
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         [app finishLaunching];
+        // QUIRK: WebKit restores this property when resending a key event.
+        NSEvent *original = [app currentEvent];
+        NSEvent *left = mouseEvent(1, 0);
+        if (!left) return 11;
+        [app _setCurrentEvent:left];
+        if ([app currentEvent] != left) return 12;
+        [app _setCurrentEvent:original];
+        if ([app currentEvent] != original) return 13;
+        fprintf(stderr, "PASS current event replacement and restoration\n");
         NSRect rect = NSMakeRect(0, 0, 100, 100);
         @autoreleasepool {
             NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];

@@ -3,6 +3,7 @@
 // only a process-local token, never a native address, crosses the guest ABI.
 #include <wayland-client-core.h>
 #include <stddef.h>
+#include <unistd.h>
 
 #define WL_DISPLAY_INT(X) \
     X(wl_display_get_fd) X(wl_display_get_error) X(wl_display_flush) \
@@ -103,6 +104,7 @@ static const struct wl_interface *wl_supported(const char *name)
 {
     static const struct wl_interface *const types[] = {
         &wl_callback_interface, &wl_registry_interface, &wl_compositor_interface,
+        &wl_seat_interface, &wl_keyboard_interface,
         &wl_shm_interface, &wl_shm_pool_interface, &wl_buffer_interface,
         &wl_subcompositor_interface, &wl_subsurface_interface,
         &wl_output_interface, &wl_surface_interface, &wl_region_interface,
@@ -117,7 +119,7 @@ static bool wl_global_supported(const struct wl_interface *iface)
 {
     return iface == &wl_compositor_interface || iface == &wl_output_interface ||
            iface == &wl_shm_interface || iface == &wl_subcompositor_interface ||
-           iface == &xdg_wm_base_interface;
+           iface == &wl_seat_interface || iface == &xdg_wm_base_interface;
 }
 
 static int wl_marshal(struct emu_arm64_vm *vm, struct hostlib_symbol symbol,
@@ -264,12 +266,20 @@ static int wl_deliver(const void *cookie, void *target, uint32_t opcode,
                       const struct wl_message *message, union wl_argument *args)
 {
     struct wl_frame *frame = wl_active;
-    if (!frame || frame->failed) return -1;
+    // wl_keyboard.keymap is the only supported event carrying an fd. The
+    // guest and the compositor client share a descriptor table. Until the
+    // listener runs, the bridge owns this descriptor even for dropped events.
+    int keymap = !strcmp(message->name, "keymap") && !strcmp(message->signature, "uhu") ? args[1].h : -1;
+    if (!frame || frame->failed) {
+        if (keymap >= 0) close(keymap);
+        return -1;
+    }
     const uintptr_t token = (uintptr_t)cookie;
     pthread_mutex_lock(&lock);
     struct wl_handle *p = wl_find(token);
     if (!p || p->kind != PROXY_HANDLE || p->proxy != target) {
         pthread_mutex_unlock(&lock);
+        if (keymap >= 0) close(keymap);
         return 0;
     }
     // Publish only globals that this protocol bridge can bind.
@@ -278,6 +288,8 @@ static int wl_deliver(const void *cookie, void *target, uint32_t opcode,
         pthread_mutex_unlock(&lock);
         return 0;
     }
+    // Do not announce a device whose constructor is unavailable.
+    const bool capabilities = p->iface == &wl_seat_interface && !strcmp(message->name, "capabilities");
     const uintptr_t entry = p->dispatcher;
     const uint64_t parameters[] = {p->implementation, token, opcode};
     pthread_mutex_unlock(&lock);
@@ -301,6 +313,10 @@ static int wl_deliver(const void *cookie, void *target, uint32_t opcode,
         if (*sig == '?') ++sig;
         uintptr_t data = address + offsetof(struct wl_guest_event, payload) + used;
         switch (*sig++) {
+        case 'h':
+            if (i != 1 || keymap < 0) goto failed;
+            event.args[i] = keymap;
+            break;
         case 'u': event.args[i] = args[i].u; break;
         case 'i': event.args[i] = (uint32_t)args[i].i; break;
         case 'f': event.args[i] = (uint32_t)args[i].f; break;
@@ -337,14 +353,18 @@ static int wl_deliver(const void *cookie, void *target, uint32_t opcode,
         default: goto failed;
         }
     }
+    if (capabilities) event.args[0] &= WL_SEAT_CAPABILITY_KEYBOARD;
     if (!emu_arm64_vm_write(frame->vm, address, &event, sizeof(event))) goto failed;
     // The hostlib callback copies caller state, replacing only x0 through x2.
     caller.sp = address;
     caller.x[3] = address;
     caller.x[4] = address + offsetof(struct wl_guest_event, args);
     uint64_t result;
+    // The listener can close the fd and reuse its number before returning.
+    keymap = -1;
     if (frame->invoke(&caller, entry, parameters, &result)) return (int32_t)result;
 failed:
+    if (keymap >= 0) close(keymap);
     frame->failed = true;
     return -1;
 }

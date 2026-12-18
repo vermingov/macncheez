@@ -6,13 +6,14 @@ ulimit -c 0
 here=$(dirname "$(realpath "$0")")
 source "$here/common"
 path=$fw/AppKit.framework/Versions/C
+"${cc[@]}" -c "$here/EventDispatch.m" -o EventDispatch.o
 "${cc[@]}" -c "$here/WindowSnapshot.m" -o WindowSnapshot.o
 "${cc[@]}" -c "$here/../../../RunningApplications.m" -o RunningApplications.o
 "${cc[@]}" -c "$here/check-snapshot.m" -o check-snapshot.o
 "${cc[@]}" -c "$here/check-detach.m" -o check-detach.o
 prepare "$path" AppKit
 "${ld[@]}" -dylib -install_name "$path/AppKit" -compatibility_version 45 -current_version 1499.11 \
-    WindowSnapshot.o RunningApplications.o -framework CoreServices -reexport_library BaseAppKit -o AppKit
+    WindowSnapshot.o EventDispatch.o RunningApplications.o -framework CoreServices -reexport_library BaseAppKit -o AppKit
 publish "$path" AppKit
 "${ld[@]}" check-snapshot.o -framework AppKit -o "$stage/contract-tests/check-snapshot"
 "${ld[@]}" check-detach.o -framework AppKit -o "$stage/contract-tests/check-detach"

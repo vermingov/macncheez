@@ -19,9 +19,17 @@ extern int strcmp(const char *, const char *);
 extern int mkstemp(char *), close(int), unlink(const char *);
 extern long read(int, void *, unsigned long);
 extern long write(int, const void *, unsigned long);
-static unsigned compositor_name, shell_name, shm_name, serial;
+static unsigned compositor_name, shell_name, shm_name, seat_name, serial;
+static int capabilities_seen;
 static struct wl_proxy *(*send_request)(struct wl_proxy *, uint32_t,
                                         const struct descriptor *, uint32_t, uint32_t, const uintptr_t *);
+static int seat_event(const void *cookie, struct wl_proxy *proxy, uint32_t opcode,
+                      const struct event *event, uintptr_t *args)
+{
+    if (!opcode && !strcmp(event->name, "capabilities") && !strcmp(event->signature, "u"))
+        capabilities_seen = 1;
+    return 0;
+}
 static int configure(const void *cookie, struct wl_proxy *proxy, uint32_t opcode,
                      const struct event *event, uintptr_t *args)
 {
@@ -106,6 +114,7 @@ static int receive(const void *cookie, struct wl_proxy *proxy, uint32_t opcode,
         !strcmp(event->signature, "usu") && args[0] && args[1] && args[2]) {
         const char *name = (const char *)args[1];
         if (!strcmp(name, "wl_compositor")) { ++globals_seen; compositor_name = args[0]; }
+        if (!strcmp(name, "wl_seat")) seat_name = args[0];
         if (!strcmp(name, "wl_shm")) shm_name = args[0];
         if (!strcmp(name, "xdg_wm_base")) shell_name = args[0];
     } else if (proxy == sync_proxy && !opcode && !strcmp(event->name, "done") &&
@@ -236,6 +245,17 @@ int main(void)
         wl_proxy_get_id(done) != UINT32_MAX || user_data(done)) return 22;
     puts("PASS guest registry callbacks, nested user data and self-destruction");
     send_request = wl_proxy_marshal_array_flags;
+    if (!seat_name) return 56;
+    struct wl_proxy *seat = bind_one(seat_name, "wl_seat", 5);
+    if (!seat || wl_proxy_add_dispatcher(seat, seat_event, 0, 0) ||
+        wl_display_roundtrip_queue(d, q) < 0 || !capabilities_seen) return 57;
+    // The test seat can have no devices. A wrongly typed constructor
+    // must be rejected locally before libwayland sees the request.
+    const struct descriptor keyboard_type = {"wl_keyboard", 5};
+    if (send_request(seat, 0, &keyboard_type, 5, 0, &new_id)) return 58;
+    send_request(seat, 3, 0, 5, 1, 0);
+    if (wl_display_roundtrip_queue(d, q) < 0) return 59;
+    puts("PASS seat capabilities, typed constructor and release");
     int status = paint(d, q, wl_display_roundtrip_queue, wl_proxy_add_dispatcher);
     if (status) return status;
     wl_proxy_destroy(globals);

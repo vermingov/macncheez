@@ -9,12 +9,14 @@ root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../..")}
 stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
 rt="$stage/opt/darling/libexec/darling"
 mode=${1:-foundation}
+input=${2:-}
+if [[ -n $input && ( $mode != web || $input != --input ) ]]; then exit 2; fi
 case "$mode" in
     foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus) ;;
-    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus] [--input]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
-trap 'rm -f -- "$tmp/window.o" "$tmp/window"; rmdir "$tmp"' EXIT
+trap 'rm -f -- "$tmp/window.o" "$tmp/window" "$tmp/keys" "$tmp/virtual-keyboard-client.h" "$tmp/protocol.c"; rmdir "$tmp"' EXIT
 cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
 ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
     -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
@@ -42,6 +44,14 @@ if [[ $mode != foundation && -x "$root/desktop-bin/sway" && -x "$root/desktop-bi
 fi
 if [[ $mode == dbus ]]; then
     desktop+=(--ro-bind "$(realpath "$here/../..")" /overlays)
+fi
+if [[ $input == --input ]]; then
+    tests="$here/../../../../src/external/cocotron/tests"
+    xml="$tests/wayland-virtual-keyboard.xml"
+    wayland-scanner client-header "$xml" "$tmp/virtual-keyboard-client.h"
+    wayland-scanner private-code "$xml" "$tmp/protocol.c"
+    cc -I"$tmp" "$tests/virtual-keyboard-keys.c" "$tmp/protocol.c" -lwayland-client -lxkbcommon -o "$tmp/keys"
+    desktop+=(--ro-bind "$tmp/keys" /keys)
 fi
 uid=$(id -u)
 gid=$(id -g)
@@ -101,6 +111,7 @@ elif [[ $1 != foundation ]]; then
     socket=("$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
     export SWAYSOCK="${socket[0]}"
     args=()
+    if [[ -x /keys ]]; then args=(--input); fi
     if [[ $1 == dbus ]]; then
         # Exercise the actual app launcher and its nested bus path translation.
         bundle="$HOME/Bus.app"
@@ -152,6 +163,11 @@ fi
 if [[ $1 == web && $mapped == 1 ]]; then
     # The test window is tiled on a private 1024 x 768 output. Sample the
     # middle of the page and compare RGB bytes, independent of title changes.
+    if [[ -x /keys ]]; then
+        while kill -0 "$guest" 2>/dev/null && ! grep -Fxq 'READY for keyboard' output; do sleep .2; done
+        # The virtual device exists only inside this private compositor.
+        if kill -0 "$guest" 2>/dev/null; then /keys 100 w900 30:1 30:0 w500; fi
+    fi
     painted=0
     while kill -0 "$guest" 2>/dev/null; do
         if [[ $(grim -t ppm -g '512,384 1x1' - | tail -c 3 | od -An -tx1 | tr -d ' ') == 18c058 ]]; then
@@ -167,6 +183,7 @@ if [[ $result != 0 ]]; then echo "Guest exited with status $result"; fi
 [[ $result == 0 ]] && grep -Fxq "$expected" output || exit 1
 if [[ $1 == web ]]; then
     [[ ${painted:-0} == 1 ]] || { echo "WebKit did not present the scripted background." >&2; exit 1; }
+    if [[ -x /keys ]]; then grep -Fxq 'PASS keyboard in WebKit' output || exit 1; fi
     echo "PASS WebKit presented the scripted background"
 fi
 if [[ $1 == spaces ]]; then
