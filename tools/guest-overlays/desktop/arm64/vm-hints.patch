@@ -1,0 +1,32 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -94,2 +94,4 @@
+-	static _Thread_local size_t hints[256];
+-	const size_t slot = (start / EMU_ARM64_PAGE_SIZE) & 255;
++	// Cover a wider working set in 16 KiB per thread. Large indices
++	// simply miss the hint and still use the full-size binary search.
++	static _Thread_local uint16_t hints[8192];
++	const size_t slot = (start / EMU_ARM64_PAGE_SIZE) % (sizeof(hints) / sizeof(hints[0]));
+@@ -107 +109,2 @@
+-	hints[slot] = lo;
++	if (lo <= UINT16_MAX)
++		hints[slot] = (uint16_t)lo;
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -314 +314 @@
+-	CHECK(!emu_arm64_vm_access(&a, address + 256 * page, 1, PROT_READ));
++	CHECK(!emu_arm64_vm_access(&a, address + 8192 * page, 1, PROT_READ));
+@@ -317,0 +318,13 @@
++
++	// A region index wider than a hint must not alias an earlier mapping.
++	struct emu_arm64_vm large = EMU_ARM64_VM_INITIALIZER;
++	for (size_t i = 0; i <= UINT16_MAX; ++i)
++		CHECK(emu_arm64_vm_register(&large, address + i * page, page, PROT_NONE));
++	const uintptr_t last = address + ((size_t)UINT16_MAX + 1) * page;
++	CHECK(emu_arm64_vm_register(&large, last, page, PROT_READ));
++	for (int i = 0; i < 2; ++i) {
++		CHECK(emu_arm64_vm_access(&large, last, page, PROT_READ));
++		CHECK(!emu_arm64_vm_access(&large, address, page, PROT_READ));
++		CHECK(!emu_arm64_vm_access(&large, last, page, PROT_WRITE));
++	}
++	emu_arm64_vm_destroy(&large);
