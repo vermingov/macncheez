@@ -39,6 +39,8 @@ Add `-DMACNCHEEZ_ARM64_FAST_DISPATCH=ON` to the build command to test accelerate
 
 ## Test coverage and limits
 
+Each translated thread keeps a small table of candidate mapping indices for recent pages. All lookups check the current bounds and permissions under the VM lock, including after a region moves or splits. This lock serializes the check and copy for guest loads and stores. It uses an adaptive mutex where available and a standard pthread mutex elsewhere. The VM test exercises index reuse across address spaces, gaps and cross-region accesses.
+
 Each check compiles an ARM64-only executable and uses a temporary prefix isolated from host profiles, display sockets and network access. The Foundation check constructs and validates an NSString. The window check requires both a visible NSWindow and a matching mapped window in the private headless compositor.
 
 The Wayland check uses the generated build tree's loader headers and calls [libwayland-client](https://wayland.freedesktop.org/docs/html/apb.html) through the guest ELF call table. It connects to a private compositor, completes real display and event queue round trips, cancels and resumes reading, assigns a queue through a proxy wrapper, and checks invalid, stale and cross-display handles. The bridge resolves only selected typed functions and passes opaque tokens to the guest. The [dlerror](https://man7.org/linux/man-pages/man3/dlerror.3p.html) bridge reports missing libraries and symbols to the calling guest thread using read-only guest memory. It clears each diagnostic after retrieval.

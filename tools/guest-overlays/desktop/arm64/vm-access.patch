@@ -1,0 +1,129 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -35 +35 @@
+-static void lock_vm(struct emu_arm64_vm* vm, bool write);
++static void lock_vm(struct emu_arm64_vm* vm);
+@@ -90,0 +91,8 @@
++	// Keep an index hint, never a region pointer or a cached permission.
++	// The caller holds the VM lock. Recheck both bounds in the current
++	// table so a split, unmap, fork or a different VM cannot leave a hit.
++	static _Thread_local size_t hints[256];
++	const size_t slot = (start / EMU_ARM64_PAGE_SIZE) & 255;
++	const size_t hint = hints[slot];
++	if (hint < vm->count && vm->regions[hint].start <= start && start < vm->regions[hint].end)
++		return hint;
+@@ -98,0 +107 @@
++	hints[slot] = lo;
+@@ -399 +408 @@
+-static void lock_vm(struct emu_arm64_vm* vm, bool write)
++static void lock_vm(struct emu_arm64_vm* vm)
+@@ -401 +410 @@
+-	if ((write ? pthread_rwlock_wrlock(&vm->lock) : pthread_rwlock_rdlock(&vm->lock)) != 0)
++	if (pthread_mutex_lock(&vm->lock) != 0)
+@@ -407 +416 @@
+-	if (pthread_rwlock_unlock(&vm->lock) != 0)
++	if (pthread_mutex_unlock(&vm->lock) != 0)
+@@ -413 +422 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -435 +444 @@
+-		vm->lock = (pthread_rwlock_t)PTHREAD_RWLOCK_INITIALIZER;
++		vm->lock = (pthread_mutex_t)EMU_ARM64_ACCESS_LOCK_INITIALIZER;
+@@ -445 +454 @@
+-	pthread_rwlock_destroy(&vm->lock);
++	pthread_mutex_destroy(&vm->lock);
+@@ -452 +461 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -460 +469 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+@@ -468 +477 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+@@ -483 +492 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -534 +543 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+@@ -558 +567 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -608 +617 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -616 +625 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -624 +633 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -660 +669 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+@@ -668 +677 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+@@ -678 +687 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -690 +699 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -698 +707 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -708 +717 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -716 +725 @@
+-	lock_vm(vm, true);
++	lock_vm(vm);
+@@ -724 +733 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+@@ -743 +752 @@
+-	lock_vm(vm, false);
++	lock_vm(vm);
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.h
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.h
+@@ -28 +28 @@
+-	pthread_rwlock_t lock;
++	pthread_mutex_t lock;
+@@ -41 +41,9 @@
+-#define EMU_ARM64_VM_INITIALIZER { .lock = PTHREAD_RWLOCK_INITIALIZER, \
++// Most VM accesses copy just one scalar. Spinning briefly before
++// parking avoids a handoff to the kernel for each guest load/store.
++#ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
++#define EMU_ARM64_ACCESS_LOCK_INITIALIZER PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
++#else
++#define EMU_ARM64_ACCESS_LOCK_INITIALIZER PTHREAD_MUTEX_INITIALIZER
++#endif
++
++#define EMU_ARM64_VM_INITIALIZER { .lock = EMU_ARM64_ACCESS_LOCK_INITIALIZER, \
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -292,0 +293,20 @@
++static void test_region_lookup(void)
++{
++	struct emu_arm64_vm a = EMU_ARM64_VM_INITIALIZER;
++	struct emu_arm64_vm b = EMU_ARM64_VM_INITIALIZER;
++	const size_t page = EMU_ARM64_PAGE_SIZE;
++	const uintptr_t address = 4 * page;
++	CHECK(emu_arm64_vm_register(&a, address, page, PROT_READ));
++	CHECK(emu_arm64_vm_register(&b, address, page, PROT_NONE));
++	CHECK(emu_arm64_vm_access(&a, address, page, PROT_READ));
++	CHECK(!emu_arm64_vm_access(&b, address, page, PROT_READ));
++	// Inserting before an existing hit moves its index. Neither the old
++	// index nor a second address in the same slot may grant access.
++	CHECK(emu_arm64_vm_register(&a, page, page, PROT_NONE));
++	CHECK(emu_arm64_vm_access(&a, address, page, PROT_READ));
++	CHECK(!emu_arm64_vm_access(&a, address + 256 * page, 1, PROT_READ));
++	CHECK(!emu_arm64_vm_access(&a, address + page - 1, 2, PROT_READ));
++	emu_arm64_vm_destroy(&a);
++	emu_arm64_vm_destroy(&b);
++}
++
+@@ -294,0 +315 @@
++	test_region_lookup();
