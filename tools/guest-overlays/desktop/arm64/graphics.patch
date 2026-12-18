@@ -1,0 +1,40 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_hostlib.c
+@@ -62,0 +63,2 @@
++	HOSTLIB_EGL,
++	HOSTLIB_GL,
+@@ -178,0 +181,2 @@
++#include "emu_arm64_egl.inc"
++#include "emu_arm64_gl.inc"
+@@ -184,0 +189,6 @@
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++	if (!strcmp(basename, gl_library.soname) && capacity > strlen(gl_library.soname)) {
++		strcpy(soname, gl_library.soname);
++		return &gl_library;
++	}
++#endif
+@@ -192 +202 @@
+-			&& !is_wayland(library) && !is_xkb(library)
++			&& !is_wayland(library) && !is_xkb(library) && !is_egl(library)
+@@ -1411 +1421,8 @@
+-	const struct emu_hl_func* function = emu_hl_find(name, &lib);
++	const struct emu_hl_func* function;
++#ifdef MACNCHEEZ_ARM64_WAYLAND
++	if (handle.description == &gl_library) {
++		lib = &gl_library;
++		function = gl_find_entry(name);
++	} else
++#endif
++		function = emu_hl_find(name, &lib);
+@@ -1423,0 +1441,6 @@
++	} else if (lib == &gl_library) {
++		op = HOSTLIB_GL;
++	} else if (is_egl(lib)) {
++		if (egl_operation_for(name) == EGL_INVALID)
++			return 0;
++		op = HOSTLIB_EGL;
+@@ -1562,0 +1586,4 @@
++	case HOSTLIB_GL:
++		return gl_dispatch_arm64(vm, symbol, state, fault_address);
++	case HOSTLIB_EGL:
++		return egl_dispatch_arm64(vm, symbol, state, fault_address);

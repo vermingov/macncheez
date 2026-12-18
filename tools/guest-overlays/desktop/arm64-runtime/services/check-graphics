@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+export DPREFIX=$PWD/test
+"${cc[@]}" -c "$here/check-egl.m" -o egl.o
+"${ld[@]}" -L"$rt/usr/lib/native" egl.o -lEGL -o "$stage/contract-tests/check-egl"
+"${cc[@]}" -c "$here/check-cgl.m" -o cgl.o
+"${ld[@]}" cgl.o -framework OpenGL -o "$stage/contract-tests/check-cgl"
+for test in egl cgl; do
+    timeout -k 2 30 "$cmd" exec "$stage/contract-tests/check-$test" </dev/null
+done
