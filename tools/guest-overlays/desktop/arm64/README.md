@@ -39,6 +39,8 @@ Add `-DMACNCHEEZ_ARM64_FAST_DISPATCH=ON` to the build command to test accelerate
 
 ## Test coverage and limits
 
+The translator handles [FJCVTZS](https://www.scs.stanford.edu/~zyedidia/arm64/fjcvtzs.html) for the ordinary nontrapping floating-point modes between execution blocks. This avoids entering the guest signal handler for every JavaScript conversion. Trapping and alternate FP modes keep the existing exception path. The CPU test covers both zero signs, subnormals with and without flushing, fractional values, signed limits, wraparound, NaN, infinity, the zero destination register and cumulative status flags.
+
 Each translated thread keeps a small table of candidate mapping indices for recent pages. All lookups check the current bounds and permissions under the VM lock, including after a region moves or splits. This lock serializes the check and copy for guest loads and stores. It uses an adaptive mutex where available and a standard pthread mutex elsewhere. The VM test exercises index reuse across address spaces, gaps and cross-region accesses.
 
 Each check compiles an ARM64-only executable and uses a temporary prefix isolated from host profiles, display sockets and network access. The Foundation check constructs and validates an NSString. The window check requires both a visible NSWindow and a matching mapped window in the private headless compositor.
