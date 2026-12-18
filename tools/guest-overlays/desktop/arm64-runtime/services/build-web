@@ -12,11 +12,12 @@ sed 's/x86_64-apple-macosx/arm64-apple-macosx/g' "$u/../interfaces/Foundation.sw
 "${swift[@]}" -emit-object -parse-as-library -module-name WebKit -emit-module-path web/WebKit.swiftmodule "$here/WebKit.swift" -o WebKit.o
 "${swift[@]}" -emit-object -parse-as-library -module-name CheckWeb "$here/check-web.swift" -o check-web.o
 clang -target arm64-apple-macos26.4 -O2 -fblocks -fobjc-arc -c "$here/GuestWeb.m" -o GuestWeb.o
+"${cc[@]}" -c "$here/SoftwarePage.m" -o SoftwarePage.o
 path=$fw/WebKit.framework/Versions/A
 prepare "$path" WebKit
 deps=(-L"$rt/usr/lib/swift" -lswiftCore -lswiftFoundation -lswift_Concurrency -framework CoreGraphics)
 "${ld[@]}" -dylib -install_name "$path/WebKit" -compatibility_version 1 -current_version 21624.1.16 \
-    WebKit.o GuestWeb.o "${deps[@]}" -reexport_library BaseWebKit -o WebKit
+    WebKit.o GuestWeb.o SoftwarePage.o -framework AppKit "${deps[@]}" -reexport_library BaseWebKit -o WebKit
 publish "$path" WebKit
 "${ld[@]}" check-web.o "${deps[@]}" -framework WebKit -o "$stage/contract-tests/check-web"
 shutdown

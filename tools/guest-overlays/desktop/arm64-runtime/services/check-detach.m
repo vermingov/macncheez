@@ -2,6 +2,10 @@
 // Runs only inside the private display used by check-guest detach.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+@interface NSTextInputContext : NSObject
+- (instancetype)initWithClient:(id)client;
+@property(nonatomic, copy) NSArray<NSString *> *allowedInputSourceLocales;
+@end
 @interface NSApplication : NSObject
 + (instancetype)sharedApplication;
 - (void)finishLaunching;
@@ -81,6 +85,16 @@ int main(void) {
         if ([first inspectorBar] != bar || [other inspectorBar]) return 5;
         [first setInspectorBar:nil];
         if ([first inspectorBar]) return 6;
+        NSTextInputContext *a = [[NSTextInputContext alloc] initWithClient:first];
+        NSTextInputContext *b = [[NSTextInputContext alloc] initWithClient:other];
+        if (a.allowedInputSourceLocales) return 7;
+        NSMutableArray *locales = [NSMutableArray arrayWithObject:@"da_DK"];
+        a.allowedInputSourceLocales = locales;
+        [locales removeAllObjects];
+        if (![a.allowedInputSourceLocales isEqual:@[@"da_DK"]] || b.allowedInputSourceLocales) return 8;
+        a.allowedInputSourceLocales = nil;
+        if (a.allowedInputSourceLocales) return 10;
+        fprintf(stderr, "PASS per-context input locale copy and reset\n");
         fprintf(stderr, "PASS window detach and optional inspector bar\n");
     }
     return 0;

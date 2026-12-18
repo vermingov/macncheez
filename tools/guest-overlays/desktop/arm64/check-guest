@@ -149,10 +149,26 @@ if [[ $1 == window || $1 == wayland || $1 == web ]]; then
         sleep .25
     done
 fi
+if [[ $1 == web && $mapped == 1 ]]; then
+    # The test window is tiled on a private 1024 x 768 output. Sample the
+    # middle of the page and compare RGB bytes, independent of title changes.
+    painted=0
+    while kill -0 "$guest" 2>/dev/null; do
+        if [[ $(grim -t ppm -g '512,384 1x1' - | tail -c 3 | od -An -tx1 | tr -d ' ') == 18c058 ]]; then
+            painted=1
+            break
+        fi
+        sleep .25
+    done
+fi
 wait "$guest" || result=$?
 head -32 output
 if [[ $result != 0 ]]; then echo "Guest exited with status $result"; fi
 [[ $result == 0 ]] && grep -Fxq "$expected" output || exit 1
+if [[ $1 == web ]]; then
+    [[ ${painted:-0} == 1 ]] || { echo "WebKit did not present the scripted background." >&2; exit 1; }
+    echo "PASS WebKit presented the scripted background"
+fi
 if [[ $1 == spaces ]]; then
     timeout -s KILL 20 darling exec /window restore </dev/null >restore.log 2>&1 || { head restore.log; exit 1; }
     head restore.log

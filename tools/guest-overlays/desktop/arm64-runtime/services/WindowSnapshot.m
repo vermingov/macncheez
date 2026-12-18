@@ -95,3 +95,19 @@ static char inspectorBarKey;
     objc_setAssociatedObject(self, &inspectorBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 @end
+
+@interface NSTextInputContext : NSObject
+@end
+
+// The guest backend has a single keyboard layout. Keep the optional locale
+// selection on each context as WebKit enters and leaves editable fields.
+// https://developer.apple.com/documentation/appkit/nstextinputcontext/allowedinputsourcelocales
+static char inputLocalesKey;
+@implementation NSTextInputContext (InputSourceLocales)
+- (NSArray<NSString *> *)allowedInputSourceLocales {
+    return objc_getAssociatedObject(self, &inputLocalesKey);
+}
+- (void)setAllowedInputSourceLocales:(NSArray<NSString *> *)locales {
+    objc_setAssociatedObject(self, &inputLocalesKey, locales, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+@end

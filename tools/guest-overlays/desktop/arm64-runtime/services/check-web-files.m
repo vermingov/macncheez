@@ -58,7 +58,7 @@ int main(void) {
         [win setContentView:view];
         NSURL *file = [NSURL fileURLWithPath:@"/tmp/index.html"];
         NSURL *script = [NSURL fileURLWithPath:@"/tmp/app.js"];
-        if (![@"document.title = 'Hello'" writeToURL:script
+        if (![@"document.documentElement.style.backgroundColor = '#18c058'; document.title = 'Hello'" writeToURL:script
                                           atomically:YES
                                             encoding:NSUTF8StringEncoding
                                                error:NULL] ||
@@ -72,6 +72,9 @@ int main(void) {
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
         if (done != 1)
             return 2;
+        // Give the private compositor time to observe the script-driven color.
+        for (int i = 0; i < 50; ++i)
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
         puts("PASS WebKit file navigation and external JavaScript");
         return 0;
     }
