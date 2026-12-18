@@ -253,7 +253,9 @@ class Search:
             button.set_tooltip_text(f"{name}     Ctrl {i}")
             button.set_can_focus(False)
             button.get_style_context().add_class("search-filter")
-            button.add(Gtk.Image.new_from_icon_name(art, Gtk.IconSize.LARGE_TOOLBAR))
+            symbol = Gtk.Image.new_from_icon_name(art, Gtk.IconSize.LARGE_TOOLBAR)
+            symbol.set_pixel_size(26)
+            button.add(symbol)
             button.connect("clicked", lambda w, mode=name: self.change(mode))
             top.pack_start(button, False, False, 0)
             self.filters[name] = button
