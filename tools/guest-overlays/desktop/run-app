@@ -22,6 +22,15 @@ if [[ ${cpu%+webkit} == arm64 ]]; then
         exit 1
     }
     export PATH="$arm/bin:$PATH"
+    # Desktop creates a private Linux session bus. The native ARM64 D-Bus
+    # client connects through the guest filesystem, unlike the ELF wrapper.
+    if [[ -n ${MC_SESSION:-} && ${MACNCHEEZ_SESSION_MENU:-} == screen &&
+          -f $arm/libexec/darling/usr/share/darling/dbus-mach-o-arm64 &&
+          ${DBUS_SESSION_BUS_ADDRESS:-} == unix:path=/* &&
+          $DBUS_SESSION_BUS_ADDRESS != unix:path=/Volumes/SystemRoot/* &&
+          $DBUS_SESSION_BUS_ADDRESS != *';'* ]]; then
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=/Volumes/SystemRoot${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+    fi
 fi
 case ${WAYLAND_DISPLAY:-} in
     /*) socket=$WAYLAND_DISPLAY ;;

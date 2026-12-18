@@ -20,7 +20,10 @@ git -C "$parent/dserver" checkout --detach fa60f1b016212ee6a52c496978646a6ef7f78
 git clone https://github.com/dlbeer/quirc.git "$parent/quirc"
 git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c850
 
+mkdir -p "$parent/dbus-src"
+curl -fL https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz -o "$parent/dbus-src/dbus.tar.xz"
 ./build-server && ./build-kernel
+./build-dbus && ../../arm64/check-guest dbus
 ./check-loop && ./build-unwind
 ./build-task && ./build-window && ./check-graphics
 ../../arm64/check-guest workspace && ../../arm64/check-guest audio
@@ -40,6 +43,8 @@ Next, `build-kernel` rebuilds the ARM64 slice of libsystem_kernel with the same 
 The window check starts a private Sway compositor and requires both an AppKit visibility result and a mapped window. The XPC check uses guest launchd and a separate service process. The Vision fixture decodes the same QR payload through CGImage and two file formats. No account or network is needed for these checks after fetching sources.
 
 ## Coverage and limitations
+
+- `build-dbus` verifies the [D-Bus 1.16.2 release](https://dbus.freedesktop.org/releases/dbus/), builds the upstream client as ARM64 Mach-O and checks the public `dbus_*` exports before replacing that slice. The other architectures keep their original bridges. Desktop translates its private session socket path for this client. The isolated test asks a real bus daemon to confirm ownership of the client's unique name. Individual desktop services, portals and tray hosts still need providers.
 
 - The ARM64 loader keeps the writable argument strings in ascending order for [libuv process titles](https://github.com/libuv/libuv/blob/v1.x/src/unix/proctitle.c). The guest test checks the range with an empty middle argument. It also checks [symlinkat](https://man7.org/linux/man-pages/man2/symlink.2.html) with a relative dangling target, a directory descriptor and a duplicate name.
 

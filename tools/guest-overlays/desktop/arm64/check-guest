@@ -10,15 +10,15 @@ stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
 rt="$stage/opt/darling/libexec/darling"
 mode=${1:-foundation}
 case "$mode" in
-    foundation|wayland|window|spaces|xpc|registry|web|audio|workspace) ;;
-    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace]" >&2; exit 2 ;;
+    foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|dbus) ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|dbus]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
 trap 'rm -f -- "$tmp/window.o" "$tmp/window"; rmdir "$tmp"' EXIT
 cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
 ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
     -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
-if [[ $mode == audio || $mode == workspace ]]; then
+if [[ $mode == audio || $mode == workspace || $mode == dbus ]]; then
     install -m755 "$stage/contract-tests/check-$mode" "$tmp/window"
 elif [[ $mode == web ]]; then
     install -m755 "$stage/contract-tests/check-web-files" "$tmp/window"
@@ -39,6 +39,9 @@ fi
 desktop=()
 if [[ $mode != foundation && -x "$root/desktop-bin/sway" && -x "$root/desktop-bin/swaymsg" ]]; then
     desktop=(--ro-bind "$root/desktop-bin" /desktop-bin)
+fi
+if [[ $mode == dbus ]]; then
+    desktop+=(--ro-bind "$(realpath "$here/../..")" /overlays)
 fi
 uid=$(id -u)
 gid=$(id -g)
@@ -98,6 +101,22 @@ elif [[ $1 != foundation ]]; then
     socket=("$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
     export SWAYSOCK="${socket[0]}"
     args=()
+    if [[ $1 == dbus ]]; then
+        # Exercise the actual app launcher and its nested bus path translation.
+        bundle="$HOME/Bus.app"
+        mkdir -p "$bundle/Contents/MacOS"
+        cp /window "$bundle/Contents/MacOS/Check"
+        cat > "$bundle/Contents/Info.plist" <<'PLIST'
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Check</string>
+<key>CFBundleIdentifier</key><string>org.macncheez.check.bus</string>
+</dict></plist>
+PLIST
+        export MACNCHEEZ_SESSION_MENU=screen MC_SESSION=$XDG_RUNTIME_DIR
+        export MACNCHEEZ_ROOT=/ MACNCHEEZ_ARM64_RUNTIME=/mnc
+        timeout -k 2 "$2" /overlays/desktop/run-app "$bundle" </dev/null
+        exit 0
+    fi
     if [[ $1 == workspace ]]; then
         expected="AppKit running applications, stable snapshots and child launch and exit observations passed"
     elif [[ $1 == spaces ]]; then
