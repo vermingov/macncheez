@@ -426,17 +426,15 @@ def open_in_guest(app, *arguments):
         MACNCHEEZ_WEB_BUNDLE="",
     )
     env.pop("DARLING_NONROOT", None)
+    # A missing or slow LaunchServices reply must never turn a Dock
+    # click into a second process. Document delivery still uses open -a.
+    rt = runtime(app.bundle) / "opt/darling"
+    if arguments:
+        command = [rt / "libexec/darling/usr/bin/open", "-a", guest_path, *arguments]
+    else:
+        command = [CATALOG / "reopen", guest_path]
     sp.run(
-        [
-            runtime(app.bundle) / "opt/darling/bin/darling",
-            "exec",
-            runtime(app.bundle) / "opt/darling/libexec/darling/usr/bin/open",
-            # With no document, open the bundle directly. Passing -a alone
-            # can deliver the app directory as a document to the delegate.
-            *(["-a"] if arguments else []),
-            guest_path,
-            *arguments,
-        ],
+        [rt / "bin/darling", "exec", *command],
         env=env,
         check=True,
         timeout=10,

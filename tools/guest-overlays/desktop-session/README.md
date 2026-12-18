@@ -78,7 +78,7 @@ The renderer is private to MacnCheez Web. It does not supply Safari, Apple syste
 
 ### Keyboard and windows
 
-Click a running app’s Dock icon to focus its window or restore a minimized one. If its last window has closed, Desktop asks the running Mac app to reopen through Launch Services. The app decides what window to create. The Wayland overlay allows that window to appear while handling the reopen event. To end a running guest session, use its Dock context menu and confirm Quit.
+Click a running app’s Dock icon to focus its window or restore a minimized one. If its last window has closed, Desktop asks the running Mac app to reopen through Launch Services. The `reopen` helper from `build-catalog` only delivers to an existing instance. If Launch Services cannot find it, Desktop reports the failed request and leaves the existing process alone. The app decides what window to create. The Wayland overlay allows that window to appear while handling the reopen event. To end a running guest session, use its Dock context menu and confirm Quit.
 
 The nested compositor copies the main Hyprland keyboard layout at startup. When xkbcli is available, unsupported keymaps fall back to the compositor default. For Danish keyboards use AltGr+2 for @. Apply the [Wayland keyboard patch](../desktop/wayland-altgr.patch) to the Cocotron CoreGraphics backend and rebuild as described in the [overlay guide](../README.md).
 

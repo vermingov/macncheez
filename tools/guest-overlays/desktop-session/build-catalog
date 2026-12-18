@@ -16,8 +16,13 @@ compile() {
     clang -target x86_64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE \
         -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers" \
         -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include" \
-        -ferror-limit=3 -c "$here/$1.m" -o "$tmp/app.o"
+        "${@:2}" -ferror-limit=3 -c "$here/$1.m" -o "$tmp/app.o"
 }
+compile Reopen -I"$core/src/frameworks/CoreServices/src/LaunchServices"
+ld64.lld -arch x86_64 -no_objc_relative_method_lists -no_fixup_chains \
+    -platform_version macos 26.4 26.4 -syslibroot "$rt" -L"$rt/usr/lib" -lSystem -lobjc \
+    -F"$rt/System/Library/Frameworks" -F"$rt/System/Library/Frameworks/CoreServices.framework/Frameworks" \
+    -framework CoreFoundation -framework LaunchServices "$tmp/app.o" -o "$catalog/reopen"
 for app in Calculator Stopwatch Converter FinderLink Appearance Browser; do
     dest="$catalog/$app.app/Contents"
     mkdir -p "$dest/MacOS"

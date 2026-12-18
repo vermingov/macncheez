@@ -83,11 +83,18 @@ class BundleTest(unittest.TestCase):
             (prefix / ".init.pid").touch()
             target = "/Volumes/SystemRoot" + str(self.bundle.resolve())
             apps.open_in_guest(app)
-            self.assertEqual(run.call_args.args[0][3:], [target])
+            self.assertEqual(run.call_args.args[0][2:], [apps.CATALOG / "reopen", target])
             self.assertEqual(run.call_args.kwargs["env"]["DPREFIX"], str(prefix))
             url = "https://example.org/"
             apps.open_in_browser(app, url)
+            self.assertEqual(run.call_args.args[0][2].name, "open")
             self.assertEqual(run.call_args.args[0][3:], ["-a", target, url])
+            run.reset_mock()
+            run.side_effect = subprocess.CalledProcessError(3, "reopen")
+            with self.assertRaises(subprocess.CalledProcessError):
+                apps.open_in_guest(app)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][2], apps.CATALOG / "reopen")
 
     def test_guest_install_and_reopen(self):
         self.terminal()
@@ -111,7 +118,9 @@ class BundleTest(unittest.TestCase):
         app = apps.App("Demo", "", bundle=source, cpu="arm64")
         with patch.object(apps.sp, "run") as run:
             apps.open_in_guest(app)
-            self.assertEqual(run.call_args.args[0][3:], ["/Applications/With Space.app"])
+            self.assertEqual(run.call_args.args[0][2:], [
+                apps.CATALOG / "reopen", "/Applications/With Space.app"
+            ])
         (guest / "extra").write_text("keep")
         self.assertNotEqual(stage(), 0)
         self.assertEqual((guest / "extra").read_text(), "keep")
