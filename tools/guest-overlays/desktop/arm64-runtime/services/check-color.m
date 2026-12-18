@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <time.h>
 
-enum Pattern { Ramp, Noise, Edit, OpaqueNoise };
+enum Pattern { Ramp, Noise, Edit, OpaqueNoise, BytePairs, DirectPairs };
 
 static int render(enum Pattern mode, int width, int height, CFStringRef space) {
     CGColorSpaceRef src = CGColorSpaceCreateWithName(space);
@@ -24,6 +24,19 @@ static int render(enum Pattern mode, int width, int height, CFStringRef space) {
             data[i + j] = (c & 255) * a / 255;
         }
     }
+    if (mode == BytePairs || mode == DirectPairs) {
+        // Each alpha value sees every legal component, with the other
+        // channels changing between passes. Exercise RGBA and direct BGRA.
+        for (size_t i = 0; i < size / 4; i++) {
+            unsigned a = (i >> 8) & 255;
+            unsigned c = (i & 255) % (a + 1);
+            unsigned pass = i >> 16;
+            data[4 * i] = c;
+            data[4 * i + 1] = (c + 47 * pass) % (a + 1);
+            data[4 * i + 2] = (pass & 1) ? a - c : c;
+            data[4 * i + 3] = a;
+        }
+    }
     if (mode == Edit) {
         // A single changed row must invalidate its previous output.
         size_t mid = (size_t)(height / 2) * width * 4;
@@ -32,7 +45,8 @@ static int render(enum Pattern mode, int width, int height, CFStringRef space) {
     }
     CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, data, size, NULL);
     CGImageRef image = CGImageCreate(width, height, 8, 32, width * 4, src,
-        kCGImageAlphaPremultipliedLast, provider, NULL, false, kCGRenderingIntentDefault);
+        mode == DirectPairs ? kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst
+                            : kCGImageAlphaPremultipliedLast, provider, NULL, false, kCGRenderingIntentDefault);
     CGContextRef context = CGBitmapContextCreate(out, width, height, 8, width * 4, dst,
         kCGImageAlphaPremultipliedLast);
     if (!image || !context) return 2;
@@ -61,5 +75,8 @@ int main(void) {
     if (render(Edit, 1230, 1230, kCGColorSpaceLinearSRGB)) return 4;
     if (render(Edit, 1230, 1230, kCGColorSpaceDisplayP3)) return 5;
     if (render(OpaqueNoise, 511, 251, kCGColorSpaceGenericRGB)) return 6;
-    return render(Ramp, 511, 251, kCGColorSpaceGenericRGB);
+    if (render(Ramp, 511, 251, kCGColorSpaceGenericRGB)) return 7;
+    if (render(BytePairs, 256, 1024, kCGColorSpaceLinearSRGB)) return 8;
+    if (render(DirectPairs, 256, 1024, kCGColorSpaceLinearSRGB)) return 9;
+    return render(DirectPairs, 256, 1024, kCGColorSpaceLinearSRGB);
 }

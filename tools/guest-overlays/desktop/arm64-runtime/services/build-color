@@ -48,7 +48,16 @@ cmp before after
 llvm-lipo "$rt$lib" -replace x86_64 Onyx2D.thin -output candidate
 uid=$(id -u)
 gid=$(id -g)
+# Keep each runtime a single mount so the guest can overlay it without
+# falling back to a full prefix copy when testing a replacement library.
+layer="$tmp/renderer"
+mkdir -p "$layer/opt/darling/libexec/darling$(dirname "$lib")"
+ln "$tmp/candidate" "$layer/opt/darling/libexec/darling$lib"
 for file in "$rt$lib" "$tmp/candidate"; do
+    runtime=(--ro-bind "$stage" /mnc)
+    if [[ $file == "$tmp/candidate" ]]; then
+        runtime=(--overlay-src "$stage" --overlay-src "$layer" --ro-overlay /mnc)
+    fi
     exec 3<<<"guest:x:$uid:$gid:Guest:/home/guest:/bin/bash"
     exec 4<<<"guest:x:$gid:"
     exec 5<<<"$(dbus-uuidgen)"
@@ -61,8 +70,8 @@ for file in "$rt$lib" "$tmp/candidate"; do
         --ro-bind /etc/ld.so.cache /etc/ld.so.cache --ro-bind /etc/fonts /etc/fonts \
         --ro-bind /etc/dbus-1 /etc/dbus-1 --dir /etc/xdg --dir /var/tmp --dir /var/cache \
         --proc /proc --dev /dev --tmpfs /tmp --dir /home/guest \
-        --perms 0700 --dir "/run/user/$uid" --ro-bind "$stage" /mnc \
-        --ro-bind "$tmp/check-color" /check-color --ro-bind "$file" "/mnc/opt/darling/libexec/darling$lib" \
+        --perms 0700 --dir "/run/user/$uid" "${runtime[@]}" \
+        --ro-bind "$tmp/check-color" /check-color \
         --chdir /home/guest dbus-run-session -- bash -seu >"$(basename "$file").pixels" <<'GUEST'
 export DPREFIX=/home/guest/p DARLING_ROOTLESS=1 DARLING_APPKIT_BACKEND=wayland
 trap 'timeout -s KILL 6 darling shutdown </dev/null >/dev/null 2>&1 || :' EXIT
