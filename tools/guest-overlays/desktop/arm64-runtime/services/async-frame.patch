@@ -1,0 +1,11 @@
+--- a/src/CompactUnwinder.hpp
++++ b/src/CompactUnwinder.hpp
+@@ -629 +629,5 @@
+-  uint64_t savedRegisterLoc = registers.getFP() - 8;
++  // Swift marks an async context in the saved FP (LLVM D95044). Leave
++  // the register intact for callers, but use an untagged address for
++  // every stack read and when reconstructing the previous SP.
++  const uint64_t fp = registers.getFP() & ~(UINT64_C(1) << 60);
++  uint64_t savedRegisterLoc = fp - 8;
+@@ -695 +698,0 @@
+-  uint64_t fp = registers.getFP();

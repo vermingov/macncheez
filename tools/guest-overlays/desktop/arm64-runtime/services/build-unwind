@@ -1,0 +1,36 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+checkout=${UNWIND_SRC:-$work/unwind}
+pin=dc0d2ed79370de632b6ef56e3719dc2b355dadf8
+[[ $(git -C "$checkout" rev-parse HEAD) == "$pin" ]] || exit 2
+mkdir -p uw
+git -C "$checkout" archive "$pin" libunwind/{include,src,LICENSE.TXT} | tar xf - -C uw
+uw="$PWD/uw/libunwind"
+patch --batch --fuzz=0 --directory="$uw" -p1 < "$here/async-frame.patch"
+args=("${cc[@]:1}" -O0 -fno-objc-arc -fno-exceptions -funwind-tables -D_LIBUNWIND_IS_NATIVE_ONLY -D__DARWIN_UNIX03 -I"$uw/src" -I"$uw/include" -Wno-unused-command-line-argument)
+objects=()
+for source in libunwind.cpp Unwind-EHABI.cpp Unwind-seh.cpp Unwind_AppleExtras.cpp \
+              UnwindLevel1.c UnwindLevel1-gcc-ext.c Unwind-sjlj.c \
+              UnwindRegistersRestore.S UnwindRegistersSave.S; do
+    extra=()
+    if [[ $source == *.cpp ]]; then extra=(-std=c++17 -nostdinc++ -fno-rtti); fi
+    objects+=("uw/$source.o")
+    clang "${args[@]}" "${extra[@]}" -c "$uw/src/$source" -o "uw/$source.o"
+done
+path=/usr/lib/system/libunwind.dylib
+ld64.lld -dylib -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4 -syslibroot "$rt" \
+    -L"$rt/usr/lib/system" -lsystem_c -ldyld -lkeymgr -install_name "$path" -compatibility_version 1 -current_version 0 \
+    -flat_namespace -undefined suppress "${objects[@]}" -o uw/libunwind.dylib
+llvm-lipo "$rt$path" -replace arm64 uw/libunwind.dylib -output uw/universal
+install -Dm644 "$uw/LICENSE.TXT" "$rt/usr/share/darling/licenses/libunwind/LICENSE.TXT"
+install -m755 uw/universal "$rt$path.new"
+mv -T "$rt$path.new" "$rt$path"
+"${cc[@]}" -Wno-unused-command-line-argument -O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls -fswift-async-fp=always -I"$uw/include" -c "$here/check-unwind.c" -o uw/check.o
+"${ld[@]}" -L"$rt/usr/lib/system" -lunwind uw/check.o -o "$stage/contract-tests/check-unwind"
+export DPREFIX=$PWD/test
+timeout -k 2 20 "$cmd" exec "$stage/contract-tests/check-unwind" </dev/null

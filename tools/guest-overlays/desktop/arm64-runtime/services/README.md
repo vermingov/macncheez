@@ -13,13 +13,16 @@ git clone --depth 1 --branch v1.6.59 https://github.com/pnggroup/libpng.git "$pa
 git clone --depth 1 --branch v4.7.2 https://gitlab.com/libtiff/libtiff.git "$parent/tiff"
 git clone --depth 1 --branch VER-2-13-3 https://github.com/freetype/freetype.git "$parent/freetype"
 git clone --depth 1 --branch 2.16.0 https://gitlab.freedesktop.org/fontconfig/fontconfig.git "$parent/fontconfig"
+git clone https://github.com/darlinghq/darling-libunwind.git "$parent/unwind"
+git -C "$parent/unwind" checkout --detach dc0d2ed79370de632b6ef56e3719dc2b355dadf8
 git clone https://github.com/dlbeer/quirc.git "$parent/quirc"
 git -C "$parent/quirc" checkout --detach 92ebeb5430247769c13c7836e6855fd75b75c850
 
-./check-loop
+./check-loop && ./build-unwind
 ./build-png && ./build-tiff && ./build-fonts
 ./build && ./build-ui && ./build-vision && ./build-web && ./build-xpc
 ../../arm64/check-guest wayland
+../../arm64/check-guest registry
 ../../arm64/check-guest window
 ../../arm64/check-guest spaces
 ```
@@ -28,6 +31,7 @@ The window check starts a private Sway compositor and requires both an AppKit vi
 
 ## Coverage and limitations
 
+- ARM64 compact unwinding accounts for the [Swift async context marker](https://reviews.llvm.org/D95044) on a saved frame pointer. The test uses Clang to emit the marker, checks that the saved register remains visible and verifies that stepping through the caller restores an untagged stack pointer.
 - [MapKit](https://developer.apple.com/documentation/mapkit/mkgeocodingrequest) forward and reverse requests use an offline set of representative cities derived from IANA zone.tab. The tests cover region filtering, no match and cancellation. The index has no street, building or landmark data.
 - The [SwiftUI](https://developer.apple.com/documentation/swiftui/view/focuseffectdisabled(_:)) build uses the shared accessibility, focus, hover and window activation overlays. The test constructs modifiers and checks environment state. Rendering and assistive technology still need separate tests.
 - [Vision](https://developer.apple.com/documentation/vision/detectbarcodesrequest) handles QR codes through quirc. Other barcode formats are unsupported. PNG and TIFF decode through the guest libraries. TIFFFields.S adapts the output pointer arguments of the two getters called by Cocotron's Onyx2D/O2TIFFImageDirectory.m. Other variadic host functions are outside that adapter. JPEG-compressed TIFF is disabled.
