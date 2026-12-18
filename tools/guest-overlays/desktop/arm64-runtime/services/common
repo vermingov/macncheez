@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+root=${MACNCHEEZ_ROOT:-$(realpath "$here/../../../../../..")}
+stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:?Use a disposable build-spaces clone}")
+work=$(dirname "$stage")
+[[ $work == */spaces.???????? && $stage == "$work/runtime" &&
+   -f "$work/SkyLight.o" && -f "$stage/contract-tests/check-spaces" ]] || exit 2
+rt=$stage/opt/darling/libexec/darling
+fw=/System/Library/Frameworks
+core=${DARLING_SRC:-$root/build/roblox-mac/core}
+out=${DARLING_BUILD:-$root/build/roblox-mac/out}
+sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+mkdir -p "$work/services"
+cd "$work/services"
+cc=(clang -target arm64-apple-macos26.4 -nostdinc -O2 -fblocks -DDARLING -D_DARWIN_C_SOURCE
+    -fobjc-arc -fobjc-exceptions -Wno-nullability-completeness
+    -isystem "$core/src/include" -isystem "$core/framework-include" -isystem "$core/basic-headers"
+    -isystem "$core/$sdk" -isystem "$out/$sdk" -isystem "$(clang -print-resource-dir)/include")
+ld=(ld64.lld -arch arm64 -no_objc_relative_method_lists -no_fixup_chains -platform_version macos 26.4 26.4
+    -syslibroot "$rt" -L"$rt/usr/lib" -F"$rt$fw" -framework Foundation -framework CoreFoundation -lSystem -lobjc)
+cmd=$stage/opt/darling/bin/darling
+export HOME=$PWD XDG_RUNTIME_DIR=$PWD XDG_DATA_HOME=$PWD/data DPREFIX=$PWD/p DARLING_ROOTLESS=1
+unset DARLING_NONROOT WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK
+shutdown() { timeout -k 2 10 "$cmd" shutdown </dev/null >/dev/null 2>&1 || :; }
+trap shutdown EXIT
+prepare() {
+    local path=$1 name=$2
+    if [[ ! -f $name.original ]]; then
+        cp "$rt$path/$name" "$name.original"
+    fi
+    llvm-lipo -thin arm64 "$name.original" -output "Base$name"
+    timeout -k 2 30 "$cmd" shell /usr/bin/install_name_tool -id "$path/Base$name" "/Volumes/SystemRoot$PWD/Base$name" </dev/null
+}
+publish() {
+    local path=$1 name=$2
+    llvm-lipo "$name.original" -replace arm64 "$name" -output "$name.fat"
+    install -m755 "Base$name" "$rt$path/Base$name"
+    install -m755 "$name.fat" "$rt$path/$name"
+}
+
+tool=$root/build/swift633/usr
+u=$(realpath "$here/../../../ui")
+cd "$work/services"
+mkdir -p res
+ln -sfn "$here/../../../../../src/external/swift/stdlib-modules" res/macosx
+ln -sfn "$tool/lib/swift/shims" res/shims
+swift=("$tool/bin/swift-frontend" -target arm64-apple-macosx26.0 -resource-dir "$PWD/res"
+       -module-cache-path "$PWD/cache" -O -enable-library-evolution
+       -Xcc -isystem -Xcc "$(clang -print-resource-dir)/include"
+       -disable-implicit-string-processing-module-import)

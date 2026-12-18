@@ -140,7 +140,7 @@ static int wl_marshal(struct emu_arm64_vm *vm, struct hostlib_symbol symbol,
             return -EFAULT;
         }
         iface = wl_supported(text);
-        if (!iface || version > (uint32_t)iface->version) {
+        if (!iface) {
             errno = ENOTSUP;
             return 0;
         }
@@ -194,9 +194,14 @@ static int wl_marshal(struct emu_arm64_vm *vm, struct hostlib_symbol symbol,
             if (!iface || constructed || value) goto invalid;
             if (type == &wl_registry_interface) {
                 if (!used_string || strcmp(string, iface->name) || !version ||
-                    version != native[2].u || !wl_global_supported(iface)) goto invalid;
-            } else if (method->types[i] != iface ||
-                       (p->kind == PROXY_HANDLE && version != p->version)) goto invalid;
+                    version > (uint32_t)iface->version || version != native[2].u ||
+                    !wl_global_supported(iface)) goto invalid;
+            } else {
+                // A fixed new_id inherits its creator's negotiated version.
+                // For example, wl_surface.frame creates a version-1 interface
+                // with the version of the surface, even on version 4 surfaces.
+                if (method->types[i] != iface || version != p->version) goto invalid;
+            }
             constructed = true;
             break;
         case 'o': {

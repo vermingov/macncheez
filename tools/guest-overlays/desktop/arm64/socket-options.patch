@@ -1,0 +1,35 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1541,0 +1542,32 @@
++	case 209: { // getsockopt
++		// Only integer SOL_SOCKET values with the same Linux representation
++		// on AArch64 and the host. Never forward a guest pointer.
++		if ((int)x[1] != SOL_SOCKET)
++			return -ENOSYS;
++		switch ((int)x[2]) {
++		case SO_ACCEPTCONN:
++		case SO_TYPE:
++		case SO_ERROR:
++		case SO_SNDBUF:
++		case SO_RCVBUF:
++			break;
++		default:
++			return -ENOSYS;
++		}
++		socklen_t count;
++		int value = 0;
++		_Static_assert(sizeof(count) == 4 && sizeof(value) == 4, "Linux socket integer ABI");
++		if (!emu_arm64_vm_read(&guest_vm, x[4], &count, sizeof(count), false))
++			return -EFAULT;
++		if ((int)count < 0)
++			return -EINVAL;
++		if (count > sizeof(value))
++			count = sizeof(value);
++		if (getsockopt((int)x[0], SOL_SOCKET, (int)x[2], &value, &count))
++			return -errno;
++		if (count > sizeof(value))
++			return -EOVERFLOW;
++		if (count && !emu_arm64_vm_write(&guest_vm, x[3], &value, count))
++			return -EFAULT;
++		return emu_arm64_vm_write(&guest_vm, x[4], &count, sizeof(count)) ? 0 : -EFAULT;
++	}

@@ -254,3 +254,14 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   32-bit PowerPC library `/System/Library/Frameworks/Quesa.framework`, which PowerPC programs that import the
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
+
+## MacnCheez experimental ARM64 graphics stack
+
+The scripts under `tools/guest-overlays/desktop/arm64-runtime/services` take separate checkouts. No prebuilt libraries are included in this repository. Retain the accompanying notices when distributing a stage.
+
+- [quirc](https://github.com/dlbeer/quirc), revision `92ebeb5430247769c13c7836e6855fd75b75c850`, copyright 2010–2012 Daniel Beer. ISC license in Vision.framework/Versions/A/quirc-LICENSE.
+- [libpng](https://github.com/pnggroup/libpng), version 1.6.59, copyright 1995–2026 The PNG Reference Library Authors and contributors. PNG Reference Library License version 2 in usr/share/darling/licenses/libpng/LICENSE.
+- [zlib](https://github.com/madler/zlib), version 1.3.1 headers, copyright 1995–2024 Jean-loup Gailly and Mark Adler. The zlib license appears in zlib.h. The guest supplies the linked library.
+- [LibTIFF](https://gitlab.com/libtiff/libtiff), version 4.7.2, copyright 1988–1997 Sam Leffler and 1991–1997 Silicon Graphics, Inc. LibTIFF license in usr/share/darling/licenses/libtiff/LICENSE.md. Two entry points are renamed at compile time for the ARM64 calling convention adapter.
+- [FreeType](https://github.com/freetype/freetype), version 2.13.3. Portions of this software are copyright © 2024 The FreeType Project (www.freetype.org). All rights reserved. FreeType License in usr/share/darling/licenses/freetype/FTL.TXT.
+- [Fontconfig](https://gitlab.freedesktop.org/fontconfig/fontconfig), version 2.16.0, copyright Keith Packard and other contributors. The copyright notices and permission terms are in usr/share/darling/licenses/fontconfig/COPYING.

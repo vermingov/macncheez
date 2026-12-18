@@ -1,0 +1,3 @@
+module GuestVision { header "GuestVision.h" export * }
+module GuestWeb { header "GuestWeb.h" export * }
+module GuestXPC { header "GuestXPC.h" export * }

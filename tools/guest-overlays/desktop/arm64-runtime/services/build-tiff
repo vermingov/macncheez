@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+tiff=${TIFF_SRC:-$work/tiff}
+[[ $(git -C "$tiff" rev-parse HEAD) == d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d ]] || exit 2
+cmake -S "$tiff" -B tiff -G Ninja -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_C_FLAGS="${cc[*]:1} -Wno-unused-command-line-argument -DTIFFGetField=mcTIFFGetField -DTIFFGetFieldDefaulted=mcTIFFGetFieldDefaulted" \
+    -DCMAKE_AR="$(command -v llvm-ar)" -DCMAKE_RANLIB="$(command -v llvm-ranlib)" \
+    -DBUILD_SHARED_LIBS=OFF -Dtiff-tools=OFF -Dtiff-tests=OFF -Dtiff-docs=OFF -Dtiff-contrib=OFF \
+    -DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=TRUE -Dcxx=OFF -Djpeg=OFF -Dzlib=ON -DZLIB_INCLUDE_DIR="$PWD/png" -DZLIB_LIBRARY="$rt/usr/lib/libz.dylib" \
+    -Dlibdeflate=OFF -Djbig=OFF -Dlerc=OFF -Dlzma=OFF -Dzstd=OFF -Dwebp=OFF
+cmake --build tiff --target tiff --parallel 3
+clang -target arm64-apple-macos26.4 -c "$here/TIFFFields.S" -o tiff/fields.o
+path=/usr/lib/native/libtiff.dylib
+"${ld[@]}" -dylib -dead_strip_dylibs -install_name "$path" -compatibility_version 1 -current_version 4.7.2 \
+    tiff/fields.o -force_load tiff/libtiff/libtiff.a -lz -o tiff/libtiff.dylib
+llvm-lipo "$rt$path" -replace arm64 tiff/libtiff.dylib -output tiff/universal
+install -m755 tiff/universal "$rt$path"
+install -Dm644 "$tiff/LICENSE.md" "$rt/usr/share/darling/licenses/libtiff/LICENSE.md"

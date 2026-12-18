@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+mkdir -p xpc
+swift+=(-I "$PWD/xpc" -I "$here" -I "$here/../frameworks")
+sed 's/x86_64-apple-macosx/arm64-apple-macosx/g' "$u/../interfaces/Foundation.swiftinterface" > xpc/Foundation.swiftinterface
+cat >> xpc/Foundation.swiftinterface <<'API'
+open class PropertyListEncoder {
+    public init()
+    open func encode<T>(_ value: T) throws -> Foundation.Data where T: Swift.Encodable
+}
+open class PropertyListDecoder {
+    public init()
+    open func decode<T>(_ type: T.Type, from data: Foundation.Data) throws -> T where T: Swift.Decodable
+}
+API
+"${swift[@]}" -compile-module-from-interface -module-name Foundation xpc/Foundation.swiftinterface -o xpc/Foundation.swiftmodule
+overlay=$here/../../../../../src/external/swift/overlays/XPC/XPC.swift
+# Reuse the pinned overlay's error and collection types. Only the session
+# portion is replaced, keeping a single definition of each nominal type.
+echo 'import GuestXPC' > xpc/Collections.swift
+sed -n '/^\/\/\/ Reference box/,/^\/\/ MARK: - XPCSession/p' "$overlay" | \
+    sed 's/_swift_xpc_get_type/xpc_get_type/g;s/error === _swift_xpc_connection_interrupted()!/mcInterrupted(error)/' >>xpc/Collections.swift
+"${swift[@]}" -emit-object -parse-as-library -autolink-force-load -module-link-name swiftXPC -module-name XPC -emit-module-path xpc/XPC.swiftmodule \
+    xpc/Collections.swift "$here/XPC.swift" -o XPC.o
+path=/usr/lib/swift/libswiftXPC.dylib
+deps=(-L"$rt/usr/lib/swift" -lswiftCore -lswiftFoundation -lswift_Concurrency)
+"${ld[@]}" -dylib -install_name "$path" -compatibility_version 1 -current_version 1 \
+    XPC.o "${deps[@]}" -o libswiftXPC.dylib
+if [[ ! -e xpc/original ]]; then cp "$rt$path" xpc/original; fi
+llvm-lipo xpc/original -replace arm64 libswiftXPC.dylib -output xpc/universal
+install -m755 xpc/universal "$rt$path"
+"${swift[@]}" -emit-object -parse-as-library -module-name CheckXPC "$here/check-xpc.swift" -o check-xpc.o
+"${ld[@]}" check-xpc.o -L"$rt/usr/lib/swift" -lswiftCore -lswiftFoundation -lswiftXPC -o "$stage/contract-tests/check-xpc"
+MACNCHEEZ_ROOT="$root" MACNCHEEZ_ARM64_RUNTIME="$stage" "$here/../../arm64/check-guest" xpc

@@ -25,7 +25,7 @@ MACNCHEEZ_ARM64_RUNTIME=/absolute/path/to/runtime ../../arm64/check-guest spaces
 - Window lists use boxed numbers. Queries support current, other and all spaces with selectors 5, 6 and 7. Other undocumented flags have no dedicated behavior. The optional backing-location key is exported without asserting that a window occupies video memory.
 - The background-event mask stores a per-connection preference. It does not deliver host input. The gesture submask is a **test-only inference** based on the related mask and requires an explicit `MACNCHEEZ_EXPERIMENTAL_GESTURE_MASK=1 ./build-spaces` in an isolated build. The argument widths, return convention and event behavior remain unverified on macOS. Neither mask changes input permissions.
 
-The isolated test with the gesture option resolved all twelve CGS imports in the installed ARM64 Raycast 2.18 executable. Its loader next reported a missing MapKit class, `MKGeocodingRequest`. This is a loader result only. It does not show that the application called the gesture setter or reached a working UI.
+The isolated test with the gesture option resolved all twelve CGS imports in the installed ARM64 Raycast 2.18 executable. The subsequent MapKit dependency, `MKGeocodingRequest`, is covered by the separate [framework experiments](../services/). This is a loader result only. It does not show that the application called the gesture setter or reached a working UI.
 
 ## Evidence
 

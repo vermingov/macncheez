@@ -1,0 +1,10 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1417,0 +1418,7 @@
++	case 271: { // process_vm_writev, self only
++		// The shared Mach queue copies received messages into this guest's
++		// own receive buffer. Reverse the existing checked in-VM copy.
++		// The same process, mapping, permission and length checks apply.
++		const uint64_t copy[] = { x[0], x[3], x[4], x[1], x[2], x[5] };
++		return process_vm_readv_guest(copy);
++	}

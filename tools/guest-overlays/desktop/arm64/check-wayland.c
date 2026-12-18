@@ -31,30 +31,30 @@ static int configure(const void *cookie, struct wl_proxy *proxy, uint32_t opcode
     }
     return 0;
 }
-static struct wl_proxy *bind_one(unsigned id, const char *name)
+static struct wl_proxy *bind_one(unsigned id, const char *name, unsigned version)
 {
-    struct descriptor iface = {name, 1};
-    return send_request(registry_proxy, 0, &iface, 1, 0, (uintptr_t[]){id, (uintptr_t)name, 1, 0});
+    struct descriptor iface = {name, version};
+    return send_request(registry_proxy, 0, &iface, version, 0, (uintptr_t[]){id, (uintptr_t)name, version, 0});
 }
 static int paint(struct wl_display *display, struct wl_event_queue *queue,
                  int (*roundtrip)(struct wl_display *, struct wl_event_queue *),
                  int (*listen)(struct wl_proxy *, dispatch_fn, const void *, void *))
 {
     if (!compositor_name || !shell_name || !shm_name) return 40;
-    struct wl_proxy *compositor = bind_one(compositor_name, "wl_compositor");
-    struct wl_proxy *shell = bind_one(shell_name, "xdg_wm_base");
-    struct wl_proxy *shm = bind_one(shm_name, "wl_shm");
+    struct wl_proxy *compositor = bind_one(compositor_name, "wl_compositor", 4);
+    struct wl_proxy *shell = bind_one(shell_name, "xdg_wm_base", 1);
+    struct wl_proxy *shm = bind_one(shm_name, "wl_shm", 1);
     if (!compositor || !shell || !shm) return 41;
-    const struct descriptor surface_type = {"wl_surface", 1}, xdg_type = {"xdg_surface", 1};
+    const struct descriptor surface_type = {"wl_surface", 4}, xdg_type = {"xdg_surface", 1};
     const struct descriptor toplevel_type = {"xdg_toplevel", 1};
     uintptr_t zero = 0;
-    struct wl_proxy *surface = send_request(compositor, 0, &surface_type, 1, 0, &zero);
+    struct wl_proxy *surface = send_request(compositor, 0, &surface_type, 4, 0, &zero);
     struct wl_proxy *xdg = send_request(shell, 2, &xdg_type, 1, 0, (uintptr_t[]){0, (uintptr_t)surface});
     if (!surface || !xdg || listen(xdg, configure, 0, 0)) return 42;
     struct wl_proxy *toplevel = send_request(xdg, 1, &toplevel_type, 1, 0, &zero);
     if (!toplevel) return 43;
     send_request(toplevel, 2, 0, 1, 0, (uintptr_t[]){(uintptr_t)"MacnCheez"});
-    send_request(surface, 6, 0, 1, 0, 0);
+    send_request(surface, 6, 0, 4, 0, 0);
     if (roundtrip(display, queue) < 0 || !serial) return 44;
     static uint32_t pixels[160 * 120];
     for (unsigned i = 0; i < 160 * 120; ++i) pixels[i] = 0xff4080c0;
@@ -70,16 +70,21 @@ static int paint(struct wl_display *display, struct wl_event_queue *queue,
     struct wl_proxy *buffer = send_request(pool, 0, &buffer_type, 1, 0,
                                             (uintptr_t[]){0, 0, 160, 120, 640, 0});
     if (!buffer) return 47;
-    send_request(surface, 1, 0, 1, 0, (uintptr_t[]){(uintptr_t)buffer, 0, 0});
-    send_request(surface, 2, 0, 1, 0, (uintptr_t[]){0, 0, 160, 120});
-    send_request(surface, 6, 0, 1, 0, 0);
+    const struct descriptor frame_type = {"wl_callback", 1};
+    if (send_request(surface, 3, &frame_type, 5, 0, &zero)) return 54;
+    struct wl_proxy *frame = send_request(surface, 3, &frame_type, 4, 0, &zero);
+    if (!frame) return 55;
+    send_request(surface, 1, 0, 4, 0, (uintptr_t[]){(uintptr_t)buffer, 0, 0});
+    send_request(surface, 2, 0, 4, 0, (uintptr_t[]){0, 0, 160, 120});
+    send_request(surface, 6, 0, 4, 0, 0);
     if (roundtrip(display, queue) < 0) return 48;
     // Keep the buffer live until the host observes the mapped window.
     char ack;
     if (read(0, &ack, 1) != 1 || ack != 'Y') return 52;
     send_request(toplevel, 0, 0, 1, 1, 0);
     send_request(xdg, 0, 0, 1, 1, 0);
-    send_request(surface, 0, 0, 1, 1, 0);
+    release(frame);
+    send_request(surface, 0, 0, 4, 1, 0);
     send_request(buffer, 0, 0, 1, 1, 0);
     send_request(pool, 1, 0, 1, 1, 0);
     send_request(shell, 0, 0, 1, 1, 0);

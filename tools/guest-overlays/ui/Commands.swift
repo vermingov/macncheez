@@ -63,6 +63,7 @@ private struct CommandScope: NSViewRepresentable {
         host.rootView = AnyView(content.transformEnvironment(\.self) { $0 = env })
         view.exitCommand = env.isEnabled ? exit : nil
         view.focusChanged = nil
+        view.setFocusRingType(env.isFocusEffectEnabled ? 0 : 1)
         view.focusable = env.isEnabled && (focusable ?? (focused != nil))
         if !view.focusable { view.requestFocus(false) }
         else if let focused { view.requestFocus(focused) }
@@ -162,5 +163,24 @@ extension View {
     }
     public func staticAllowsWindowActivationEvents() -> some View {
         allowsWindowActivationEvents(true)
+    }
+}
+
+private enum FocusEffectsKey: EnvironmentKey {
+    static var defaultValue: Bool { true }
+}
+
+extension EnvironmentValues {
+    public var isFocusEffectEnabled: Bool {
+        get { self[FocusEffectsKey.self] }
+        set { self[FocusEffectsKey.self] = newValue }
+    }
+}
+
+extension View {
+    public func focusEffectDisabled(_ disabled: Bool = true) -> some View {
+        transformEnvironment(\.isFocusEffectEnabled) { enabled in
+            if disabled { enabled = false }
+        }
     }
 }

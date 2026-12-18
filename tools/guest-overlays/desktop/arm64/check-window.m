@@ -42,8 +42,11 @@ int main(int argc, char **argv) {
         if (!window) return 3;
         report("PASS NSWindow");
         [window setTitle:title];
+        report("PASS window title");
         [app finishLaunching];
+        report("PASS application launch");
         [window makeKeyAndOrderFront:0];
+        report("PASS order front");
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:4]];
         if (![window isVisible]) return 4;
         report("PASS visible");

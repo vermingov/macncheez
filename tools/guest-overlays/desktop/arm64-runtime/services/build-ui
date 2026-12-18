@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+ui=("${swift[@]}" -disable-implicit-concurrency-module-import -I "$PWD/ui" -I "$u" -I "$u/../modules" -package-name GuestUI)
+mkdir -p ui
+for name in Foundation CoreGraphics Observation OpenAttributeGraph SwiftUI; do
+    sed 's/x86_64-apple-macosx/arm64-apple-macosx/g' "$u/$name.swiftinterface" > "ui/$name.swiftinterface"
+    if [[ $name == SwiftUI ]]; then
+        # The ARM64 runtime supplies its own Text conformance.
+        echo 'extension SwiftUI.Text: SwiftUI.UnaryView { public var body: Swift.Never { get } }' >> ui/SwiftUI.swiftinterface
+    fi
+    "${ui[@]}" -compile-module-from-interface -module-name "$name" "ui/$name.swiftinterface" -o "ui/$name.swiftmodule"
+done
+"${ui[@]}" -emit-object -parse-as-library -module-name UIAdditions -module-abi-name SwiftUI \
+    -emit-module-path ui/UIAdditions.swiftmodule "$u"/{Accessibility,Pointer,Commands}.swift -o UIAdditions.o
+for part in Commands Accessibility Hover; do
+    clang -target arm64-apple-macos26.4 -O2 -fblocks -fobjc-arc -c "$u/$part.m" -o "$part.o"
+done
+path=$fw/SwiftUI.framework/Versions/A
+prepare "$path" SwiftUI
+deps=(-L"$rt/usr/lib/swift" -lswiftCore -lswiftFoundation -lswiftCoreGraphics -lswiftCoreFoundation
+      -framework CoreGraphics -framework AppKit -framework QuartzCore -lOpenAttributeGraph)
+"${ld[@]}" -dylib -install_name "$path/SwiftUI" -compatibility_version 1 -current_version 1 \
+    UIAdditions.o Commands.o Accessibility.o Hover.o "${deps[@]}" -reexport_library BaseSwiftUI -o SwiftUI
+publish "$path" SwiftUI
+"${ui[@]}" -emit-object -parse-as-library -module-name CheckUI "$here/check-ui.swift" -o check-ui.o
+"${ld[@]}" check-ui.o "${deps[@]}" -framework SwiftUI -o "$stage/contract-tests/check-ui"
+shutdown
+export DPREFIX=$PWD/test
+timeout -k 2 30 "$cmd" exec "$stage/contract-tests/check-ui" </dev/null

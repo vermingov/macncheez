@@ -1,0 +1,27 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+png=${LIBPNG_SRC:-$work/png}
+[[ $(git -C "$png" rev-parse HEAD) == cd952f49f95bb27154ae77dbb103032d95f6e580 ]] || exit 2
+mkdir -p png
+zheaders=${ZLIB_SRC:-$work/zlib}
+[[ $(git -C "$zheaders" rev-parse HEAD) == 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf ]] || exit 2
+cp "$zheaders"/{zconf,zlib}.h png/
+cp "$png/scripts/pnglibconf.h.prebuilt" png/pnglibconf.h
+objects=()
+for file in "$png"/png*.c; do
+    [[ $file != */pngtest.c ]] || continue
+    obj="png/$(basename "$file" .c).o"
+    "${cc[@]}" -Wno-unused-command-line-argument -Ipng -DPNG_ARM_NEON_OPT=0 -c "$file" -o "$obj"
+    objects+=("$obj")
+done
+path=/usr/lib/native/libpng.dylib
+"${ld[@]}" -dylib -dead_strip_dylibs -install_name "$path" -compatibility_version 1 -current_version 1.6.59 \
+    "${objects[@]}" -lz -o png/libpng.dylib
+llvm-lipo "$rt$path" -replace arm64 png/libpng.dylib -output png/universal
+install -m755 png/universal "$rt$path"
+install -Dm644 "$png/LICENSE" "$rt/usr/share/darling/licenses/libpng/LICENSE"

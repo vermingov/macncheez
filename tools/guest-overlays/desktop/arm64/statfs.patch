@@ -1,0 +1,19 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -853 +853 @@
+-static long file_statfs(int fd, uint64_t dest)
++static long file_statfs(const char* path, int fd, uint64_t dest)
+@@ -859 +859 @@
+-	if (fstatfs(fd, &info) < 0)
++	if ((path ? statfs(path, &info) : fstatfs(fd, &info)) < 0)
+@@ -1335,0 +1336,7 @@
++	case 43: { // statfs
++		char path[PATH_MAX];
++		int error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
++		if (error)
++			return error;
++		return file_statfs(path, -1, x[1]);
++	}
+@@ -1337 +1344 @@
+-		return file_statfs((int)x[0], x[1]);
++		return file_statfs(NULL, (int)x[0], x[1]);

@@ -1,0 +1,182 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -21,0 +22 @@
++#include <poll.h>
+@@ -923 +924,31 @@
+-static long epoll_wait_events(const uint64_t* x, struct epoll_event* events,
++// Linux pselect6 uses three variable length bit sets (not libc fd_set) and
++// passes the signal pointer and byte count together in the sixth argument.
++// Both the guest and host here use little-endian 64-bit words and time64.
++struct select_args {
++	void* sets[3];
++	struct timespec* timeout;
++};
++
++struct poll_args {
++	struct pollfd* fds;
++	struct timespec* timeout;
++};
++
++static long host_wait(const uint64_t* x, void* data, const uint64_t* mask)
++{
++	if (x[8] == 73) {
++		const struct poll_args* args = data;
++		return io_result(syscall(SYS_ppoll, args->fds, (unsigned)x[1], args->timeout,
++			mask, sizeof(*mask)));
++	}
++	if (x[8] == 72) {
++		const struct select_args* args = data;
++		struct { const uint64_t* mask; size_t size; } sig = { mask, sizeof(*mask) };
++		return io_result(syscall(SYS_pselect6, (int)x[0], args->sets[0], args->sets[1],
++			args->sets[2], args->timeout, mask ? &sig : NULL));
++	}
++	return io_result(syscall(SYS_epoll_pwait, (int)x[0], data, (int)x[2], (int)x[3],
++		mask, sizeof(*mask)));
++}
++
++static long wait_events(const uint64_t* x, void* data, const uint64_t* sig,
+@@ -927,3 +958,3 @@
+-	if (!x[4])
+-		return io_result(epoll_wait((int)x[0], events, (int)x[2], (int)x[3]));
+-	if (x[5] != sizeof(mask))
++	if (!sig[0])
++		return host_wait(x, data, NULL);
++	if (sig[1] != sizeof(mask))
+@@ -931 +962 @@
+-	if (!emu_arm64_vm_read(&guest_vm, x[4], &mask, sizeof(mask), false))
++	if (!emu_arm64_vm_read(&guest_vm, sig[0], &mask, sizeof(mask), false))
+@@ -945,2 +976 @@
+-		result = io_result(syscall(SYS_epoll_pwait, (int)x[0], events, (int)x[2],
+-			(int)x[3], &host_mask, sizeof(host_mask)));
++		result = host_wait(x, data, &host_mask);
+@@ -958,0 +989,90 @@
++static long ppoll_guest(const uint64_t* x, struct emu_arm64_signals* thread,
++	struct emu_arm64_sigaction* action, siginfo_t* info)
++{
++	_Static_assert(sizeof(struct pollfd) == 8 && offsetof(struct pollfd, revents) == 6,
++		"Linux ARM64 pollfd layout");
++	struct rlimit limit;
++	if (getrlimit(RLIMIT_NOFILE, &limit))
++		return -errno;
++	const unsigned count = (unsigned)x[1];
++	if (count > limit.rlim_cur)
++		return -EINVAL;
++	const size_t bytes = count * sizeof(struct pollfd);
++	struct timespec timeout;
++	if (x[2] && !emu_arm64_vm_read(&guest_vm, x[2], &timeout, sizeof(timeout), false))
++		return -EFAULT;
++	struct pollfd local[16];
++	struct pollfd* fds = count > 16 ? malloc(bytes) : local;
++	if (!fds)
++		return -ENOMEM;
++	long result = -EFAULT;
++	if (count && !emu_arm64_vm_read(&guest_vm, x[0], fds, bytes, false))
++		goto out;
++	struct poll_args args = { fds, x[2] ? &timeout : NULL };
++	result = wait_events(x, &args, x + 3, thread, action, info);
++	if (x[2] && (result >= 0 || result == -EINTR))
++		emu_arm64_vm_write(&guest_vm, x[2], &timeout, sizeof(timeout));
++	if (result >= 0) {
++		for (unsigned i = 0; i < count; i++) {
++			uintptr_t addr = x[0] + i * sizeof(*fds) + offsetof(struct pollfd, revents);
++			if (!emu_arm64_vm_write(&guest_vm, addr, &fds[i].revents, sizeof(fds[i].revents))) {
++				result = -EFAULT;
++				break;
++			}
++		}
++	}
++out:
++	if (fds != local)
++		free(fds);
++	return result;
++}
++
++static long pselect6_guest(const uint64_t* x, struct emu_arm64_signals* thread,
++	struct emu_arm64_sigaction* action, siginfo_t* info)
++{
++	const int count = (int)x[0];
++	if (count < 0)
++		return -EINVAL;
++	struct select_args args = {0};
++	struct timespec timeout;
++	uint64_t sig[2] = {0};
++	if (x[5] && !emu_arm64_vm_read(&guest_vm, x[5], sig, sizeof(sig), false))
++		return -EFAULT;
++	if (x[4]) {
++		if (!emu_arm64_vm_read(&guest_vm, x[4], &timeout, sizeof(timeout), false))
++			return -EFAULT;
++		args.timeout = &timeout;
++	}
++
++	// Do not hand host syscalls pointers into guest memory. Another guest
++	// thread can unmap a descriptor set while this thread is sleeping.
++	const size_t bytes = ((size_t)count + 63) / 64 * sizeof(uint64_t);
++	long result = -EFAULT;
++	for (unsigned i = 0; i < 3; i++) {
++		if (!x[i + 1] || !bytes)
++			continue;
++		if (!emu_arm64_vm_access(&guest_vm, x[i + 1], bytes, PROT_READ | PROT_WRITE))
++			goto out;
++		args.sets[i] = malloc(bytes);
++		if (!args.sets[i]) {
++			result = -ENOMEM;
++			goto out;
++		}
++		if (!emu_arm64_vm_read(&guest_vm, x[i + 1], args.sets[i], bytes, false))
++			goto out;
++	}
++	result = wait_events(x, &args, sig, thread, action, info);
++	if (x[4] && (result >= 0 || result == -EINTR))
++		emu_arm64_vm_write(&guest_vm, x[4], &timeout, sizeof(timeout));
++	if (result >= 0) {
++		for (unsigned i = 0; i < 3; i++) {
++			if (args.sets[i] && !emu_arm64_vm_write(&guest_vm, x[i + 1], args.sets[i], bytes))
++				result = -EFAULT;
++		}
++	}
++out:
++	for (unsigned i = 0; i < 3; i++)
++		free(args.sets[i]);
++	return result;
++}
++
+@@ -971 +1091 @@
+-	long result = epoll_wait_events(x, host, thread, action, info);
++	long result = wait_events(x, host, x + 4, thread, action, info);
+@@ -1269,0 +1390,20 @@
++	case 85: // timerfd_create (TFD_NONBLOCK and TFD_CLOEXEC match on both ABIs)
++		return io_result(syscall(SYS_timerfd_create, (int)x[0], (int)x[1]));
++	case 86: { // timerfd_settime
++		struct itimerspec timer, previous;
++		_Static_assert(sizeof(timer) == 32, "Linux ARM64 itimerspec layout");
++		if (!emu_arm64_vm_read(&guest_vm, x[2], &timer, sizeof(timer), false))
++			return -EFAULT;
++		long result = io_result(syscall(SYS_timerfd_settime, (int)x[0], (int)x[1], &timer,
++			x[3] ? &previous : NULL));
++		if (!result && x[3] && !emu_arm64_vm_write(&guest_vm, x[3], &previous, sizeof(previous)))
++			return -EFAULT;
++		return result;
++	}
++	case 87: { // timerfd_gettime
++		struct itimerspec timer;
++		long result = io_result(syscall(SYS_timerfd_gettime, (int)x[0], &timer));
++		if (!result && !emu_arm64_vm_write(&guest_vm, x[1], &timer, sizeof(timer)))
++			return -EFAULT;
++		return result;
++	}
+@@ -1605 +1745 @@
+-		} else if (state->x[8] == 22) { // epoll_pwait
++		} else if (state->x[8] == 22 || state->x[8] == 72 || state->x[8] == 73) {
+@@ -1608 +1748,11 @@
+-			state->x[0] = epoll_pwait_guest(state->x, &thread->signals, &action, &info);
++			switch (state->x[8]) {
++			case 22:
++				state->x[0] = epoll_pwait_guest(state->x, &thread->signals, &action, &info);
++				break;
++			case 72:
++				state->x[0] = pselect6_guest(state->x, &thread->signals, &action, &info);
++				break;
++			case 73:
++				state->x[0] = ppoll_guest(state->x, &thread->signals, &action, &info);
++				break;
++			}

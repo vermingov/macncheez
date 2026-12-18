@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+quirc=${QUIRC_SRC:-$work/quirc}
+[[ $(git -C "$quirc" rev-parse HEAD) == 92ebeb5430247769c13c7836e6855fd75b75c850 ]] || exit 2
+mkdir -p vision
+swift+=(-I "$PWD/vision" -I "$here" -I "$here/../frameworks")
+sed 's/public struct URL {}/public struct URL { public var path: Swift.String { get }; public var isFileURL: Swift.Bool { get }; public init(fileURLWithPath: __shared Swift.String) }/' "$here/../frameworks/Foundation.swiftinterface" > vision/Foundation.swiftinterface
+sed -n '/^@usableFromInline internal final class __DataStorage/,$p' "$u/../interfaces/Foundation.swiftinterface" >>vision/Foundation.swiftinterface
+"${swift[@]}" -compile-module-from-interface -module-name Foundation vision/Foundation.swiftinterface -o vision/Foundation.swiftmodule
+"${swift[@]}" -emit-object -parse-as-library -module-name Vision -emit-module-path vision/Vision.swiftmodule "$here/Vision.swift" -o Vision.o
+"${swift[@]}" -emit-object -parse-as-library -module-name CheckVision "$here/check-vision.swift" -o check-vision.o
+for file in "$quirc/lib"/{decode,identify,quirc,version_db}.c "$here/GuestVision.c"; do
+    "${cc[@]}" -Wno-unused-command-line-argument -I"$quirc/lib" -c "$file" -o "vision/$(basename "$file" .c).o"
+done
+path=$fw/Vision.framework/Versions/A
+prepare "$path" Vision
+deps=(-L"$rt/usr/lib/swift" -lswiftCore -lswiftFoundation -lswift_Concurrency -framework CoreGraphics -framework ImageIO)
+"${ld[@]}" -dylib -install_name "$path/Vision" -compatibility_version 1 -current_version 3.0.97 \
+    Vision.o vision/{decode,identify,quirc,version_db,GuestVision}.o "${deps[@]}" -reexport_library BaseVision -o Vision
+publish "$path" Vision
+install -m644 "$quirc/LICENSE" "$rt$path/quirc-LICENSE"
+"${ld[@]}" check-vision.o "${deps[@]}" -framework Vision -o "$stage/contract-tests/check-vision"
+mkdir -p "$rt/usr/share/macncheez"
+qrencode -s 5 -o "$rt/usr/share/macncheez/check-vision.png" 'macncheez QR 42'
+magick "$rt/usr/share/macncheez/check-vision.png" -type TrueColor -depth 8 -compress LZW "$rt/usr/share/macncheez/check-vision.tiff"
+shutdown
+export DPREFIX=$PWD/test
+timeout -k 2 30 "$cmd" exec "$stage/contract-tests/check-vision" </dev/null

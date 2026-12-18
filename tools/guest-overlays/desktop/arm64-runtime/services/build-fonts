@@ -1,0 +1,65 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+umask 077
+ulimit -c 0
+here=$(dirname "$(realpath "$0")")
+source "$here/common"
+ft=${FREETYPE_SRC:-$work/freetype}
+fc=${FONTCONFIG_SRC:-$work/fontconfig}
+[[ $(git -C "$ft" rev-parse HEAD) == 42608f77f20749dd6ddc9e0536788eaad70ea4b5 ]] || exit 2
+[[ $(git -C "$fc" rev-parse HEAD) == 127bb4dbfca7ba669eb40212ffcf24dd8f30351b ]] || exit 2
+cp "$work/png"/{png,pngconf}.h png/
+cmake -S "$ft" -B ft -G Ninja -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_C_FLAGS="${cc[*]:1} -Wno-unused-command-line-argument" \
+    -DCMAKE_AR="$(command -v llvm-ar)" -DCMAKE_RANLIB="$(command -v llvm-ranlib)" \
+    -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON \
+    -DFT_REQUIRE_ZLIB=ON -DZLIB_INCLUDE_DIR="$PWD/png" -DZLIB_LIBRARY="$rt/usr/lib/libz.dylib" \
+    -DFT_REQUIRE_PNG=ON -DPNG_PNG_INCLUDE_DIR="$PWD/png" -DPNG_LIBRARY="$rt/usr/lib/native/libpng.dylib"
+ninja -C ft -j4
+path=/usr/lib/native/libFreeType.dylib
+"${ld[@]}" -dylib -dead_strip_dylibs -install_name "$path" -compatibility_version 1 -current_version 2.13.3 \
+    -force_load ft/libfreetype.a -lz -L"$rt/usr/lib/native" -lpng -o ft/libFreeType.dylib
+llvm-lipo "$rt$path" -replace arm64 ft/libFreeType.dylib -output ft/universal
+mkdir -p fcpkg
+cp /usr/include/expat{,_external}.h fcpkg/
+sed -e 's/^Requires:.*/Requires:/' -e "s|^Cflags:.*|Cflags: -I$PWD/ft/include -I$ft/include|" \
+    -e "s|^Libs:.*|Libs: -L$PWD/ft -lFreeType|" ft/freetype2.pc > fcpkg/freetype2.pc
+cat > fcpkg/expat.pc <<EOF
+Name: expat
+Description: Guest XML parser
+Version: $(sed -nE 's/^#[[:space:]]*define XML_(MAJOR|MINOR|MICRO)_VERSION[[:space:]]+([0-9]+).*/\2/p' fcpkg/expat.h |paste -sd.)
+Libs: -lexpat
+Cflags: -I$PWD/fcpkg
+EOF
+cat > fonts.cross <<EOF
+[binaries]
+c = 'clang'
+ar = 'llvm-ar'
+pkg-config = 'pkg-config'
+[host_machine]
+system = 'darwin'
+cpu_family = 'aarch64'
+cpu = 'arm64'
+endian = 'little'
+[properties]
+needs_exe_wrapper = true
+pkg_config_libdir = '$PWD/fcpkg'
+[built-in options]
+c_args = [$(printf "'%s', " "${cc[@]:1}") '-Wno-unused-command-line-argument']
+c_link_args = ['-target','arm64-apple-macos26.4','-fuse-ld=lld','-nostdlib','-Wl,-syslibroot,$rt','-L$rt/usr/lib','-lSystem']
+EOF
+sed -i "s/'-nostdinc'/'-nostdlibinc'/g;s/'-fobjc-exceptions', //g;s/'-fobjc-arc', //g" fonts.cross
+meson setup --wipe --cross-file fonts.cross --prefix=/usr --sysconfdir=/etc --default-library=static \
+    --buildtype=release --wrap-mode=nofallback -Dtests=disabled -Dtools=disabled -Dcache-build=disabled \
+    -Ddoc=disabled -Dnls=disabled -Dxml-backend=expat -Ddefault-fonts-dirs=/System/Library/Fonts fc "$fc"
+ninja -C fc -j4 src/libfontconfig.a
+path=/usr/lib/native/libfontconfig.dylib
+"${ld[@]}" -dylib -dead_strip_dylibs -install_name "$path" -compatibility_version 1 -current_version 2.16.0 \
+    -force_load fc/src/libfontconfig.a -lexpat -Lft -lFreeType -o fc/libfontconfig.dylib
+llvm-lipo "$rt$path" -replace arm64 fc/libfontconfig.dylib -output fc/universal
+install -m755 ft/universal "$rt/usr/lib/native/libFreeType.dylib"
+install -m755 fc/universal "$rt$path"
+install -Dm644 "$ft/docs/FTL.TXT" "$rt/usr/share/darling/licenses/freetype/FTL.TXT"
+install -Dm644 "$fc/COPYING" "$rt/usr/share/darling/licenses/fontconfig/COPYING"
+install -Dm644 "$here/fonts.conf" "$rt/private/etc/fonts/fonts.conf"

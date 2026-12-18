@@ -4,6 +4,7 @@
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #pragma clang assume_nonnull begin
 @interface NSView (CommandHandling)
+- (void)setFocusRingType:(unsigned long)type;
 - (signed char)performKeyEquivalent:(id)event;
 @end
 @interface DarlingCommandScope : NSView

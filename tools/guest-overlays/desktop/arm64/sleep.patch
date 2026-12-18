@@ -1,0 +1,15 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -1451,0 +1452,12 @@
++	case 115: { // clock_nanosleep
++		struct timespec duration, remaining = {0};
++		if (!emu_arm64_vm_read(&guest_vm, x[2], &duration, sizeof(duration), false))
++			return -EFAULT;
++		const bool relative = !(x[1] & TIMER_ABSTIME);
++		long result = io_result(syscall(SYS_clock_nanosleep, (int)x[0], (int)x[1],
++			&duration, relative && x[3] ? &remaining : NULL));
++		if (result == -EINTR && relative && x[3] &&
++			!emu_arm64_vm_write(&guest_vm, x[3], &remaining, sizeof(remaining)))
++			return -EFAULT;
++		return result;
++	}

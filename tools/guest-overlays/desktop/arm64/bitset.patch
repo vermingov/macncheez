@@ -1,0 +1,128 @@
+--- a/src/startup/mldr/emu/arm64/emu_arm64.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64.c
+@@ -876 +876,11 @@
+-		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2]);
++		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2], FUTEX_BITSET_MATCH_ANY);
++	case FUTEX_WAKE_BITSET:
++		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2], x[5]);
++	case FUTEX_WAIT_BITSET:
++	case FUTEX_WAIT_BITSET | FUTEX_CLOCK_REALTIME: {
++		struct timespec absolute;
++		if (x[3] && !emu_arm64_vm_read(&guest_vm, x[3], &absolute, sizeof(absolute), false))
++			return -EFAULT;
++		return emu_arm64_vm_futex_wait(&guest_vm, x[0], x[1] & (FUTEX_PRIVATE_FLAG | FUTEX_CLOCK_REALTIME),
++			x[2], x[3] ? &absolute : NULL, x[5]);
++	}
+@@ -893 +903 @@
+-		return emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL);
++		return emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL, FUTEX_BITSET_MATCH_ANY);
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.h
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.h
+@@ -75,2 +75,2 @@
+-	const struct timespec* limit);
+-long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count);
++	const struct timespec* limit, uint32_t mask);
++long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count, uint32_t mask);
+--- a/src/startup/mldr/emu/arm64/emu_arm64_vm.c
++++ b/src/startup/mldr/emu/arm64/emu_arm64_vm.c
+@@ -9,0 +10 @@
++#include <limits.h>
+@@ -29,0 +31,2 @@
++	bool masked;
++	int flags;
+@@ -39 +42 @@
+-		bool waiting = false;
++		bool waiting = false, retry = false;
+@@ -43 +46,8 @@
+-				syscall(SYS_futex, &w->changed, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
++				if (w->masked) {
++					// waitv cannot filter by bitset. Wake the pinned word and
++					// retry if the waiter was still entering the kernel.
++					syscall(SYS_futex, w->address, FUTEX_WAKE | w->flags, INT_MAX, NULL, NULL, 0);
++					retry = true;
++				} else {
++					syscall(SYS_futex, &w->changed, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
++				}
+@@ -49 +59,10 @@
+-		pthread_cond_wait(&vm->wait_changed, &vm->wait_lock);
++		if (retry) {
++			struct timespec until;
++			clock_gettime(CLOCK_REALTIME, &until);
++			until.tv_nsec += 1000000;
++			until.tv_sec += until.tv_nsec / 1000000000;
++			until.tv_nsec %= 1000000000;
++			pthread_cond_timedwait(&vm->wait_changed, &vm->wait_lock, &until);
++		} else {
++			pthread_cond_wait(&vm->wait_changed, &vm->wait_lock);
++		}
+@@ -703 +722 @@
+-long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count)
++long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count, uint32_t mask)
+@@ -708 +727 @@
+-		result = syscall(SYS_futex, address, FUTEX_WAKE | flags, count, NULL, NULL, 0);
++		result = syscall(SYS_futex, address, FUTEX_WAKE_BITSET | flags, count, NULL, NULL, mask);
+@@ -717 +736 @@
+-	const struct timespec* limit)
++	const struct timespec* limit, uint32_t mask)
+@@ -720 +739,4 @@
+-	struct emu_arm64_waiter wait = {.address = address};
++	if (!mask)
++		return -EINVAL;
++	struct emu_arm64_waiter wait = { .address = address, .masked = mask != FUTEX_BITSET_MATCH_ANY,
++		.flags = flags & FUTEX_PRIVATE_FLAG };
+@@ -738 +760 @@
+-		{.val = expected, .uaddr = address, .flags = FUTEX_32 | flags},
++		{.val = expected, .uaddr = address, .flags = FUTEX_32 | wait.flags},
+@@ -741 +763,6 @@
+-	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, CLOCK_MONOTONIC);
++	long result;
++	if (wait.masked)
++		result = syscall(SYS_futex, address, FUTEX_WAIT_BITSET | flags, expected, limit, NULL, mask);
++	else
++		result = syscall(SYS_futex_waitv, words, 2, 0, limit,
++			flags & FUTEX_CLOCK_REALTIME ? CLOCK_REALTIME : CLOCK_MONOTONIC);
+--- a/tests/mldr/arm64_vm.c
++++ b/tests/mldr/arm64_vm.c
+@@ -89,0 +90 @@
++	uint32_t mask;
+@@ -99 +100 @@
+-	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline);
++	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline, test->mask);
+@@ -103 +104 @@
+-static void test_futex_unmap(size_t page)
++static void test_futex_unmap(size_t page, uint32_t mask)
+@@ -109 +110 @@
+-	struct futex_test test = { .vm = &vm, .address = mapped };
++	struct futex_test test = { .vm = &vm, .mask = mask, .address = mapped };
+@@ -112 +113 @@
+-	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline);
++	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline, mask);
+@@ -114,0 +116,6 @@
++		CHECK(emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 0, NULL, 0) == -EINVAL);
++		CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, 0) == -EINVAL);
++		const struct timespec expired = {0};
++		CHECK(emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 0, &expired, mask) == -ETIMEDOUT);
++		CHECK(emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG | FUTEX_CLOCK_REALTIME,
++			0, &expired, mask) == -ETIMEDOUT);
+@@ -116,0 +124,14 @@
++		if (mask == 4) {
++			for (;;) {
++				CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, 2) == 0);
++				if (emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, 5) == 1)
++					break;
++				struct timespec now;
++				CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
++				CHECK(now.tv_sec < test.deadline.tv_sec);
++				sched_yield();
++			}
++			CHECK(pthread_join(thread, NULL) == 0);
++			CHECK(test.result == 0);
++			CHECK(pthread_create(&thread, NULL, wait_on_guest_word, &test) == 0);
++		}
+@@ -135 +156 @@
+-	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1) == -EFAULT);
++	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, mask) == -EFAULT);
+@@ -319 +340,2 @@
+-	test_futex_unmap(page);
++	test_futex_unmap(page, FUTEX_BITSET_MATCH_ANY);
++	test_futex_unmap(page, 4);
