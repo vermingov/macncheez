@@ -1,0 +1,75 @@
+--- a/a64_emit_x64.cpp
++++ b/a64_emit_x64.cpp
+@@ -274,0 +275,35 @@
++#if defined(__linux__) && defined(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT)
++    // A private JIT appends code and constants and links previous branches
++    // targeting this block. Leave unrelated translated blocks executable.
++    const bool local = !conf.shared_translations && !static_image.active && !code.InOverflow();
++    const u8* const cursor = code.getCurr();
++    const size_t remaining = code.SpaceRemaining();
++    const size_t constants = code.GetConstantPoolUsedBytes();
++    const auto protect = [&](int mode) {
++        static const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
++        const auto range = [&](const u8* start, size_t size) {
++            if (!size) return;
++            const size_t offset = reinterpret_cast<uintptr_t>(start) % page;
++            if (mprotect(const_cast<u8*>(start) - offset, size + offset, mode) != 0)
++                std::abort();
++        };
++        range(cursor, remaining);
++        range(code.GetConstantPoolData() + constants, code.GetConstantPoolTotalBytes() - constants);
++        patch_information.ForEachSite(block.Location(), [&](PatchInformation::Kind, CodePtr address) {
++            const auto* site = static_cast<const u8*>(address);
++            // JG and JZ reserve 23 bytes, JMP and MOV_RCX use less.
++            if (site < cursor)
++                range(site, std::min<size_t>(23, cursor - site));
++        });
++    };
++    if (local)
++        protect(PROT_READ | PROT_WRITE);
++    else
++        code.EnableWriting();
++    SCOPE_EXIT {
++        if (local)
++            protect(PROT_READ | PROT_EXEC);
++        else
++            code.DisableWriting();
++    };
++#else
+@@ -278,0 +314 @@
++#endif
+--- a/tests/mldr/dynarmic.c
++++ b/tests/mldr/dynarmic.c
+@@ -27 +27 @@
+-	uint32_t code[33];
++	uint32_t code[1024];
+@@ -168,0 +169,27 @@
++// Arm A64 CBZ (imm19, in instructions), ADD immediate and SVC.
++// Emit branches across several host pages before translating their shared
++// target. Invalidating and replacing the target must also relink old pages.
++static void test_distant_links(struct darling_emu_arm64_process* process,
++    struct darling_emu_arm64* cpu, struct memory* memory)
++{
++	enum { first = 64, target = 1022 };
++	for (unsigned i = first; i < target; i += 2) {
++		memory->code[i] = 0xb4000000 | ((target - i) << 5); // cbz x0, target
++		memory->code[i + 1] = 0xd4001001;
++		struct darling_emu_arm64_state state = { .pc = CODE + i * 4, .x = {1} };
++		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
++		CHECK(state.pc == CODE + (i + 2) * 4 && state.x[0] == 1);
++	}
++	memory->code[target + 1] = 0xd4001001;
++	for (unsigned n = 7; n <= 8; ++n) {
++		memory->code[target] = 0x91000000 | (n << 10); // add x0, x0, #n
++		if (n > 7)
++			darling_emu_arm64_invalidate(process, CODE + target * 4, 4);
++		for (unsigned i = first; i < target; i += 2) {
++			struct darling_emu_arm64_state state = { .pc = CODE + i * 4 };
++			CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
++			CHECK(state.pc == CODE + (target + 2) * 4 && state.x[0] == n);
++		}
++	}
++}
++
+@@ -367,0 +395 @@
++	test_distant_links(process, cpu, &memory);
