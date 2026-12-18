@@ -104,7 +104,7 @@ static const struct wl_interface *wl_supported(const char *name)
 {
     static const struct wl_interface *const types[] = {
         &wl_callback_interface, &wl_registry_interface, &wl_compositor_interface,
-        &wl_seat_interface, &wl_keyboard_interface,
+        &wl_seat_interface, &wl_keyboard_interface, &wl_pointer_interface,
         &wl_shm_interface, &wl_shm_pool_interface, &wl_buffer_interface,
         &wl_subcompositor_interface, &wl_subsurface_interface,
         &wl_output_interface, &wl_surface_interface, &wl_region_interface,
@@ -353,7 +353,7 @@ static int wl_deliver(const void *cookie, void *target, uint32_t opcode,
         default: goto failed;
         }
     }
-    if (capabilities) event.args[0] &= WL_SEAT_CAPABILITY_KEYBOARD;
+    if (capabilities) event.args[0] &= WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_POINTER;
     if (!emu_arm64_vm_write(frame->vm, address, &event, sizeof(event))) goto failed;
     // The hostlib callback copies caller state, replacing only x0 through x2.
     caller.sp = address;

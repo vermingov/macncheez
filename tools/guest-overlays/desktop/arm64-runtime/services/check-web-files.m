@@ -45,7 +45,8 @@ static int done, loaded, checking;
 }
 @end
 int main(int argc, char **argv) {
-    BOOL input = argc == 2 && !strcmp(argv[1], "--input");
+    BOOL pointer = argc == 2 && !strcmp(argv[1], "--pointer");
+    BOOL input = pointer || (argc == 2 && !strcmp(argv[1], "--input"));
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         NSRect rect = NSMakeRect(0, 0, 480, 320);
@@ -84,13 +85,24 @@ int main(int argc, char **argv) {
              "  }"
              "});";
         if (input) {
-            scriptText = @"document.title = 'Ready';"
-                          "window.addEventListener('keydown', e => {"
-                          "  if (e.key === 'a') {"
-                          "    document.documentElement.style.backgroundColor = '#18c058';"
-                          "    document.title = 'Hello';"
-                          "  }"
-                          "});";
+            NSString *requireClicks = pointer ? @"true" : @"false";
+            scriptText = [NSString stringWithFormat:
+                @"const requireClicks = %@;"
+                 "let primary=false, secondary=false, control=false;"
+                 "window.addEventListener('mousedown', e => {"
+                 "  if (e.button===0 && !e.ctrlKey) primary=true;"
+                 "});"
+                 "window.addEventListener('contextmenu', e => {"
+                 "  e.preventDefault();"
+                 "  if (e.ctrlKey) control=true; else secondary=true;"
+                 "});"
+                 "window.addEventListener('keydown', e => {"
+                 "  if (e.key==='a' && (!requireClicks || (primary && secondary && control))) {"
+                 "    document.documentElement.style.backgroundColor = '#18c058';"
+                 "    document.title = 'Hello';"
+                 "  }"
+                 "});"
+                 "document.title = 'Ready';", requireClicks];
         }
         if (![scriptText writeToURL:script atomically:YES encoding:NSUTF8StringEncoding error:NULL] ||
             ![@"<title>Initial</title><script src='app.js'></script>" writeToURL:file
@@ -128,6 +140,7 @@ int main(int argc, char **argv) {
         // Give the private compositor time to observe the script-driven color.
         for (int i = 0; i < 50; ++i)
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
+        if (pointer) puts("PASS primary and context clicks in WebKit");
         if (input) puts("PASS keyboard in WebKit");
         puts("PASS WebKit file navigation and external JavaScript");
         return 0;

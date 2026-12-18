@@ -10,13 +10,13 @@ stage=$(realpath -e "${MACNCHEEZ_ARM64_RUNTIME:-"$root/runtime-arm64"}")
 rt="$stage/opt/darling/libexec/darling"
 mode=${1:-foundation}
 input=${2:-}
-if [[ -n $input && ( $mode != web || $input != --input ) ]]; then exit 2; fi
+if [[ -n $input && ( $mode != web || ($input != --input && $input != --pointer) ) ]]; then exit 2; fi
 case "$mode" in
     foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus) ;;
-    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus] [--input]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [foundation|wayland|window|spaces|xpc|registry|web|audio|workspace|detach|dbus] [--input|--pointer]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
-trap 'rm -f -- "$tmp/window.o" "$tmp/window" "$tmp/keys" "$tmp/virtual-keyboard-client.h" "$tmp/protocol.c"; rmdir "$tmp"' EXIT
+trap 'rm -f -- "$tmp/window.o" "$tmp/window" "$tmp/keys" "$tmp/virtual-keyboard-client.h" "$tmp/protocol.c" "$tmp/pointer" "$tmp/wlr-virtual-pointer-unstable-v1-client-protocol.h" "$tmp/pointer.c"; rmdir "$tmp"' EXIT
 cc=(clang -target arm64-apple-macos26.4 -Wall -Werror -c -o "$tmp/window.o")
 ld=(ld64.lld -arch arm64 -no_fixup_chains -platform_version macos 26.4 26.4
     -syslibroot "$rt" -L"$rt/usr/lib" -lSystem "$tmp/window.o" -o "$tmp/window")
@@ -45,13 +45,22 @@ fi
 if [[ $mode == dbus ]]; then
     desktop+=(--ro-bind "$(realpath "$here/../..")" /overlays)
 fi
-if [[ $input == --input ]]; then
+if [[ -n $input ]]; then
     tests="$here/../../../../src/external/cocotron/tests"
     xml="$tests/wayland-virtual-keyboard.xml"
     wayland-scanner client-header "$xml" "$tmp/virtual-keyboard-client.h"
     wayland-scanner private-code "$xml" "$tmp/protocol.c"
     cc -I"$tmp" "$tests/virtual-keyboard-keys.c" "$tmp/protocol.c" -lwayland-client -lxkbcommon -o "$tmp/keys"
     desktop+=(--ro-bind "$tmp/keys" /keys)
+    if [[ $input == --pointer ]]; then
+        protocol=wlr-virtual-pointer-unstable-v1
+        xml=${VIRTUAL_POINTER_XML:-/usr/share/wlr-protocols/unstable/$protocol.xml}
+        [[ -f $xml ]] || { echo "Set VIRTUAL_POINTER_XML to $protocol.xml" >&2; exit 2; }
+        wayland-scanner client-header "$xml" "$tmp/$protocol-client-protocol.h"
+        wayland-scanner private-code "$xml" "$tmp/pointer.c"
+        cc -I"$tmp" "$tests/wayland-virtual-pointer.c" "$tmp/pointer.c" -lwayland-client -lm -o "$tmp/pointer"
+        desktop+=(--ro-bind "$tmp/pointer" /pointer)
+    fi
 fi
 uid=$(id -u)
 gid=$(id -g)
@@ -112,6 +121,7 @@ elif [[ $1 != foundation ]]; then
     export SWAYSOCK="${socket[0]}"
     args=()
     if [[ -x /keys ]]; then args=(--input); fi
+    if [[ -x /pointer ]]; then args=(--pointer); fi
     if [[ $1 == dbus ]]; then
         # Exercise the actual app launcher and its nested bus path translation.
         bundle="$HOME/Bus.app"
@@ -166,6 +176,16 @@ if [[ $1 == web && $mapped == 1 ]]; then
     if [[ -x /keys ]]; then
         while kill -0 "$guest" 2>/dev/null && ! grep -Fxq 'READY for keyboard' output; do sleep .2; done
         # The virtual device exists only inside this private compositor.
+        if [[ -x /pointer ]] && kill -0 "$guest" 2>/dev/null; then
+            # First plain primary, then secondary, then primary while Control is held.
+            printf '%s\n' 'gap 900' 'abs 960 540' 'gap 850' 'button 272 1' 'gap 180' 'button 272 0' \
+                'gap 750' 'button 273 1' 'gap 170' 'button 273 0' 'gap 850' | /pointer
+            /keys 100 w650 29:1 w2950 29:0 w300 &
+            modifier=$!
+            sleep 1.15
+            printf '%s\n' 'gap 400' 'abs 960 540' 'gap 400' 'button 272 1' 'gap 120' 'button 272 0' 'gap 800' | /pointer
+            wait "$modifier"
+        fi
         if kill -0 "$guest" 2>/dev/null; then /keys 100 w900 30:1 30:0 w500; fi
     fi
     painted=0
@@ -184,6 +204,7 @@ if [[ $result != 0 ]]; then echo "Guest exited with status $result"; fi
 if [[ $1 == web ]]; then
     [[ ${painted:-0} == 1 ]] || { echo "WebKit did not present the scripted background." >&2; exit 1; }
     if [[ -x /keys ]]; then grep -Fxq 'PASS keyboard in WebKit' output || exit 1; fi
+    if [[ -x /pointer ]]; then grep -Fxq 'PASS primary and context clicks in WebKit' output || exit 1; fi
     echo "PASS WebKit presented the scripted background"
 fi
 if [[ $1 == spaces ]]; then

@@ -16,8 +16,12 @@ static NSEvent *mouseEvent(NSUInteger type, NSUInteger flags) {
     return [NSEvent mouseEventWithType:type location:NSZeroPoint modifierFlags:flags
                               timestamp:1 windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1];
 }
+@interface NSMenu : NSObject
++ (NSInteger)menuTypeForEvent:(NSEvent *)event;
+@end
 @interface NSApplication : NSObject
 - (NSEvent *)currentEvent;
+- (id)_cursorRectCursor;
 - (void)_setCurrentEvent:(NSEvent *)event;
 + (instancetype)sharedApplication;
 - (void)finishLaunching;
@@ -68,6 +72,7 @@ int main(void) {
         NSApplication *app = [NSApplication sharedApplication];
         [app finishLaunching];
         // QUIRK: WebKit restores this property when resending a key event.
+        if ([app _cursorRectCursor]) return 15;
         NSEvent *original = [app currentEvent];
         NSEvent *left = mouseEvent(1, 0);
         if (!left) return 11;
@@ -76,6 +81,15 @@ int main(void) {
         [app _setCurrentEvent:original];
         if ([app currentEvent] != original) return 13;
         fprintf(stderr, "PASS current event replacement and restoration\n");
+        // QUIRK: only secondary and Control-primary presses open a context menu.
+        const NSUInteger control = 1u << 18;
+        if ([NSMenu menuTypeForEvent:left] != 0 ||
+            [NSMenu menuTypeForEvent:mouseEvent(3, 0)] != 1 ||
+            [NSMenu menuTypeForEvent:mouseEvent(1, control)] != 1 ||
+            [NSMenu menuTypeForEvent:mouseEvent(2, control)] != 0 ||
+            [NSMenu menuTypeForEvent:mouseEvent(1, 1u << 17)] != 0 ||
+            [NSMenu menuTypeForEvent:nil] != 0) return 14;
+        fprintf(stderr, "PASS primary, secondary and Control-click classification\n");
         NSRect rect = NSMakeRect(0, 0, 100, 100);
         @autoreleasepool {
             NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:9 backing:2 defer:YES];
